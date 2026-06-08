@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Papirei — Cronograma Dinâmico de Estudos</title>
+  <meta name="description"
+    content="Cronograma dinâmico e interativo para concursos públicos. Gerencie blocos, disciplinas, redação e caderno de erros com rodízio inteligente.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📆</text></svg>">
+  <script>
+    (function () {
+      try {
+        const canvas = document.createElement('canvas');
+        if (!canvas.getContext) return;
+
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext('2d');
+        ctx.font = '24px serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('📆', 16, 16);
+
+        const pngLink = document.createElement('link');
+        pngLink.rel = 'icon';
+        pngLink.type = 'image/png';
+        pngLink.sizes = '32x32';
+        pngLink.href = canvas.toDataURL('image/png');
+        document.head.appendChild(pngLink);
+
+        const appleCanvas = document.createElement('canvas');
+        appleCanvas.width = 180;
+        appleCanvas.height = 180;
+        const appleCtx = appleCanvas.getContext('2d');
+        appleCtx.fillStyle = '#f3f4f6';
+        appleCtx.fillRect(0, 0, 180, 180);
+        appleCtx.font = '130px serif';
+        appleCtx.textAlign = 'center';
+        appleCtx.textBaseline = 'middle';
+        appleCtx.fillText('📆', 90, 95);
+
+        const appleLink = document.createElement('link');
+        appleLink.rel = 'apple-touch-icon';
+        appleLink.sizes = '180x180';
+        appleLink.href = appleCanvas.toDataURL('image/png');
+        document.head.appendChild(appleLink);
+      } catch (e) {
+        console.warn('Could not generate canvas-based favicon fallback:', e);
+      }
+    })();
+  </script>
+</head>
+
+<body>
+  <div id="app" class="layout">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="sidebar-overlay" id="sidebar-overlay"></div>
+    <main class="main" id="main-content"></main>
+  </div>
+  <div class="modal-backdrop" id="modal">
+    <div class="modal" id="modal-body"></div>
+  </div>
+  <div class="toast-container" id="toast-container"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+
+</html>
