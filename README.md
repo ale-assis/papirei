@@ -1,6 +1,6 @@
 # 📆 Papirei — Cronograma Dinâmico de Estudos
 
-O **Papirei** é uma aplicação web moderna, interativa e responsiva projetada especificamente para concurseiros organizarem sua preparação para concursos públicos. O sistema é baseado em ciclos de estudo adaptativos e no inovador **Sistema de Interleaving por Temperatura**, que separa o avanço teórico da revisão ativa para maximizar a retenção de longo prazo.
+O **Papirei** é uma aplicação web moderna, interativa e responsiva projetada especificamente para estudantes organizarem sua preparação para concursos públicos e vestibulares. O sistema é baseado em ciclos de estudo adaptativos e no inovador **Sistema de Interleaving por Temperatura**, que separa o avanço teórico da revisão ativa para maximizar a retenção de longo prazo.
 
 ---
 
