@@ -2,7 +2,7 @@
    CRONOS — Revisão (Interleaving Temperature System)
    ═══════════════════════════════════════════════ */
 
-import { S, persist, getBlockColor, computeTemperatureKanban, computeReviewPriority } from '../state.js';
+import { S, persist, getBlockColor, getHotIndicesFromMode, computeTemperatureKanban, computeReviewPriority } from '../state.js';
 import { toast } from './modal.js';
 import { renderSidebar } from './sidebar.js';
 
@@ -35,13 +35,27 @@ export function renderRevisao() {
 
   const blockName = activeBlock.name;
   const disciplines = activeBlock.disciplines;
-  const T = S.interleaving.activeTheoryIndex;
-  const hasSelection = T !== null && T !== undefined && T >= 0 && T < disciplines.length;
+  const hotIndices = S.interleaving.activeTheoryIndices || [];
+  const hasSelection = hotIndices.length > 0 && hotIndices.some(i => i >= 0 && i < disciplines.length);
 
-  // Build theory selector options
-  const options = disciplines.map((d, i) => {
-    const selected = hasSelection && i === T ? 'selected' : '';
-    return `<option value="${i}" ${selected}>${i + 1} - ${d.name}</option>`;
+  // Auto-detected mode info
+  const modeMap = { '2por1': '2 disc./dia', '1por1': '1 disc./dia', 'continuo': 'Contínuo', 'personalizado': 'Personalizado' };
+  const currentModeName = modeMap[S.weekMode] || S.weekMode;
+  const autoHot = getHotIndicesFromMode();
+  const isUsingAuto = arraysEqual(hotIndices, autoHot);
+
+  // Build multi-select for manual override
+  const cls = getBlockColor(S.activeBlock);
+  const checkboxes = disciplines.map((d, i) => {
+    const checked = hotIndices.includes(i) ? 'checked' : '';
+    const name = d.name.length > 28 ? d.name.slice(0, 26) + '…' : d.name;
+    return `
+      <label class="micro-check-item">
+        <input type="checkbox" class="micro-checkbox" value="${i}" ${checked}
+          onchange="window.__toggleRevisaoHot(${i}, this.checked)">
+        <span class="micro-badge ${cls}">D${i + 1}</span>
+        <span class="micro-name">${name}</span>
+      </label>`;
   }).join('');
 
   // Compute kanban
@@ -56,7 +70,10 @@ export function renderRevisao() {
   // Today panel
   let todayHTML = '';
   if (hasSelection) {
-    const theoryDisc = disciplines[T];
+    const hotNames = hotIndices
+      .filter(i => i >= 0 && i < disciplines.length)
+      .map(i => `<span class="pill temp-hot-pill">${i + 1} - ${disciplines[i].name}</span>`)
+      .join(' ');
     const firstCold = reviewPriority.length > 0 ? reviewPriority[0] : null;
     todayHTML = `
       <div class="review-today">
@@ -64,9 +81,7 @@ export function renderRevisao() {
         <div class="review-today-body">
           <div class="review-today-row">
             <div class="review-today-label">Teoria</div>
-            <div class="review-today-value">
-              <span class="pill temp-hot-pill">${T + 1} - ${theoryDisc.name}</span>
-            </div>
+            <div class="review-today-value">${hotNames}</div>
           </div>
           ${firstCold ? `
             <div class="review-today-row">
@@ -106,7 +121,7 @@ export function renderRevisao() {
   const kanbanEmptyHTML = !hasSelection ? `
     <div class="kanban-empty">
       <div class="kanban-empty-icon">🎯</div>
-      <div class="kanban-empty-text">Selecione a disciplina de teoria ativa para visualizar o Kanban de temperaturas</div>
+      <div class="kanban-empty-text">Defina as disciplinas ativas na "Semana atual" ou selecione manualmente abaixo para visualizar o Kanban de temperaturas</div>
     </div>
   ` : '';
 
@@ -150,17 +165,22 @@ export function renderRevisao() {
 
     <div class="card mb16">
       <div class="card-header">
-        <span>📚</span> Disciplina de Teoria Ativa
+        <span>📚</span> Disciplinas de Teoria Ativas
+        ${isUsingAuto ? `<span class="pill pill-active ml-auto">auto · ${currentModeName}</span>` : '<span class="pill pill-next ml-auto">manual</span>'}
       </div>
       <div class="card-body">
-        <div class="theory-selector-wrap">
-          <select class="form-input" id="theory-select" onchange="window.__setTheoryDisc(this.value)">
-            <option value="-1" ${!hasSelection ? 'selected' : ''}>Selecione a disciplina...</option>
-            ${options}
-          </select>
-          <p class="fs12 text-2 mt8">
-            Selecione qual disciplina você está estudando atualmente na teoria. O Kanban de temperaturas será calculado automaticamente.
-          </p>
+        <p class="fs12 text-2 mb12">
+          ${isUsingAuto
+            ? `Sincronizado automaticamente com o modo <strong>${currentModeName}</strong> da Semana atual. Você pode alterar manualmente abaixo.`
+            : 'Seleção manual ativa. Clique em "Usar automático" para sincronizar com a Semana atual.'
+          }
+        </p>
+        <div class="micro-check-list mb12">
+          ${checkboxes}
+        </div>
+        <div class="flex gap8 flex-wrap">
+          <button class="btn btn-primary btn-sm" onclick="window.__applyRevisaoHot()">Aplicar seleção</button>
+          <button class="btn btn-sm" onclick="window.__syncFromMode()">🔄 Usar automático</button>
         </div>
       </div>
     </div>
@@ -175,20 +195,39 @@ export function renderRevisao() {
     </div>
   `;
 
-  // Handler: set theory discipline
-  window.__setTheoryDisc = (val) => {
-    const idx = parseInt(val);
-    if (idx < 0 || isNaN(idx)) {
-      S.interleaving.activeTheoryIndex = null;
+  // ── Handlers ──
+
+  // Track pending changes in a temporary array
+  let pendingHot = [...hotIndices];
+
+  window.__toggleRevisaoHot = (idx, checked) => {
+    if (checked) {
+      if (!pendingHot.includes(idx)) pendingHot.push(idx);
     } else {
-      S.interleaving.activeTheoryIndex = idx;
+      pendingHot = pendingHot.filter(i => i !== idx);
     }
+    pendingHot.sort((a, b) => a - b);
+  };
+
+  window.__applyRevisaoHot = () => {
+    if (pendingHot.length === 0) {
+      toast('Selecione ao menos uma disciplina');
+      return;
+    }
+    S.interleaving.activeTheoryIndices = [...pendingHot];
     persist();
     renderRevisao();
     renderSidebar();
-    if (idx >= 0 && disciplines[idx]) {
-      toast(`Teoria ativa: ${disciplines[idx].name}`);
-    }
+    toast(`${pendingHot.length} disciplina(s) ativa(s) na teoria`);
+  };
+
+  window.__syncFromMode = () => {
+    const auto = getHotIndicesFromMode();
+    S.interleaving.activeTheoryIndices = [...auto];
+    persist();
+    renderRevisao();
+    renderSidebar();
+    toast(`Sincronizado com modo ${currentModeName}`);
   };
 }
 
@@ -200,4 +239,12 @@ function buildCards(items, tempClass) {
       <div class="kanban-card-label">${item.label}</div>
     </div>
   `).join('');
+}
+
+function arraysEqual(a, b) {
+  if (!a || !b) return false;
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort((x, y) => x - y);
+  const sb = [...b].sort((x, y) => x - y);
+  return sa.every((v, i) => v === sb[i]);
 }

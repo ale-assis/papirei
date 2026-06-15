@@ -149,7 +149,7 @@
   border: 1px solid transparent;
 }
 
-.pill-active { background: var(--green-bg); color: var(--green-text); border-color: var(--green-border); }
+.pill-active { background: var(--blue-bg); color: var(--blue-text); border-color: var(--blue-border); }
 .pill-next { background: var(--amber-bg); color: var(--amber-text); border-color: rgba(245,158,11,0.2); }
 .pill-done { background: var(--done-bg); color: var(--done-text); border-color: var(--done-border); }
 .pill-pending { background: var(--surface-2); color: var(--text-3); }
@@ -739,6 +739,78 @@
 /* Theory selector */
 .theory-selector-wrap select {
   max-width: 400px;
+}
+
+/* ── Microblock Editor (Personalizado mode) ── */
+.micro-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.micro-check-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  transition: all 0.15s var(--ease);
+  user-select: none;
+}
+
+.micro-check-item:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.micro-check-item:has(input:checked) {
+  background: var(--b1-bg);
+  border-color: var(--b1-border);
+}
+
+.micro-checkbox {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  accent-color: var(--b1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.micro-badge {
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--mono);
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.micro-badge.b1 { background: var(--b1-bg); color: var(--b1-text); border: 1px solid var(--b1-border); }
+.micro-badge.b2 { background: var(--b2-bg); color: var(--b2-text); border: 1px solid var(--b2-border); }
+.micro-badge.b3 { background: var(--b3-bg); color: var(--b3-text); border: 1px solid var(--b3-border); }
+.micro-badge.b4 { background: var(--b4-bg); color: var(--b4-text); border: 1px solid var(--b4-border); }
+
+.micro-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.micro-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
 }
 
 /* ── Utilities ── */

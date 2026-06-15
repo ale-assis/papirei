@@ -74,6 +74,11 @@
   --amber: #F59E0B;
   --amber-bg: rgba(245, 158, 11, 0.1);
   --amber-text: #FCD34D;
+
+  --blue: #3B82F6;
+  --blue-bg: rgba(59, 130, 246, 0.1);
+  --blue-text: #93C5FD;
+  --blue-border: rgba(59, 130, 246, 0.25);
   
   --done-bg: rgba(16, 185, 129, 0.1);
   --done-text: #6EE7B7;

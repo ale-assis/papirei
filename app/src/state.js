@@ -8,9 +8,10 @@ const OLD_STORAGE_KEY = 'cronos_v1';
 function createDefaultState() {
   return {
     activeBlock: 0,       // index into blocks[]
-    weekMode: '2por1',    // '2por1' | '1por1' | 'continuo'
+    weekMode: '2por1',    // '2por1' | '1por1' | 'continuo' | 'personalizado'
     cfgTeoria: 90,
     cfgQuestoes: 90,
+    customMicroblock: [], // indices of disciplines selected in 'personalizado' mode
 
     blocks: [],
 
@@ -21,7 +22,7 @@ function createDefaultState() {
     },
 
     interleaving: {
-      activeTheoryIndex: null, // index of active theory discipline within active block
+      activeTheoryIndices: [], // array of hot theory discipline indices
     },
 
     weekSessions: {},
@@ -121,7 +122,40 @@ export function getAllDisciplines() {
 // ── Interleaving temperature helpers ──
 
 /**
+ * Get the hot indices based on the current week mode.
+ * Returns an array of discipline indices that should be "hot".
+ */
+export function getHotIndicesFromMode() {
+  const block = S.blocks[S.activeBlock];
+  if (!block || block.disciplines.length === 0) return [];
+
+  const N = block.disciplines.length;
+  const activeIdx = getActiveDiscIndex(block);
+
+  switch (S.weekMode) {
+    case '1por1':
+    case 'continuo':
+      return [activeIdx];
+    case '2por1': {
+      const indices = [activeIdx];
+      const next = activeIdx + 1;
+      if (next < N) indices.push(next);
+      return indices;
+    }
+    case 'personalizado':
+      // Use customMicroblock, filtering out invalid indices
+      if (S.customMicroblock && S.customMicroblock.length > 0) {
+        return S.customMicroblock.filter(i => i >= 0 && i < N);
+      }
+      return [activeIdx];
+    default:
+      return [activeIdx];
+  }
+}
+
+/**
  * Compute the temperature Kanban for a given block.
+ * Supports multiple hot disciplines.
  * Returns { hot: [...], warm: [...], cold: [...] }
  * Each entry is { index, name, label } where index is the discipline index in the block.
  */
@@ -132,41 +166,54 @@ export function computeTemperatureKanban(blockIndex) {
   }
 
   const N = block.disciplines.length;
-  const T = S.interleaving.activeTheoryIndex;
 
-  // If no theory discipline selected, return empty
-  if (T === null || T === undefined || T < 0 || T >= N) {
+  // Get hot indices: use manual override if set, otherwise auto-detect from mode
+  let hotIndices = S.interleaving.activeTheoryIndices;
+  if (!hotIndices || hotIndices.length === 0) {
     return { hot: [], warm: [], cold: [] };
   }
+
+  // Filter valid indices and sort
+  hotIndices = hotIndices.filter(i => i >= 0 && i < N);
+  if (hotIndices.length === 0) {
+    return { hot: [], warm: [], cold: [] };
+  }
+  hotIndices.sort((a, b) => a - b);
 
   const hot = [];
   const warm = [];
   const cold = [];
+  const hotSet = new Set(hotIndices);
 
-  // Hot: the active theory discipline
-  hot.push({
-    index: T,
-    name: block.disciplines[T].name,
-    label: 'disciplina atual',
+  // Hot: all active theory disciplines
+  hotIndices.forEach((idx, i) => {
+    hot.push({
+      index: idx,
+      name: block.disciplines[idx].name,
+      label: hotIndices.length === 1 ? 'disciplina atual' : `disciplina ativa ${i + 1}`,
+    });
   });
 
-  if (N === 1) {
+  if (hotIndices.length >= N) {
     return { hot, warm, cold };
   }
 
-  // Warm: next discipline (top) and previous discipline (bottom)
-  const nextIdx = (T + 1) % N;
-  const prevIdx = (T - 1 + N) % N;
+  // Warm: next after the last hot (top) + previous before the first hot (bottom)
+  const firstHot = hotIndices[0];
+  const lastHot = hotIndices[hotIndices.length - 1];
+  const nextIdx = (lastHot + 1) % N;
+  const prevIdx = (firstHot - 1 + N) % N;
 
-  // Warm top = next to be studied
-  warm.push({
-    index: nextIdx,
-    name: block.disciplines[nextIdx].name,
-    label: 'próxima disciplina a ser estudada',
-  });
+  // Only add warm if not already hot
+  if (!hotSet.has(nextIdx)) {
+    warm.push({
+      index: nextIdx,
+      name: block.disciplines[nextIdx].name,
+      label: 'próxima disciplina a ser estudada',
+    });
+  }
 
-  // Warm bottom = last studied (only if different from next, i.e. N >= 3)
-  if (N >= 3 && prevIdx !== nextIdx) {
+  if (!hotSet.has(prevIdx) && prevIdx !== nextIdx) {
     warm.push({
       index: prevIdx,
       name: block.disciplines[prevIdx].name,
@@ -174,23 +221,9 @@ export function computeTemperatureKanban(blockIndex) {
     });
   }
 
-  if (N <= 3) {
-    // With 2 disciplines: hot + 1 warm, no cold
-    // With 3 disciplines: hot + 2 warm, no cold
-    return { hot, warm, cold };
-  }
-
-  // Cold: ordered from most forgotten to least forgotten
-  // Start from the end of the theory order (N-1) going backwards,
-  // skipping hot and warm. This gives the anti-clockwise priority.
-  const hotAndWarmIndices = new Set([T, nextIdx, prevIdx]);
-
-  const antiClockwise = [];
-  for (let i = N - 1; i >= 0; i--) {
-    if (!hotAndWarmIndices.has(i)) {
-      antiClockwise.push(i);
-    }
-  }
+  // Cold: all remaining, reverse theory order (highest index first)
+  const occupiedSet = new Set([...hotSet]);
+  warm.forEach(w => occupiedSet.add(w.index));
 
   const riskLabels = [
     'maior risco de esquecimento',
@@ -198,13 +231,15 @@ export function computeTemperatureKanban(blockIndex) {
     'risco moderado a leve de esquecimento',
   ];
 
-  antiClockwise.forEach((idx, i) => {
-    cold.push({
-      index: idx,
-      name: block.disciplines[idx].name,
-      label: riskLabels[i] || `prioridade ${i + 1} de revisão`,
-    });
-  });
+  for (let i = N - 1; i >= 0; i--) {
+    if (!occupiedSet.has(i)) {
+      cold.push({
+        index: i,
+        name: block.disciplines[i].name,
+        label: riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`,
+      });
+    }
+  }
 
   return { hot, warm, cold };
 }

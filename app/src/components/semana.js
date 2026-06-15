@@ -2,7 +2,8 @@
    CRONOS — Semana Atual
    ═══════════════════════════════════════════════ */
 
-import { S, getBlockColor, getActiveDiscIndex, persist } from '../state.js';
+import { S, getBlockColor, getActiveDiscIndex, getHotIndicesFromMode, persist } from '../state.js';
+import { toast } from './modal.js';
 
 export function renderSemana() {
   const container = document.getElementById('page-semana');
@@ -47,6 +48,7 @@ export function renderSemana() {
 
   const activeIdx = getActiveDiscIndex(block);
 
+  // Build schedule based on mode
   let schedule;
   if (mode === '2por1') {
     const d0 = activeIdx;
@@ -65,6 +67,19 @@ export function renderSemana() {
       const dIdx = i % 2 === 0 ? d0 : (d0 + 1 < arr.length ? d0 + 1 : d0);
       const slots = [];
       if (dIdx >= 0 && dIdx < arr.length) slots.push({ type: cls, disc: getDiscName(dIdx), assunto: `Teoria + questões (assunto ${cycle})` });
+      return { day, slots: slots.length ? slots : [{ type: 'empty' }] };
+    });
+  } else if (mode === 'personalizado') {
+    const microblock = S.customMicroblock && S.customMicroblock.length > 0
+      ? S.customMicroblock.filter(i => i >= 0 && i < arr.length)
+      : [];
+    schedule = days.map((day, i) => {
+      if (i === 6) return { day, slots: [{ type: 'redacao', disc: 'Redação', assunto: 'Teoria + prática' }] };
+      const slots = microblock.map(dIdx => ({
+        type: cls,
+        disc: getDiscName(dIdx),
+        assunto: `Teoria + questões (assunto ${cycle})`
+      }));
       return { day, slots: slots.length ? slots : [{ type: 'empty' }] };
     });
   } else {
@@ -86,8 +101,50 @@ export function renderSemana() {
       <button class="toggle-opt ${mode === '2por1' ? 'active' : ''}" onclick="window.__setWeekMode('2por1')">2 disc./dia</button>
       <button class="toggle-opt ${mode === '1por1' ? 'active' : ''}" onclick="window.__setWeekMode('1por1')">1 disc./dia</button>
       <button class="toggle-opt ${mode === 'continuo' ? 'active' : ''}" onclick="window.__setWeekMode('continuo')">Contínuo</button>
+      <button class="toggle-opt ${mode === 'personalizado' ? 'active' : ''}" onclick="window.__setWeekMode('personalizado')">Personalizado</button>
     </div>
   `;
+
+  // Microblock editor (only shown in 'personalizado' mode)
+  let microblockHTML = '';
+  if (mode === 'personalizado') {
+    const currentMicro = S.customMicroblock || [];
+    const checkboxes = arr.map((d, i) => {
+      const checked = currentMicro.includes(i) ? 'checked' : '';
+      const name = d.name.length > 30 ? d.name.slice(0, 28) + '…' : d.name;
+      return `
+        <label class="micro-check-item" id="micro-check-${i}">
+          <input type="checkbox" class="micro-checkbox" value="${i}" ${checked}
+            onchange="window.__toggleMicroDisc(${i}, this.checked)">
+          <span class="micro-badge ${cls}">D${i + 1}</span>
+          <span class="micro-name">${name}</span>
+        </label>`;
+    }).join('');
+
+    microblockHTML = `
+      <div class="card mb16 microblock-editor">
+        <div class="card-header">
+          <span>🎯</span> Microbloco personalizado
+        </div>
+        <div class="card-body">
+          <p class="fs12 text-2 mb12">Selecione as disciplinas que deseja estudar simultaneamente neste microbloco:</p>
+          <div class="micro-check-list">
+            ${checkboxes}
+          </div>
+          <div class="flex gap8 mt16">
+            <button class="btn btn-primary" onclick="window.__applyMicroblock()">Definir microbloco</button>
+            <button class="btn" onclick="window.__editMicroblock()">Editar microbloco</button>
+          </div>
+          ${currentMicro.length > 0 ? `
+            <div class="micro-current mt12">
+              <span class="fs11 text-3">Ativo:</span>
+              ${currentMicro.filter(i => i >= 0 && i < arr.length).map(i => `<span class="pill pill-active">${i + 1} - ${getDiscName(i)}</span>`).join(' ')}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
 
   const weekKey = monday.toISOString().slice(0, 10);
 
@@ -130,12 +187,16 @@ export function renderSemana() {
       <div class="page-sub">Marque as sessões concluídas e acompanhe o dia a dia</div>
     </div>
     ${toggleHTML}
+    ${microblockHTML}
     <div id="week-grid">${daysHTML}</div>
   `;
 
-  // Global handlers
+  // ── Global handlers ──
+
   window.__setWeekMode = (m) => {
     S.weekMode = m;
+    // Auto-sync interleaving when changing mode
+    syncInterleavingFromMode();
     persist();
     renderSemana();
   };
@@ -143,7 +204,48 @@ export function renderSemana() {
   window.__toggleSession = (key) => {
     S.weekSessions[key] = !S.weekSessions[key];
     persist();
-    // Re-render the specific check instead of whole page
     renderSemana();
   };
+
+  // Microblock handlers
+  window.__toggleMicroDisc = (idx, checked) => {
+    if (!S.customMicroblock) S.customMicroblock = [];
+    if (checked) {
+      if (!S.customMicroblock.includes(idx)) {
+        S.customMicroblock.push(idx);
+        S.customMicroblock.sort((a, b) => a - b);
+      }
+    } else {
+      S.customMicroblock = S.customMicroblock.filter(i => i !== idx);
+    }
+    persist();
+    // Don't re-render fully, just update checkbox state visually
+  };
+
+  window.__applyMicroblock = () => {
+    if (!S.customMicroblock || S.customMicroblock.length === 0) {
+      toast('Selecione ao menos uma disciplina');
+      return;
+    }
+    // Sync to interleaving
+    syncInterleavingFromMode();
+    persist();
+    renderSemana();
+    toast(`Microbloco definido com ${S.customMicroblock.length} disciplina(s)`);
+  };
+
+  window.__editMicroblock = () => {
+    // Just scroll up to the checkboxes — they're already visible in personalizado mode
+    const editor = document.querySelector('.microblock-editor');
+    if (editor) editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast('Selecione as disciplinas e clique em "Definir microbloco"');
+  };
+}
+
+/**
+ * Sync the interleaving hot indices from the current week mode.
+ */
+function syncInterleavingFromMode() {
+  const hotIndices = getHotIndicesFromMode();
+  S.interleaving.activeTheoryIndices = hotIndices;
 }
