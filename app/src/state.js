@@ -28,6 +28,16 @@ function createDefaultState() {
     weekSessions: {},
     redacaoSessions: [],
     erros: [],
+
+    customCycle: {
+      disciplines: [],    // [{ id, name, days, source: 'block'|'custom', blockIndex?, discIndex?, color? }]
+      log: {},            // { 'YYYY-MM-DD': { status: 'studied'|'skipped', disciplineId } }
+      startDate: null,    // 'YYYY-MM-DD' — when the cycle effectively started
+      active: false,      // whether the cycle is currently running
+      includeSundays: true,  // whether Sundays count as study days
+      autoRepeat: false,     // whether to auto-repeat when cycle ends
+      startFromIndex: 0,     // index of the discipline the cycle starts from
+    },
   };
 }
 

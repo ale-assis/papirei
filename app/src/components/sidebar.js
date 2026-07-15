@@ -57,6 +57,9 @@ export function renderSidebar() {
     <button class="nav-item" data-page="revisao" onclick="window.__nav('revisao')">
       <span class="nav-icon">🔄</span> Revisão
     </button>
+    <button class="nav-item" data-page="ciclo" onclick="window.__nav('ciclo')">
+      <span class="nav-icon">🔁</span> Ciclo personalizado
+    </button>
     <button class="nav-item" data-page="redacao" onclick="window.__nav('redacao')">
       <span class="nav-icon">✎</span> Redação
     </button>

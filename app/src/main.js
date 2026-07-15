@@ -17,6 +17,7 @@ import { createBlocoRenderer } from './components/bloco.js';
 import { renderRedacao } from './components/redacao.js';
 import { renderRevisao } from './components/revisao.js';
 import { renderErros } from './components/erros.js';
+import { renderCiclo } from './components/ciclo.js';
 import { renderConfig } from './components/config.js';
 import { initModal } from './components/modal.js';
 
@@ -25,7 +26,7 @@ function buildPageContainers() {
   const main = document.getElementById('main-content');
   
   // Core pages
-  const pages = ['dashboard', 'semana', 'revisao', 'redacao', 'erros', 'config'];
+  const pages = ['dashboard', 'semana', 'revisao', 'redacao', 'ciclo', 'erros', 'config'];
   
   // Collect existing page IDs
   const existing = new Set();
@@ -72,6 +73,7 @@ function registerPages() {
   registerPage('redacao', renderRedacao);
   registerPage('revisao', renderRevisao);
   registerPage('erros', renderErros);
+  registerPage('ciclo', renderCiclo);
   registerPage('config', renderConfig);
   
   // Dynamic block pages
