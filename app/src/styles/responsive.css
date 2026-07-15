@@ -127,6 +127,24 @@
     text-align: center;
     gap: 8px;
   }
+
+  .cycle-actions {
+    flex-direction: column;
+  }
+
+  .cycle-donut-wrap {
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .cycle-day {
+    font-size: 11px;
+  }
+
+  .cycle-day-disc {
+    font-size: 7px;
+  }
 }
 
 /* ── Small mobile (< 400px) ── */

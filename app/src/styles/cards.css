@@ -813,6 +813,300 @@
   border-top: 1px solid var(--border);
 }
 
+/* ═══════════════════════════════════════════════
+   Ciclo de Estudos Personalizado
+   ═══════════════════════════════════════════════ */
+
+/* Discipline list in builder */
+.cycle-disc-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.cycle-disc-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.12s var(--ease);
+}
+
+.cycle-disc-item:last-child { border-bottom: none; }
+.cycle-disc-item:hover { background: var(--surface-hover); }
+
+/* Options rows (toggles) */
+.cycle-option-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 0;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.cycle-option-row:last-child { border-bottom: none; }
+
+/* Action buttons */
+.cycle-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.cycle-btn-studied {
+  flex: 1;
+  padding: 14px 20px !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  background: var(--green-bg) !important;
+  border-color: var(--green-border) !important;
+  color: var(--green-text) !important;
+  border-radius: var(--radius) !important;
+  transition: all 0.2s var(--ease) !important;
+}
+
+.cycle-btn-studied:hover {
+  background: rgba(16, 185, 129, 0.2) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 4px 20px rgba(16, 185, 129, 0.2) !important;
+}
+
+.cycle-btn-skipped {
+  flex: 1;
+  padding: 14px 20px !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  background: var(--red-bg) !important;
+  border-color: var(--red-border) !important;
+  color: var(--red-text) !important;
+  border-radius: var(--radius) !important;
+  transition: all 0.2s var(--ease) !important;
+}
+
+.cycle-btn-skipped:hover {
+  background: rgba(239, 68, 68, 0.2) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 4px 20px rgba(239, 68, 68, 0.2) !important;
+}
+
+/* Calendar grid */
+.cycle-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.cycle-cal-header {
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--mono);
+  color: var(--text-3);
+  text-align: center;
+  padding: 6px 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.cycle-day {
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  gap: 2px;
+  transition: all 0.15s var(--ease);
+  cursor: default;
+  position: relative;
+  overflow: hidden;
+}
+
+.cycle-day-num { font-weight: 600; line-height: 1; }
+
+.cycle-day-month {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: 8px;
+  font-weight: 700;
+  font-family: var(--mono);
+  opacity: 0.45;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.cycle-day-disc {
+  font-size: 11px;
+  font-family: var(--mono);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.9;
+  line-height: 1;
+}
+
+.cycle-day-clickable {
+  cursor: pointer !important;
+}
+
+.cycle-day-clickable:hover {
+  filter: brightness(1.2);
+  transform: scale(1.04);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+  z-index: 2;
+}
+
+.cycle-day-today {
+  border-color: var(--b1) !important;
+  box-shadow: 0 0 12px var(--b1-glow), inset 0 0 0 1px var(--b1-border);
+  z-index: 1;
+}
+
+.cycle-day-studied {
+  background: var(--green-bg);
+  border-color: var(--green-border);
+  color: var(--green-text);
+}
+
+.cycle-day-studied .cycle-day-disc { color: var(--green-text); }
+
+.cycle-day-skipped {
+  background: var(--red-bg);
+  border-color: var(--red-border);
+  color: var(--red-text);
+}
+
+.cycle-day-skipped .cycle-day-disc { color: var(--red-text); }
+
+.cycle-day-projected.cycle-day-b1 {
+  background: var(--b1-bg);
+  border-color: var(--b1-border);
+  color: var(--b1-text);
+}
+
+.cycle-day-projected.cycle-day-b2 {
+  background: var(--b2-bg);
+  border-color: var(--b2-border);
+  color: var(--b2-text);
+}
+
+.cycle-day-projected.cycle-day-b3 {
+  background: var(--b3-bg);
+  border-color: var(--b3-border);
+  color: var(--b3-text);
+}
+
+.cycle-day-projected.cycle-day-b4 {
+  background: var(--b4-bg);
+  border-color: var(--b4-border);
+  color: var(--b4-text);
+}
+
+.cycle-day-sunday {
+  background: var(--red-bg);
+  border-color: transparent;
+  color: var(--text-3);
+}
+
+.cycle-day-outside {
+  opacity: 0.3;
+  border-color: transparent;
+}
+
+.cycle-day-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  gap: 2px;
+  font-weight: 600;
+}
+
+/* Finished card */
+.cycle-finished {
+  border-color: var(--green-border);
+  box-shadow: 0 0 30px rgba(16, 185, 129, 0.1);
+}
+
+/* Start picker */
+.cycle-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cycle-pick-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  transition: all 0.15s var(--ease);
+  font-family: var(--font);
+  color: var(--text);
+  width: 100%;
+  text-align: left;
+}
+
+.cycle-pick-option:hover {
+  background: var(--surface-hover);
+  border-color: var(--b1-border);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.1);
+}
+
+.cycle-pick-option:hover .pill {
+  background: var(--b1-bg);
+  color: var(--b1-text);
+  border-color: var(--b1-border);
+}
+
+/* Donut + legend */
+.cycle-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  padding: 8px 0;
+}
+
+.cycle-donut-wrap canvas {
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 20px rgba(0,0,0,0.3));
+}
+
+.cycle-legend {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cycle-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cycle-legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(255,255,255,0.06);
+}
+
 /* ── Utilities ── */
 .flex { display: flex; }
 .items-center { align-items: center; }
@@ -839,3 +1133,4 @@
 .fw600 { font-weight: 600; }
 .w100 { width: 100%; }
 .flex-wrap { flex-wrap: wrap; }
+
