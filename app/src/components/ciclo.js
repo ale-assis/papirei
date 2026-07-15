@@ -1,0 +1,803 @@
+/* ═══════════════════════════════════════════════
+   PAPIREI — Ciclo de Estudos Personalizado
+   ═══════════════════════════════════════════════ */
+
+import { S, persist, genId, getAllDisciplines, getBlockColor } from '../state.js';
+import { toast, openModal, closeModal } from './modal.js';
+
+// ── Rich color palette ─ each discipline gets a unique color ──
+const CHART_PALETTE = [
+  { fill: '#8B5CF6', bg: 'rgba(139,92,246,0.12)',  border: 'rgba(139,92,246,0.3)',  text: '#C4B5FD' },  // Violet
+  { fill: '#10B981', bg: 'rgba(16,185,129,0.12)',   border: 'rgba(16,185,129,0.3)',  text: '#6EE7B7' },  // Emerald
+  { fill: '#F59E0B', bg: 'rgba(245,158,11,0.12)',   border: 'rgba(245,158,11,0.3)',  text: '#FCD34D' },  // Amber
+  { fill: '#3B82F6', bg: 'rgba(59,130,246,0.12)',    border: 'rgba(59,130,246,0.3)',  text: '#93C5FD' },  // Blue
+  { fill: '#EF4444', bg: 'rgba(239,68,68,0.12)',     border: 'rgba(239,68,68,0.3)',   text: '#FCA5A5' },  // Red
+  { fill: '#06B6D4', bg: 'rgba(6,182,212,0.12)',     border: 'rgba(6,182,212,0.3)',   text: '#67E8F9' },  // Cyan
+  { fill: '#EC4899', bg: 'rgba(236,72,153,0.12)',    border: 'rgba(236,72,153,0.3)',  text: '#F9A8D4' },  // Pink
+  { fill: '#F97316', bg: 'rgba(249,115,22,0.12)',    border: 'rgba(249,115,22,0.3)',  text: '#FDBA74' },  // Orange
+  { fill: '#A78BFA', bg: 'rgba(167,139,250,0.12)',   border: 'rgba(167,139,250,0.3)', text: '#DDD6FE' },  // Lavender
+  { fill: '#14B8A6', bg: 'rgba(20,184,166,0.12)',    border: 'rgba(20,184,166,0.3)',  text: '#5EEAD4' },  // Teal
+  { fill: '#84CC16', bg: 'rgba(132,204,22,0.12)',    border: 'rgba(132,204,22,0.3)',  text: '#BEF264' },  // Lime
+  { fill: '#E879F9', bg: 'rgba(232,121,249,0.12)',   border: 'rgba(232,121,249,0.3)', text: '#F0ABFC' },  // Fuchsia
+];
+
+const BLOCK_CLS = ['b1', 'b2', 'b3', 'b4'];
+
+function getDiscColor(disc, index) {
+  const palette = CHART_PALETTE[index % CHART_PALETTE.length];
+  const cls = (disc.source === 'block' && disc.blockIndex != null)
+    ? BLOCK_CLS[disc.blockIndex % 4]
+    : null;
+  return { fill: palette.fill, cls, custom: cls ? null : palette };
+}
+
+// ── Date helpers ──
+function toKey(d) { return d.toISOString().slice(0, 10); }
+function fromKey(k) { const [y, m, d] = k.split('-'); return new Date(+y, +m - 1, +d); }
+function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
+function isSunday(d) { return d.getDay() === 0; }
+
+// ── Short name helper (editable abbreviation for calendar) ──
+function getShortName(disc) {
+  return disc.shortName || disc.name.slice(0, 3).toUpperCase();
+}
+
+// ── Build the rotated order of disciplines based on startFromIndex ──
+function getRotatedOrder(cc) {
+  const N = cc.disciplines.length;
+  const offset = cc.startFromIndex || 0;
+  const order = [];
+  for (let i = 0; i < N; i++) {
+    order.push((offset + i) % N);
+  }
+  return order;
+}
+
+// ── Compute current cycle position ──
+function computeCycleState() {
+  const cc = S.customCycle;
+  if (!cc.active || cc.disciplines.length === 0 || !cc.startDate) return null;
+
+  const totalDays = cc.disciplines.reduce((s, d) => s + d.days, 0);
+  const today = toKey(new Date());
+  const order = getRotatedOrder(cc);
+
+  // Count effective study days completed (studied only)
+  const logDates = Object.keys(cc.log).sort();
+  let effectiveDaysCompleted = 0;
+  logDates.forEach(dk => {
+    if (cc.log[dk].status === 'studied') effectiveDaysCompleted++;
+  });
+
+  // Handle auto-repeat
+  if (cc.autoRepeat && effectiveDaysCompleted >= totalDays) {
+    effectiveDaysCompleted = effectiveDaysCompleted % totalDays;
+  }
+
+  // Find current discipline using the rotated order
+  let acc = 0;
+  let currentOrderPos = 0;
+  let daysIntoCurrentDisc = 0;
+  for (let i = 0; i < order.length; i++) {
+    const discDays = cc.disciplines[order[i]].days;
+    if (effectiveDaysCompleted < acc + discDays) {
+      currentOrderPos = i;
+      daysIntoCurrentDisc = effectiveDaysCompleted - acc;
+      break;
+    }
+    acc += discDays;
+    if (i === order.length - 1) {
+      currentOrderPos = i;
+      daysIntoCurrentDisc = cc.disciplines[order[i]].days;
+    }
+  }
+
+  const currentDiscIndex = order[currentOrderPos];
+  const finished = effectiveDaysCompleted >= totalDays && !cc.autoRepeat;
+  const todayLogged = !!cc.log[today];
+
+  return {
+    totalDays,
+    effectiveDaysCompleted,
+    currentDiscIndex,
+    currentOrderPos,
+    daysIntoCurrentDisc,
+    currentDisc: cc.disciplines[currentDiscIndex],
+    finished,
+    todayLogged,
+    order,
+  };
+}
+
+// ── Render ──
+export function renderCiclo() {
+  const container = document.getElementById('page-ciclo');
+  if (!container) return;
+
+  const cc = S.customCycle;
+
+  if (cc._showStartPicker) {
+    renderStartPicker(container);
+  } else if (!cc.active || cc.disciplines.length === 0) {
+    renderBuilder(container);
+  } else {
+    renderActiveCycle(container);
+  }
+}
+
+// ═══ BUILDER VIEW ═══
+function renderBuilder(container) {
+  const cc = S.customCycle;
+  const allDiscs = getAllDisciplines();
+
+  // Options for dropdown
+  const options = allDiscs.map((d, i) =>
+    `<option value="block_${d.blockIndex}_${d.discIndex}">${d.blockName} → ${d.name}</option>`
+  ).join('');
+
+  // Current disciplines list
+  const listHTML = (cc.disciplines || []).map((d, i) => {
+    const color = getDiscColor(d, i);
+    const badgeCls = color.cls ? `disc-badge ${color.cls}` : 'disc-badge';
+    const badgeStyle = color.custom ? `background:${color.custom.bg};color:${color.custom.text};border:1px solid ${color.custom.border}` : '';
+    return `
+      <div class="cycle-disc-item">
+        <div class="${badgeCls}" ${badgeStyle ? `style="${badgeStyle}"` : ''}>${i + 1}</div>
+        <div style="flex:1">
+          <div class="disc-name">${d.name}</div>
+          <div class="disc-subject">${d.source === 'block' ? 'Do bloco' : 'Avulsa'} · ${d.days} dia${d.days > 1 ? 's' : ''}</div>
+        </div>
+        <div class="flex gap4">
+          <button class="btn btn-xs btn-ghost" onclick="window.__cycleMoveDisc(${i},-1)" ${i === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__cycleMoveDisc(${i},1)" ${i === cc.disciplines.length - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+          <button class="errata-delete" onclick="window.__cycleRemoveDisc(${i})">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  const totalDays = (cc.disciplines || []).reduce((s, d) => s + d.days, 0);
+
+  container.innerHTML = `
+    <div class="page-header">
+      <div class="page-title">Ciclo de estudos personalizado</div>
+      <div class="page-sub">Monte seu ciclo escolhendo disciplinas e definindo os dias de estudo para cada uma</div>
+    </div>
+
+    <div class="card mb16">
+      <div class="card-header"><span>📚</span> Adicionar disciplina ao ciclo</div>
+      <div class="card-body">
+        <div class="form-row mb12">
+          <div class="form-group">
+            <label class="form-label">Disciplina do bloco</label>
+            <select class="form-input" id="cycle-disc-select">
+              <option value="">Selecionar disciplina...</option>
+              ${options}
+            </select>
+          </div>
+          <div class="form-group" style="max-width:100px">
+            <label class="form-label">Dias</label>
+            <input class="form-input" type="number" id="cycle-disc-days" min="1" value="3" style="text-align:center">
+          </div>
+          <button class="btn btn-primary" onclick="window.__cycleAddFromBlock()" style="align-self:flex-end">Adicionar</button>
+        </div>
+
+        <div class="sep" style="margin:16px 0"></div>
+
+        <div class="form-row mb12">
+          <div class="form-group">
+            <label class="form-label">Disciplina avulsa (não está nos blocos)</label>
+            <input class="form-input" type="text" id="cycle-custom-name" placeholder="Ex: Direito Tributário">
+          </div>
+          <div class="form-group" style="max-width:100px">
+            <label class="form-label">Dias</label>
+            <input class="form-input" type="number" id="cycle-custom-days" min="1" value="3" style="text-align:center">
+          </div>
+          <button class="btn" onclick="window.__cycleAddCustom()" style="align-self:flex-end">Adicionar</button>
+        </div>
+      </div>
+    </div>
+
+    ${cc.disciplines.length > 0 ? `
+      <div class="card mb16">
+        <div class="card-header"><span>📋</span> Disciplinas no ciclo <span class="pill pill-active ml-auto">${totalDays} dias</span></div>
+        <div class="cycle-disc-list">${listHTML}</div>
+      </div>
+    ` : ''}
+
+    <div class="card mb16">
+      <div class="card-header"><span>⚙</span> Opções do ciclo</div>
+      <div class="card-body">
+        <label class="cycle-option-row" onclick="window.__cycleToggleSunday()">
+          <div class="switch ${cc.includeSundays ? 'on' : ''}" id="cycle-sw-sunday"></div>
+          <div>
+            <div class="fs13 fw500">Incluir domingos</div>
+            <div class="fs11 text-3">Se desativado, domingos são reservados para Redação e não contam no ciclo</div>
+          </div>
+        </label>
+        <label class="cycle-option-row" onclick="window.__cycleToggleRepeat()">
+          <div class="switch ${cc.autoRepeat ? 'on' : ''}" id="cycle-sw-repeat"></div>
+          <div>
+            <div class="fs13 fw500">Repetir ciclo automaticamente</div>
+            <div class="fs11 text-3">Ao finalizar todas as disciplinas, o ciclo reinicia do começo</div>
+          </div>
+        </label>
+      </div>
+    </div>
+
+    ${cc.disciplines.length >= 2 ? `
+      <button class="btn btn-primary w100" onclick="window.__cycleStart()" style="padding:14px;font-size:15px;">
+        🚀 Iniciar ciclo de estudos
+      </button>
+    ` : `
+      <div class="anki-bar" style="justify-content:center;color:var(--text-3)">
+        Adicione pelo menos 2 disciplinas para iniciar o ciclo
+      </div>
+    `}
+  `;
+
+  // ── Handlers ──
+  window.__cycleAddFromBlock = () => {
+    const sel = document.getElementById('cycle-disc-select');
+    const daysEl = document.getElementById('cycle-disc-days');
+    if (!sel.value) { toast('Selecione uma disciplina'); return; }
+    const [, bi, di] = sel.value.split('_').map(Number);
+    const block = S.blocks[bi];
+    if (!block) return;
+    const disc = block.disciplines[di];
+    if (!disc) return;
+    const days = Math.max(1, parseInt(daysEl.value) || 3);
+
+    if (!S.customCycle.disciplines) S.customCycle.disciplines = [];
+    S.customCycle.disciplines.push({
+      id: genId(), name: disc.name, days,
+      source: 'block', blockIndex: bi, discIndex: di,
+    });
+    persist();
+    renderCiclo();
+    toast(`${disc.name} adicionada (${days} dias)`);
+  };
+
+  window.__cycleAddCustom = () => {
+    const nameEl = document.getElementById('cycle-custom-name');
+    const daysEl = document.getElementById('cycle-custom-days');
+    const name = (nameEl.value || '').trim();
+    if (!name) { toast('Digite o nome da disciplina'); return; }
+    const days = Math.max(1, parseInt(daysEl.value) || 3);
+
+    if (!S.customCycle.disciplines) S.customCycle.disciplines = [];
+    S.customCycle.disciplines.push({
+      id: genId(), name, days, source: 'custom',
+    });
+    persist();
+    renderCiclo();
+    toast(`${name} adicionada (${days} dias)`);
+  };
+
+  window.__cycleRemoveDisc = (i) => {
+    S.customCycle.disciplines.splice(i, 1);
+    persist();
+    renderCiclo();
+  };
+
+  window.__cycleMoveDisc = (i, dir) => {
+    const arr = S.customCycle.disciplines;
+    const ni = i + dir;
+    if (ni < 0 || ni >= arr.length) return;
+    [arr[i], arr[ni]] = [arr[ni], arr[i]];
+    persist();
+    renderCiclo();
+  };
+
+  window.__cycleToggleSunday = () => {
+    S.customCycle.includeSundays = !S.customCycle.includeSundays;
+    persist();
+    renderCiclo();
+  };
+
+  window.__cycleToggleRepeat = () => {
+    S.customCycle.autoRepeat = !S.customCycle.autoRepeat;
+    persist();
+    renderCiclo();
+  };
+
+  window.__cycleStart = () => {
+    if (S.customCycle.disciplines.length < 2) { toast('Adicione pelo menos 2 disciplinas'); return; }
+    // Show the start picker screen instead of starting immediately
+    S.customCycle._showStartPicker = true;
+    persist();
+    renderCiclo();
+  };
+}
+
+// ═══ START PICKER VIEW ═══
+function renderStartPicker(container) {
+  const cc = S.customCycle;
+  const discs = cc.disciplines;
+
+  const optionsHTML = discs.map((d, i) => {
+    const color = getDiscColor(d, i);
+    const badgeCls = color.cls ? `disc-badge ${color.cls}` : 'disc-badge';
+    const badgeStyle = color.custom ? `style="background:${color.custom.bg};color:${color.custom.text};border:1px solid ${color.custom.border}"` : '';
+    return `
+      <button class="cycle-pick-option" onclick="window.__cycleConfirmStart(${i})">
+        <div class="${badgeCls}" ${badgeStyle}>${i + 1}</div>
+        <div style="flex:1;text-align:left">
+          <div class="disc-name">${d.name}</div>
+          <div class="disc-subject">${d.days} dia${d.days > 1 ? 's' : ''} de estudo</div>
+        </div>
+        <span class="pill pill-pending">Selecionar</span>
+      </button>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="page-header">
+      <div class="page-title">Ciclo de estudos personalizado</div>
+      <div class="page-sub">Escolha por qual disciplina deseja iniciar o ciclo</div>
+    </div>
+
+    <div class="card mb16">
+      <div class="card-header"><span>🎯</span> Por qual disciplina deseja começar?</div>
+      <div class="card-body">
+        <p class="fs12 text-2 mb16">O ciclo seguirá a ordem das disciplinas a partir da sua escolha. Ao terminar a última, volta para a primeira.</p>
+        <div class="cycle-pick-list">
+          ${optionsHTML}
+        </div>
+      </div>
+    </div>
+
+    <button class="btn" onclick="window.__cycleBackToBuilder()">
+      ← Voltar para montagem
+    </button>
+  `;
+
+  window.__cycleConfirmStart = (index) => {
+    cc._showStartPicker = false;
+    cc.active = true;
+    cc.startDate = toKey(new Date());
+    cc.startFromIndex = index;
+    cc.log = {};
+    persist();
+    renderCiclo();
+    toast(`Ciclo iniciado a partir de ${discs[index].name}! Bons estudos 🚀`);
+  };
+
+  window.__cycleBackToBuilder = () => {
+    cc._showStartPicker = false;
+    persist();
+    renderCiclo();
+  };
+}
+
+// ═══ ACTIVE CYCLE VIEW ═══
+function renderActiveCycle(container) {
+  const cc = S.customCycle;
+  const state = computeCycleState();
+  if (!state) { renderBuilder(container); return; }
+
+  const { totalDays, effectiveDaysCompleted, currentDiscIndex, daysIntoCurrentDisc, currentDisc, finished, todayLogged } = state;
+  const progress = Math.round((effectiveDaysCompleted / totalDays) * 100);
+  const today = toKey(new Date());
+
+  // ── Status panel ──
+  let statusHTML;
+  if (finished) {
+    statusHTML = `
+      <div class="card mb16 cycle-status-card cycle-finished">
+        <div class="card-body" style="text-align:center;padding:32px">
+          <div style="font-size:48px;margin-bottom:12px">🎉</div>
+          <div class="page-title" style="font-size:20px;margin-bottom:8px">Ciclo concluído!</div>
+          <div class="fs13 text-2 mb16">Você completou ${totalDays} dias de estudo.</div>
+          <div class="flex gap8" style="justify-content:center">
+            <button class="btn btn-primary" onclick="window.__cycleRestart()">🔄 Reiniciar ciclo</button>
+            <button class="btn" onclick="window.__cycleReset()">📝 Montar novo ciclo</button>
+          </div>
+        </div>
+      </div>`;
+  } else {
+    const discColor = getDiscColor(currentDisc, currentDiscIndex);
+    const badgeCls = discColor.cls ? `disc-badge ${discColor.cls}` : 'disc-badge';
+    const badgeStyle = discColor.custom ? `style="background:${discColor.custom.bg};color:${discColor.custom.text};border:1px solid ${discColor.custom.border}"` : '';
+    const remaining = currentDisc.days - daysIntoCurrentDisc;
+
+    statusHTML = `
+      <div class="card mb16 cycle-status-card">
+        <div class="card-header"><span>📖</span> Disciplina atual</div>
+        <div class="card-body">
+          <div class="flex items-center gap12 mb16">
+            <div class="${badgeCls}" ${badgeStyle} style="width:40px;height:40px;font-size:16px;border-radius:12px">${currentDiscIndex + 1}</div>
+            <div>
+              <div style="font-size:18px;font-weight:700;color:var(--text)">${currentDisc.name}</div>
+              <div class="fs12 text-2">${remaining} dia${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''} · ${daysIntoCurrentDisc}/${currentDisc.days} concluído${daysIntoCurrentDisc !== 1 ? 's' : ''}</div>
+            </div>
+          </div>
+
+          <div class="progress-wrap mb16">
+            <div class="progress-label">
+              <span>Progresso geral</span>
+              <span class="mono">${effectiveDaysCompleted}/${totalDays} dias (${progress}%)</span>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill fill-b1" style="width:${progress}%"></div>
+            </div>
+          </div>
+
+          ${!todayLogged ? `
+            <div class="cycle-actions">
+              <button class="btn cycle-btn-studied" onclick="window.__cycleLogDay('studied')">
+                <span style="font-size:18px">✓</span> Estudei hoje
+              </button>
+              <button class="btn cycle-btn-skipped" onclick="window.__cycleLogDay('skipped')">
+                <span style="font-size:18px">✗</span> Não estudei hoje
+              </button>
+            </div>
+          ` : `
+            <div class="anki-bar" style="justify-content:center">
+              ${cc.log[today]?.status === 'studied'
+                ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
+                : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'}
+            </div>
+          `}
+        </div>
+      </div>`;
+  }
+
+  // ── Calendar ──
+  const calendarHTML = buildCalendar(cc, state);
+
+  // ── Donut chart ──
+  const donutId = 'cycle-donut-canvas';
+
+  // ── Legend ──
+  const legendHTML = cc.disciplines.map((d, i) => {
+    const color = getDiscColor(d, i);
+    const fillColor = color.fill;
+    const pct = Math.round((d.days / totalDays) * 100);
+    return `
+      <div class="cycle-legend-item">
+        <div class="cycle-legend-swatch" style="background:${fillColor}"></div>
+        <span class="fs12 fw500" style="flex:1">${d.name}</span>
+        <span class="fs11 mono text-2">${d.days}d · ${pct}%</span>
+      </div>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="page-header">
+      <div class="page-title">Ciclo de estudos personalizado</div>
+      <div class="page-sub">Acompanhe seu progresso diário e mantenha a consistência</div>
+    </div>
+
+    ${statusHTML}
+
+    <div class="card mb16">
+      <div class="card-header"><span>📅</span> Calendário do ciclo</div>
+      <div class="card-body">
+        ${calendarHTML}
+        <div class="flex mt16" style="justify-content:center">
+          <button class="btn btn-sm btn-ghost" onclick="window.__cyclePromptRestart()" style="border: 1px solid var(--border);">🔄 Recomeçar/Reiniciar Ciclo</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb16">
+      <div class="card-header"><span>📊</span> Distribuição do ciclo</div>
+      <div class="card-body">
+        <div class="cycle-donut-wrap">
+          <canvas id="${donutId}" width="220" height="220"></canvas>
+          <div class="cycle-legend">${legendHTML}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex gap8" style="justify-content:flex-end">
+      <button class="btn btn-sm" onclick="window.__cycleReset()">📝 Montar novo ciclo</button>
+      ${!finished ? `<button class="btn btn-sm btn-danger" onclick="window.__cycleStop()">⏹ Parar ciclo</button>` : ''}
+    </div>
+  `;
+
+  // Draw donut after DOM is ready
+  requestAnimationFrame(() => drawDonut(donutId, cc.disciplines));
+
+  // ── Handlers ──
+  window.__cycleLogDay = (status) => {
+    const key = toKey(new Date());
+    if (cc.log[key]) return;
+    const st = computeCycleState();
+    if (!st) return;
+    cc.log[key] = { status, disciplineId: st.currentDisc.id };
+    persist();
+    renderCiclo();
+    toast(status === 'studied' ? 'Dia registrado como estudado ✓' : 'Dia registrado como não estudado ✗');
+  };
+
+  window.__cycleRestart = () => {
+    cc.log = {};
+    cc.startDate = toKey(new Date());
+    persist();
+    renderCiclo();
+    toast('Ciclo reiniciado!');
+  };
+
+  window.__cycleReset = () => {
+    cc.active = false;
+    cc.disciplines = [];
+    cc.log = {};
+    cc.startDate = null;
+    persist();
+    renderCiclo();
+  };
+
+  window.__cycleStop = () => {
+    cc.active = false;
+    persist();
+    renderCiclo();
+    toast('Ciclo parado');
+  };
+
+  window.__cyclePromptRestart = () => {
+    openModal(`
+      <div class="modal-title">🔄 Recomeçar ciclo</div>
+      <div class="modal-sub" style="margin-bottom: 20px;">Como deseja reiniciar o seu ciclo de estudos?</div>
+      <div class="modal-actions" style="display: flex; flex-direction: column; gap: 10px;">
+        <button class="btn btn-primary" id="btn-restart-same" style="width: 100%; text-align: center;">Repetir o mesmo ciclo</button>
+        <button class="btn" id="btn-restart-choose" style="width: 100%; text-align: center;">Começar de outra disciplina</button>
+        <button class="btn btn-ghost" id="btn-restart-cancel" style="width: 100%; text-align: center;">Cancelar</button>
+      </div>
+    `);
+
+    document.getElementById('btn-restart-same').onclick = () => {
+      closeModal();
+      cc.log = {};
+      cc.startDate = toKey(new Date());
+      persist();
+      renderCiclo();
+      toast('Ciclo reiniciado com as mesmas configurações!');
+    };
+
+    document.getElementById('btn-restart-choose').onclick = () => {
+      closeModal();
+      cc.log = {};
+      cc.startDate = toKey(new Date());
+      cc._showStartPicker = true;
+      persist();
+      renderCiclo();
+    };
+
+    document.getElementById('btn-restart-cancel').onclick = () => {
+      closeModal();
+    };
+  };
+
+  window.__cycleEditShortName = (discIndex) => {
+    if (discIndex < 0 || discIndex >= cc.disciplines.length) return;
+    const disc = cc.disciplines[discIndex];
+    const currentShort = getShortName(disc);
+    const newShort = prompt(`Alterar sigla de "${disc.name}" (2 a 6 caracteres):`, currentShort);
+    if (newShort === null) return;
+    const cleaned = newShort.trim().toUpperCase();
+    if (cleaned.length < 2 || cleaned.length > 6) {
+      toast('A sigla deve conter entre 2 e 6 caracteres.');
+      return;
+    }
+    disc.shortName = cleaned;
+    persist();
+    renderCiclo();
+    toast(`Sigla de "${disc.name}" alterada para "${cleaned}"!`);
+  };
+}
+
+// ═══ CALENDAR BUILDER ═══
+function buildCalendar(cc, state) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const startDate = fromKey(cc.startDate);
+
+  // Find the Monday of the start week
+  const startDow = startDate.getDay();
+  const calStart = addDays(startDate, -(startDow === 0 ? 6 : startDow - 1));
+
+  // Project the full cycle into calendar days
+  const projection = projectCycleDays(cc);
+  const totalCalDays = Math.max(35, projection.length + 7);
+
+  const dayNames = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+  let headerHTML = dayNames.map(d => `<div class="cycle-cal-header">${d}</div>`).join('');
+
+  const monthNames = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+
+  let cellsHTML = '';
+  for (let i = 0; i < totalCalDays; i++) {
+    const d = addDays(calStart, i);
+    const key = toKey(d);
+    const isToday = key === toKey(today);
+    const isSun = isSunday(d);
+    const logEntry = cc.log[key];
+    const projEntry = projection.find(p => p.date === key);
+    const monthLabel = monthNames[d.getMonth()];
+
+    let cls = 'cycle-day';
+
+    if (isToday) cls += ' cycle-day-today';
+
+    if (logEntry) {
+      // Logged days: find the discipline to color them accordingly
+      const logDiscId = logEntry.disciplineId;
+      const logDiscIdx = cc.disciplines.findIndex(dd => dd.id === logDiscId);
+      const logPalette = logDiscIdx >= 0 ? CHART_PALETTE[logDiscIdx % CHART_PALETTE.length] : null;
+      const logShort = logDiscIdx >= 0 ? getShortName(cc.disciplines[logDiscIdx]) : '';
+
+      if (logEntry.status === 'studied') {
+        const bg = logPalette ? logPalette.bg : 'var(--green-bg)';
+        const border = logPalette ? logPalette.border : 'var(--green-border)';
+        const text = logPalette ? logPalette.text : 'var(--green-text)';
+        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};border-color:${border};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''}" onclick="window.__cycleEditShortName(${logDiscIdx})">
+          <span class="cycle-day-month">${monthLabel}</span>
+          <span class="cycle-day-num">${d.getDate()}</span>
+          <span class="cycle-day-disc" style="color:${text}">✓ ${logShort}</span>
+        </div>`;
+      } else {
+        cls += ' cycle-day-skipped';
+        cellsHTML += `<div class="${cls}" title="">
+          <span class="cycle-day-month">${monthLabel}</span>
+          <span class="cycle-day-num">${d.getDate()}</span>
+          <span class="cycle-day-disc">✗</span>
+        </div>`;
+      }
+    } else if (projEntry) {
+      const palette = CHART_PALETTE[projEntry.discIndex % CHART_PALETTE.length];
+      const short = getShortName(projEntry.disc);
+      cellsHTML += `<div class="${cls} cycle-day-projected cycle-day-clickable" style="background:${palette.bg};border-color:${palette.border};color:${palette.text}" title="${projEntry.disc.name} — clique para editar sigla" onclick="window.__cycleEditShortName(${projEntry.discIndex})">
+        <span class="cycle-day-month">${monthLabel}</span>
+        <span class="cycle-day-num">${d.getDate()}</span>
+        <span class="cycle-day-disc" style="color:${palette.text}">${short}</span>
+      </div>`;
+    } else if (isSun && !cc.includeSundays) {
+      cls += ' cycle-day-sunday';
+      cellsHTML += `<div class="${cls}" title="">
+        <span class="cycle-day-month">${monthLabel}</span>
+        <span class="cycle-day-num">${d.getDate()}</span>
+        <span class="cycle-day-disc">Red.</span>
+      </div>`;
+    } else if (d < startDate) {
+      cls += ' cycle-day-outside';
+      cellsHTML += `<div class="${cls}">
+        <span class="cycle-day-month">${monthLabel}</span>
+        <span class="cycle-day-num">${d.getDate()}</span>
+      </div>`;
+    } else {
+      cellsHTML += `<div class="${cls}">
+        <span class="cycle-day-month">${monthLabel}</span>
+        <span class="cycle-day-num">${d.getDate()}</span>
+      </div>`;
+    }
+  }
+
+  return `<div class="cycle-calendar">${headerHTML}${cellsHTML}</div>`;
+}
+
+// Project which discipline each future day maps to
+function projectCycleDays(cc) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const result = [];
+  const totalDays = cc.disciplines.reduce((s, d) => s + d.days, 0);
+  if (totalDays === 0) return result;
+
+  const order = getRotatedOrder(cc);
+
+  // Count effective studied days from log
+  const studiedCount = Object.values(cc.log).filter(e => e.status === 'studied').length;
+  if (studiedCount >= totalDays && !cc.autoRepeat) return result;
+
+  let effectiveCompleted = cc.autoRepeat ? studiedCount % totalDays : studiedCount;
+
+  // Find starting position in the rotated order
+  let acc = 0;
+  let startOrderPos = 0;
+  let daysLeftInDisc = 0;
+  for (let i = 0; i < order.length; i++) {
+    const discDays = cc.disciplines[order[i]].days;
+    if (effectiveCompleted < acc + discDays) {
+      startOrderPos = i;
+      daysLeftInDisc = discDays - (effectiveCompleted - acc);
+      break;
+    }
+    acc += discDays;
+  }
+
+  // Project from today onward
+  let orderPos = startOrderPos;
+  let daysLeft = daysLeftInDisc;
+  let projected = 0;
+  const effectiveCompletedCount = studiedCount % totalDays;
+  const maxProject = totalDays - effectiveCompletedCount;
+
+  for (let offset = 0; projected < maxProject && offset < 90; offset++) {
+    const d = addDays(today, offset);
+    const key = toKey(d);
+
+    // Skip if already logged
+    if (cc.log[key]) continue;
+
+    // Skip Sundays if not included
+    if (!cc.includeSundays && isSunday(d)) continue;
+
+    const discIdx = order[orderPos];
+    result.push({ date: key, disc: cc.disciplines[discIdx], discIndex: discIdx });
+    daysLeft--;
+    projected++;
+
+    if (daysLeft <= 0) {
+      orderPos = (orderPos + 1) % order.length;
+      daysLeft = cc.disciplines[order[orderPos]].days;
+    }
+  }
+
+  return result;
+}
+
+// ═══ PIE CHART ═══
+function drawDonut(canvasId, disciplines) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const size = 240;
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  canvas.style.width = size + 'px';
+  canvas.style.height = size + 'px';
+  ctx.scale(dpr, dpr);
+
+  const cx = size / 2, cy = size / 2;
+  const outerR = 105, innerR = 52;
+  const total = disciplines.reduce((s, d) => s + d.days, 0);
+  if (total === 0) return;
+
+  const gapAngle = 0.03; // gap between slices in radians
+  let startAngle = -Math.PI / 2;
+
+  // Draw each slice as a filled arc (donut style with thick ring)
+  disciplines.forEach((d, i) => {
+    const sweep = (d.days / total) * Math.PI * 2;
+    const color = getDiscColor(d, i);
+
+    // Shrink slice by gap on each side
+    const sliceStart = startAngle + gapAngle / 2;
+    const sliceEnd = startAngle + sweep - gapAngle / 2;
+
+    if (sliceEnd <= sliceStart) { startAngle += sweep; return; }
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, sliceStart, sliceEnd);
+    ctx.arc(cx, cy, innerR, sliceEnd, sliceStart, true);
+    ctx.closePath();
+    ctx.fillStyle = color.fill;
+    ctx.fill();
+
+    // Subtle highlight on top edge
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, sliceStart, sliceEnd);
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    startAngle += sweep;
+  });
+
+  // Center circle background
+  ctx.beginPath();
+  ctx.arc(cx, cy, innerR - 1, 0, Math.PI * 2);
+  ctx.fillStyle = '#0B0B0F';
+  ctx.fill();
+
+  // Center text
+  ctx.fillStyle = '#F0F0F5';
+  ctx.font = '700 30px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(total, cx, cy - 8);
+
+  ctx.fillStyle = '#5D5E6E';
+  ctx.font = '500 11px Inter, sans-serif';
+  ctx.fillText('dias', cx, cy + 14);
+}
