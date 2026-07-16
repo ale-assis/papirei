@@ -4,49 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Planner TJSP — Ciclo de Estudos</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📆</text></svg>">
-<script>
-  (function() {
-    try {
-      const canvas = document.createElement('canvas');
-      if (!canvas.getContext) return;
-      
-      canvas.width = 32;
-      canvas.height = 32;
-      const ctx = canvas.getContext('2d');
-      ctx.font = '24px serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('📆', 16, 16);
-      
-      const pngLink = document.createElement('link');
-      pngLink.rel = 'icon';
-      pngLink.type = 'image/png';
-      pngLink.sizes = '32x32';
-      pngLink.href = canvas.toDataURL('image/png');
-      document.head.appendChild(pngLink);
-
-      const appleCanvas = document.createElement('canvas');
-      appleCanvas.width = 180;
-      appleCanvas.height = 180;
-      const appleCtx = appleCanvas.getContext('2d');
-      appleCtx.fillStyle = '#f3f4f6';
-      appleCtx.fillRect(0, 0, 180, 180);
-      appleCtx.font = '130px serif';
-      appleCtx.textAlign = 'center';
-      appleCtx.textBaseline = 'middle';
-      appleCtx.fillText('📆', 90, 95);
-      
-      const appleLink = document.createElement('link');
-      appleLink.rel = 'apple-touch-icon';
-      appleLink.sizes = '180x180';
-      appleLink.href = appleCanvas.toDataURL('image/png');
-      document.head.appendChild(appleLink);
-    } catch (e) {
-      console.warn('Could not generate canvas-based favicon fallback:', e);
-    }
-  })();
-</script>
+<link rel="icon" type="image/png" href="assets/scroll-icon-256.png">
+<link rel="apple-touch-icon" href="assets/scroll-icon-256.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -178,6 +137,14 @@ body {
   font-weight: 500;
   color: var(--text);
   letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sidebar-logo .logo-title .logo-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
 }
 .sidebar-logo .logo-sub {
   font-size: 11px;
@@ -595,7 +562,7 @@ body {
 <!-- ── Sidebar ── -->
 <aside class="sidebar">
   <div class="sidebar-logo">
-    <div class="logo-title">Planner TJSP</div>
+    <div class="logo-title"><img src="assets/scroll-icon-256.png" class="logo-icon" alt="Logo"> Planner TJSP</div>
     <div class="logo-sub" id="sb-date">carregando...</div>
   </div>
 

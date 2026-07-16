@@ -35,7 +35,7 @@ export function renderDashboard() {
       </div>
       <div class="card">
         <div class="card-body" style="text-align:center;padding:48px 20px;">
-          <div style="font-size:48px;margin-bottom:16px;">📆</div>
+          <div style="margin-bottom:16px;"><img src="/assets/scroll-icon-256.png" alt="Scroll" style="width:64px;height:64px;object-fit:contain;display:block;margin:0 auto;"></div>
           <h2 style="font-size:20px;font-weight:600;margin-bottom:8px;color:var(--text);">Configure seu cronograma</h2>
           <p style="font-size:14px;color:var(--text-2);margin-bottom:24px;max-width:400px;margin-left:auto;margin-right:auto;">
             Comece criando seus blocos de estudo e adicionando as disciplinas do seu edital.

@@ -38,7 +38,7 @@ export function renderSidebar() {
 
   sidebar.innerHTML = `
     <div class="sidebar-logo">
-      <div class="logo-title"><span class="logo-icon">📆</span> Papirei</div>
+      <div class="logo-title"><img src="/assets/scroll-icon-256.png" class="logo-icon" alt="Logo"> Papirei</div>
       <div class="logo-sub">${dateStr}</div>
     </div>
 
