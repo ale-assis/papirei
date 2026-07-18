@@ -398,6 +398,7 @@ function renderActiveCycle(container) {
     const badgeCls = discColor.cls ? `disc-badge ${discColor.cls}` : 'disc-badge';
     const badgeStyle = discColor.custom ? `style="background:${discColor.custom.bg};color:${discColor.custom.text};border:1px solid ${discColor.custom.border}"` : '';
     const remaining = currentDisc.days - daysIntoCurrentDisc;
+    const canDecrease = remaining > 1;
 
     statusHTML = `
       <div class="card mb16 cycle-status-card">
@@ -405,9 +406,13 @@ function renderActiveCycle(container) {
         <div class="card-body">
           <div class="flex items-center gap12 mb16">
             <div class="${badgeCls}" ${badgeStyle} style="width:40px;height:40px;font-size:16px;border-radius:12px">${currentDiscIndex + 1}</div>
-            <div>
+            <div style="flex:1">
               <div style="font-size:18px;font-weight:700;color:var(--text)">${currentDisc.name}</div>
               <div class="fs12 text-2">${remaining} dia${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''} · ${daysIntoCurrentDisc}/${currentDisc.days} concluído${daysIntoCurrentDisc !== 1 ? 's' : ''}</div>
+            </div>
+            <div class="cycle-day-adjust">
+              <button class="btn btn-xs cycle-adj-btn cycle-adj-minus ${canDecrease ? '' : 'disabled'}" onclick="window.__cycleAdjustDays('minus')" title="Diminuir dias" ${canDecrease ? '' : 'disabled'}>−</button>
+              <button class="btn btn-xs cycle-adj-btn cycle-adj-plus" onclick="window.__cycleAdjustDays('plus')" title="Aumentar dias">+</button>
             </div>
           </div>
 
@@ -582,6 +587,68 @@ function renderActiveCycle(container) {
     persist();
     renderCiclo();
     toast(`Sigla de "${disc.name}" alterada para "${cleaned}"!`);
+  };
+
+  window.__cycleAdjustDays = (mode) => {
+    const st = computeCycleState();
+    if (!st || st.finished) return;
+    const disc = st.currentDisc;
+    const remaining = disc.days - st.daysIntoCurrentDisc;
+
+    if (mode === 'minus' && remaining <= 1) return;
+
+    const isPlus = mode === 'plus';
+    const title = isPlus ? '➕ Aumentar dias' : '➖ Diminuir dias';
+    const question = isPlus
+      ? `Em quantos dias você deseja <strong>aumentar</strong> o ciclo de <strong>${disc.name}</strong>?`
+      : `Em quantos dias você deseja <strong>diminuir</strong> o ciclo de <strong>${disc.name}</strong>?<br><span class="fs11 text-3">Máximo para diminuir: ${remaining - 1} dia${remaining - 1 !== 1 ? 's' : ''} (precisa restar ao menos 1 dia)</span>`;
+
+    openModal(`
+      <div class="modal-title">${title}</div>
+      <div class="modal-sub" style="margin-bottom:16px">${question}</div>
+      <div class="form-group mb16">
+        <input class="form-input" type="number" id="cycle-adj-input" min="1" value="1" style="text-align:center;font-size:18px;font-weight:700;">
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="cycle-adj-cancel">Cancelar</button>
+        <button class="btn btn-primary" id="cycle-adj-confirm">Definir</button>
+      </div>
+    `);
+
+    const inp = document.getElementById('cycle-adj-input');
+    inp.focus();
+    inp.select();
+
+    document.getElementById('cycle-adj-cancel').onclick = () => closeModal();
+    document.getElementById('cycle-adj-confirm').onclick = () => {
+      const val = Math.max(1, parseInt(inp.value) || 1);
+
+      if (isPlus) {
+        disc.days += val;
+        closeModal();
+        persist();
+        renderCiclo();
+        toast(`+${val} dia${val > 1 ? 's' : ''} adicionado${val > 1 ? 's' : ''} a ${disc.name}. Total: ${disc.days} dias.`);
+      } else {
+        const maxRemove = remaining - 1;
+        const toRemove = Math.min(val, maxRemove);
+        if (toRemove <= 0) {
+          closeModal();
+          toast('Não é possível diminuir mais. É preciso restar ao menos 1 dia.');
+          return;
+        }
+        disc.days -= toRemove;
+        closeModal();
+        persist();
+        renderCiclo();
+        toast(`−${toRemove} dia${toRemove > 1 ? 's' : ''} removido${toRemove > 1 ? 's' : ''} de ${disc.name}. Total: ${disc.days} dias.`);
+      }
+    };
+
+    // Allow Enter key to confirm
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('cycle-adj-confirm').click();
+    });
   };
 }
 
