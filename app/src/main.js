@@ -8,7 +8,8 @@ import './styles/cards.css';
 import './styles/forms.css';
 import './styles/responsive.css';
 
-import { S } from './state.js';
+import { S, setBackupNotifier } from './state.js';
+import { initBackup, notifyChange as backupNotify } from './backup.js';
 import { registerPage, navigate } from './router.js';
 import { renderSidebar, initMobileMenu } from './components/sidebar.js';
 import { renderDashboard } from './components/dashboard.js';
@@ -95,6 +96,10 @@ function init() {
   initPages();
   renderSidebar();
   navigate('dashboard');
+
+  // Initialize backup system
+  setBackupNotifier(backupNotify);
+  initBackup(() => S).catch(e => console.warn('[Backup] Init failed:', e));
 
   // Listen for blocks-changed from config (avoids circular import)
   window.addEventListener('papirei:blocks-changed', () => {

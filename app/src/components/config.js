@@ -3,6 +3,7 @@
    ═══════════════════════════════════════════════ */
 
 import { S, persist, resetState, replaceState, genId, getBlockColor, exportData, importData } from '../state.js';
+import { chooseBackupFolder, reconnectBackupFolder, disconnectBackup, downloadBackup, getBackupStatus } from '../backup.js';
 import { renderSidebar } from './sidebar.js';
 import { openModal, closeModal, toast, confirmDialog } from './modal.js';
 import { navigate } from '../router.js';
@@ -143,6 +144,14 @@ export function renderConfig() {
             <input type="file" id="import-file" accept=".json" style="display:none" onchange="window.__importData(this.files[0])">
           </div>
           <p class="fs12 text-2 mb16">Exporte seus dados para backup ou importe de outro dispositivo.</p>
+        </div>
+      </div>
+
+      <!-- Backup Automático -->
+      <div class="card">
+        <div class="card-header"><span>📦</span> Backup automático</div>
+        <div class="card-body" id="backup-settings-body">
+          ${_buildBackupUI()}
         </div>
       </div>
 
@@ -289,4 +298,136 @@ export function renderConfig() {
     navigate('dashboard');
     toast('Todos os dados foram resetados.');
   };
+
+  // ── Backup handlers ──
+  window.__backupChooseFolder = async () => {
+    const result = await chooseBackupFolder();
+    if (result.success) {
+      toast(`Backup conectado à pasta "${result.folderName}"! 📦`);
+      _refreshBackupUI();
+    } else if (result.reason === 'cancelled') {
+      // User cancelled, do nothing
+    } else {
+      toast('Não foi possível conectar a pasta de backup.', 'error');
+    }
+  };
+
+  window.__backupReconnect = async () => {
+    const result = await reconnectBackupFolder();
+    if (result.success) {
+      toast(`Backup reconectado à pasta "${result.folderName}"! 📦`);
+      _refreshBackupUI();
+    } else {
+      toast('Não foi possível reconectar. Tente escolher a pasta novamente.', 'error');
+    }
+  };
+
+  window.__backupDisconnect = async () => {
+    const ok = await confirmDialog(
+      'Desconectar backup automático?',
+      'O backup automático em arquivo será desativado. Seus dados continuam salvos no navegador e no IndexedDB.'
+    );
+    if (!ok) return;
+    await disconnectBackup();
+    toast('Backup desconectado.');
+    _refreshBackupUI();
+  };
+
+  window.__backupDownload = () => {
+    downloadBackup();
+    toast('Backup baixado com sucesso! 📦');
+    _refreshBackupUI();
+  };
+}
+
+function _buildBackupUI() {
+  const status = getBackupStatus();
+
+  const lastTime = status.lastBackupTime
+    ? new Date(status.lastBackupTime).toLocaleString('pt-BR')
+    : (S.backupSettings?.lastBackupTime
+      ? new Date(S.backupSettings.lastBackupTime).toLocaleString('pt-BR')
+      : 'Nunca');
+
+  if (status.hasFileSystemAPI) {
+    // Chrome/Edge: Full File System Access API support
+    if (status.isConnected) {
+      return `
+        <div class="backup-status backup-status-connected">
+          <div class="backup-indicator connected"></div>
+          <div style="flex:1">
+            <div class="fs13 fw600" style="color:var(--green-text)">Conectado</div>
+            <div class="fs11 text-3">Pasta: <strong>${status.folderName}</strong></div>
+          </div>
+        </div>
+        <div class="backup-info">
+          <div class="fs12 text-2">Último backup: <strong>${lastTime}</strong></div>
+          ${status.hasPendingChanges ? '<div class="fs11" style="color:var(--amber-text)">Alterações pendentes (serão salvas em breve)</div>' : ''}
+          <div class="fs11 text-3">Backups realizados nesta sessão: ${status.backupCount}</div>
+        </div>
+        <div class="flex gap8 flex-wrap mt8">
+          <button class="btn btn-sm" onclick="window.__backupDownload()">⬇ Baixar backup agora</button>
+          <button class="btn btn-sm btn-ghost" onclick="window.__backupDisconnect()" style="color:var(--red-text)">Desconectar</button>
+        </div>
+        <p class="fs11 text-3 mt8">🛡️ O backup é salvo automaticamente a cada alteração (com 30s de espera) e a cada 5 minutos. Seus dados também são salvos no IndexedDB como redundância.</p>
+      `;
+    } else if (status.hasSavedHandle) {
+      return `
+        <div class="backup-status backup-status-disconnected">
+          <div class="backup-indicator disconnected"></div>
+          <div style="flex:1">
+            <div class="fs13 fw600" style="color:var(--amber-text)">Desconectado</div>
+            <div class="fs11 text-3">Pasta anterior: <strong>${status.folderName}</strong> (precisa reconectar)</div>
+          </div>
+        </div>
+        <div class="backup-info">
+          <div class="fs12 text-2">Último backup: <strong>${lastTime}</strong></div>
+        </div>
+        <div class="flex gap8 flex-wrap mt8">
+          <button class="btn btn-sm btn-primary" onclick="window.__backupReconnect()">🔄 Reconectar pasta</button>
+          <button class="btn btn-sm" onclick="window.__backupChooseFolder()">📁 Escolher outra pasta</button>
+          <button class="btn btn-sm" onclick="window.__backupDownload()">⬇ Baixar backup</button>
+        </div>
+        <p class="fs11 text-3 mt8">⚠️ A cada nova sessão do navegador, é necessário reconectar a pasta para que o backup automático funcione.</p>
+      `;
+    } else {
+      return `
+        <div class="backup-status backup-status-none">
+          <div class="backup-indicator none"></div>
+          <div style="flex:1">
+            <div class="fs13 fw600">Nenhuma pasta configurada</div>
+            <div class="fs11 text-3">Escolha uma pasta no seu computador para salvar backups automaticamente.</div>
+          </div>
+        </div>
+        <div class="flex gap8 flex-wrap mt8">
+          <button class="btn btn-sm btn-primary" onclick="window.__backupChooseFolder()">📁 Escolher pasta de backup</button>
+          <button class="btn btn-sm" onclick="window.__backupDownload()">⬇ Baixar backup manual</button>
+        </div>
+        <p class="fs11 text-3 mt8">🛡️ Mesmo sem pasta configurada, seus dados são salvos automaticamente no IndexedDB como redundância interna.</p>
+      `;
+    }
+  } else {
+    // Firefox/Other: No File System Access API
+    return `
+      <div class="backup-status backup-status-fallback">
+        <div class="backup-indicator fallback"></div>
+        <div style="flex:1">
+          <div class="fs13 fw600">Modo de compatibilidade</div>
+          <div class="fs11 text-3">Seu navegador não suporta escrita direta em pastas. Use o botão abaixo para baixar backups.</div>
+        </div>
+      </div>
+      <div class="backup-info">
+        <div class="fs12 text-2">Último backup: <strong>${lastTime}</strong></div>
+      </div>
+      <div class="flex gap8 flex-wrap mt8">
+        <button class="btn btn-sm btn-primary" onclick="window.__backupDownload()">📦 Baixar backup agora</button>
+      </div>
+      <p class="fs11 text-3 mt8">🛡️ Seus dados são salvos automaticamente no IndexedDB como redundância. Para backup em arquivo, use o Chrome ou Edge que suportam escrita automática em pastas.</p>
+    `;
+  }
+}
+
+function _refreshBackupUI() {
+  const body = document.getElementById('backup-settings-body');
+  if (body) body.innerHTML = _buildBackupUI();
 }

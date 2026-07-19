@@ -5,6 +5,13 @@
 const STORAGE_KEY = 'papirei_v1';
 const OLD_STORAGE_KEY = 'cronos_v1';
 
+// Backup integration (lazy-loaded to avoid circular imports)
+let _notifyBackupChange = null;
+
+export function setBackupNotifier(fn) {
+  _notifyBackupChange = fn;
+}
+
 function createDefaultState() {
   return {
     activeBlock: 0,       // index into blocks[]
@@ -37,6 +44,11 @@ function createDefaultState() {
       includeSundays: true,  // whether Sundays count as study days
       autoRepeat: false,     // whether to auto-repeat when cycle ends
       startFromIndex: 0,     // index of the discipline the cycle starts from
+    },
+
+    backupSettings: {
+      enabled: true,         // backup automático ativado
+      lastBackupTime: null,  // ISO string do último backup
     },
   };
 }
@@ -79,6 +91,8 @@ export function replaceState(newState) {
 
 export function persist() {
   saveState(S);
+  // Notify backup system of change (debounced)
+  if (_notifyBackupChange) _notifyBackupChange();
 }
 
 // ── Block helpers ──
