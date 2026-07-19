@@ -356,6 +356,8 @@ function renderStartPicker(container) {
     cc.startDate = toKey(new Date());
     cc.startFromIndex = index;
     cc.log = {};
+    // Save original days for each discipline so we can restore them on restart
+    cc.disciplines.forEach(d => { if (d.originalDays == null) d.originalDays = d.days; });
     persist();
     renderCiclo();
     toast(`Ciclo iniciado a partir de ${discs[index].name}! Bons estudos 🚀`);
@@ -371,6 +373,14 @@ function renderStartPicker(container) {
 // ═══ ACTIVE CYCLE VIEW ═══
 function renderActiveCycle(container) {
   const cc = S.customCycle;
+
+  // Migration: ensure originalDays is saved for existing cycles started before this feature
+  let migrated = false;
+  cc.disciplines.forEach(d => {
+    if (d.originalDays == null) { d.originalDays = d.days; migrated = true; }
+  });
+  if (migrated) persist();
+
   const state = computeCycleState();
   if (!state) { renderBuilder(container); return; }
 
@@ -428,11 +438,14 @@ function renderActiveCycle(container) {
 
           ${!todayLogged ? `
             <div class="cycle-actions">
+              <button class="btn cycle-btn-skipped" onclick="window.__cycleLogDay('skipped')">
+                <span style="font-size:18px">✗</span> Não estudei hoje
+              </button>
               <button class="btn cycle-btn-studied" onclick="window.__cycleLogDay('studied')">
                 <span style="font-size:18px">✓</span> Estudei hoje
               </button>
-              <button class="btn cycle-btn-skipped" onclick="window.__cycleLogDay('skipped')">
-                <span style="font-size:18px">✗</span> Não estudei hoje
+              <button class="btn cycle-btn-complete" onclick="window.__cycleEarlyComplete()">
+                <span style="font-size:18px">🔄</span> Concluir disciplina
               </button>
             </div>
           ` : `
@@ -553,6 +566,9 @@ function renderActiveCycle(container) {
       closeModal();
       cc.log = {};
       cc.startDate = toKey(new Date());
+      cc.startFromIndex = 0;
+      // Restore original days for disciplines that were early-completed
+      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } });
       persist();
       renderCiclo();
       toast('Ciclo reiniciado com as mesmas configurações!');
@@ -562,6 +578,8 @@ function renderActiveCycle(container) {
       closeModal();
       cc.log = {};
       cc.startDate = toKey(new Date());
+      // Restore original days for disciplines that were early-completed
+      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } });
       cc._showStartPicker = true;
       persist();
       renderCiclo();
@@ -572,21 +590,127 @@ function renderActiveCycle(container) {
     };
   };
 
-  window.__cycleEditShortName = (discIndex) => {
+  window.__cycleDiscAction = (discIndex) => {
     if (discIndex < 0 || discIndex >= cc.disciplines.length) return;
     const disc = cc.disciplines[discIndex];
     const currentShort = getShortName(disc);
-    const newShort = prompt(`Alterar sigla de "${disc.name}" (2 a 6 caracteres):`, currentShort);
-    if (newShort === null) return;
-    const cleaned = newShort.trim().toUpperCase();
-    if (cleaned.length < 2 || cleaned.length > 6) {
-      toast('A sigla deve conter entre 2 e 6 caracteres.');
-      return;
-    }
-    disc.shortName = cleaned;
-    persist();
-    renderCiclo();
-    toast(`Sigla de "${disc.name}" alterada para "${cleaned}"!`);
+
+    openModal(`
+      <div class="modal-title">📋 ${disc.name}</div>
+      <div class="modal-sub" style="margin-bottom:16px">Sigla atual: <strong>${currentShort}</strong> · ${disc.days} dia${disc.days !== 1 ? 's' : ''} no ciclo</div>
+      <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn btn-primary" id="disc-act-add" style="width:100%;text-align:center">
+          ➕ Adicionar dias para ${disc.name}
+        </button>
+        <button class="btn" id="disc-act-remove" style="width:100%;text-align:center">
+          ➖ Remover dias de ${disc.name}
+        </button>
+        <button class="btn" id="disc-act-rename" style="width:100%;text-align:center">
+          ✏️ Renomear sigla da disciplina
+        </button>
+        <button class="btn btn-ghost" id="disc-act-cancel" style="width:100%;text-align:center">Cancelar</button>
+      </div>
+    `);
+
+    document.getElementById('disc-act-cancel').onclick = () => closeModal();
+
+    // ── Add days ──
+    document.getElementById('disc-act-add').onclick = () => {
+      closeModal();
+      openModal(`
+        <div class="modal-title">➕ Adicionar dias</div>
+        <div class="modal-sub" style="margin-bottom:16px">Quantos dias deseja <strong>adicionar</strong> a <strong>${disc.name}</strong>?</div>
+        <div class="form-group mb16">
+          <input class="form-input" type="number" id="disc-add-input" min="1" value="1" style="text-align:center;font-size:18px;font-weight:700;">
+        </div>
+        <div class="modal-actions">
+          <button class="btn" id="disc-add-cancel">Cancelar</button>
+          <button class="btn btn-primary" id="disc-add-confirm">Adicionar</button>
+        </div>
+      `);
+      const inp = document.getElementById('disc-add-input');
+      inp.focus(); inp.select();
+      document.getElementById('disc-add-cancel').onclick = () => closeModal();
+      document.getElementById('disc-add-confirm').onclick = () => {
+        const val = Math.max(1, parseInt(inp.value) || 1);
+        disc.days += val;
+        closeModal();
+        persist();
+        renderCiclo();
+        toast(`+${val} dia${val > 1 ? 's' : ''} adicionado${val > 1 ? 's' : ''} a ${disc.name}. Total: ${disc.days} dias.`);
+      };
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('disc-add-confirm').click(); });
+    };
+
+    // ── Remove days ──
+    document.getElementById('disc-act-remove').onclick = () => {
+      closeModal();
+      // Calculate how many days can be removed (must keep at least 1)
+      const st = computeCycleState();
+      const daysUsed = st && st.currentDiscIndex === discIndex ? st.daysIntoCurrentDisc : 0;
+      const maxRemove = disc.days - Math.max(1, daysUsed + 1);
+
+      if (maxRemove <= 0) {
+        toast('Não é possível remover mais dias desta disciplina.');
+        return;
+      }
+
+      openModal(`
+        <div class="modal-title">➖ Remover dias</div>
+        <div class="modal-sub" style="margin-bottom:16px">Quantos dias deseja <strong>remover</strong> de <strong>${disc.name}</strong>?<br><span class="fs11 text-3">Máximo: ${maxRemove} dia${maxRemove !== 1 ? 's' : ''} (precisa restar ao menos 1 dia)</span></div>
+        <div class="form-group mb16">
+          <input class="form-input" type="number" id="disc-rem-input" min="1" max="${maxRemove}" value="1" style="text-align:center;font-size:18px;font-weight:700;">
+        </div>
+        <div class="modal-actions">
+          <button class="btn" id="disc-rem-cancel">Cancelar</button>
+          <button class="btn btn-primary" id="disc-rem-confirm">Remover</button>
+        </div>
+      `);
+      const inp = document.getElementById('disc-rem-input');
+      inp.focus(); inp.select();
+      document.getElementById('disc-rem-cancel').onclick = () => closeModal();
+      document.getElementById('disc-rem-confirm').onclick = () => {
+        const val = Math.min(Math.max(1, parseInt(inp.value) || 1), maxRemove);
+        disc.days -= val;
+        closeModal();
+        persist();
+        renderCiclo();
+        toast(`−${val} dia${val > 1 ? 's' : ''} removido${val > 1 ? 's' : ''} de ${disc.name}. Total: ${disc.days} dias.`);
+      };
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('disc-rem-confirm').click(); });
+    };
+
+    // ── Rename abbreviation ──
+    document.getElementById('disc-act-rename').onclick = () => {
+      closeModal();
+      openModal(`
+        <div class="modal-title">✏️ Renomear sigla</div>
+        <div class="modal-sub" style="margin-bottom:16px">Nova sigla para <strong>${disc.name}</strong> (2 a 6 caracteres):</div>
+        <div class="form-group mb16">
+          <input class="form-input" type="text" id="disc-rename-input" value="${currentShort}" maxlength="6" style="text-align:center;font-size:18px;font-weight:700;text-transform:uppercase;">
+        </div>
+        <div class="modal-actions">
+          <button class="btn" id="disc-rename-cancel">Cancelar</button>
+          <button class="btn btn-primary" id="disc-rename-confirm">Salvar</button>
+        </div>
+      `);
+      const inp = document.getElementById('disc-rename-input');
+      inp.focus(); inp.select();
+      document.getElementById('disc-rename-cancel').onclick = () => closeModal();
+      document.getElementById('disc-rename-confirm').onclick = () => {
+        const cleaned = (inp.value || '').trim().toUpperCase();
+        if (cleaned.length < 2 || cleaned.length > 6) {
+          toast('A sigla deve conter entre 2 e 6 caracteres.');
+          return;
+        }
+        disc.shortName = cleaned;
+        closeModal();
+        persist();
+        renderCiclo();
+        toast(`Sigla de "${disc.name}" alterada para "${cleaned}"!`);
+      };
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('disc-rename-confirm').click(); });
+    };
   };
 
   window.__cycleAdjustDays = (mode) => {
@@ -650,6 +774,66 @@ function renderActiveCycle(container) {
       if (e.key === 'Enter') document.getElementById('cycle-adj-confirm').click();
     });
   };
+
+  window.__cycleEarlyComplete = () => {
+    const st = computeCycleState();
+    if (!st || st.finished) return;
+    const disc = st.currentDisc;
+    const remaining = disc.days - st.daysIntoCurrentDisc;
+
+    // Find the next discipline name for context
+    const nextOrderPos = (st.currentOrderPos + 1) % st.order.length;
+    const nextDiscIndex = st.order[nextOrderPos];
+    const nextDisc = cc.disciplines[nextDiscIndex];
+
+    openModal(`
+      <div class="modal-title">🔄 Concluir disciplina antecipadamente</div>
+      <div class="modal-sub" style="margin-bottom:20px">
+        Você está prestes a concluir antecipadamente a disciplina de <strong>${disc.name}</strong>.
+        ${remaining > 0 ? `<br><span class="fs11 text-3">Restam ${remaining} dia${remaining !== 1 ? 's' : ''} de estudo que serão removidos do calendário.</span>` : ''}
+        <br><br>Tem certeza?
+      </div>
+      <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn btn-primary" id="btn-complete-studied" style="width:100%;text-align:center">
+          ✓ Estudei hoje e quero concluir
+        </button>
+        <button class="btn cycle-btn-skipped" id="btn-complete-skipped" style="width:100%;text-align:center;flex:unset">
+          ✗ Não estudei hoje e quero concluir mesmo assim
+        </button>
+        <button class="btn btn-ghost" id="btn-complete-cancel" style="width:100%;text-align:center">
+          Cancelar
+        </button>
+      </div>
+    `);
+
+    document.getElementById('btn-complete-cancel').onclick = () => closeModal();
+
+    const handleComplete = (status) => {
+      closeModal();
+      const todayKey = toKey(new Date());
+
+      // Log today with chosen status if not already logged
+      if (!cc.log[todayKey]) {
+        cc.log[todayKey] = { status, disciplineId: disc.id };
+      } else {
+        // Update today's log status to match the chosen option
+        cc.log[todayKey].status = status;
+      }
+
+      // Set the discipline's days to exactly the number of studied days completed
+      // (daysIntoCurrentDisc counts studied days only; +1 if today was marked studied)
+      // Using 0 for skipped-only completions makes computeCycleState skip the discipline
+      const completedSoFar = st.daysIntoCurrentDisc + (status === 'studied' ? 1 : 0);
+      disc.days = completedSoFar;
+
+      persist();
+      renderCiclo();
+      toast(`Disciplina "${disc.name}" concluída antecipadamente! Próxima: ${nextDisc.name} 🚀`);
+    };
+
+    document.getElementById('btn-complete-studied').onclick = () => handleComplete('studied');
+    document.getElementById('btn-complete-skipped').onclick = () => handleComplete('skipped');
+  };
 }
 
 // ═══ CALENDAR BUILDER ═══
@@ -696,7 +880,7 @@ function buildCalendar(cc, state) {
         const bg = logPalette ? logPalette.bg : 'var(--green-bg)';
         const border = logPalette ? logPalette.border : 'var(--green-border)';
         const text = logPalette ? logPalette.text : 'var(--green-text)';
-        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};border-color:${border};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''}" onclick="window.__cycleEditShortName(${logDiscIdx})">
+        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};border-color:${border};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''}" onclick="window.__cycleDiscAction(${logDiscIdx})">
           <span class="cycle-day-month">${monthLabel}</span>
           <span class="cycle-day-num">${d.getDate()}</span>
           <span class="cycle-day-disc" style="color:${text}">✓ ${logShort}</span>
@@ -712,7 +896,7 @@ function buildCalendar(cc, state) {
     } else if (projEntry) {
       const palette = CHART_PALETTE[projEntry.discIndex % CHART_PALETTE.length];
       const short = getShortName(projEntry.disc);
-      cellsHTML += `<div class="${cls} cycle-day-projected cycle-day-clickable" style="background:${palette.bg};border-color:${palette.border};color:${palette.text}" title="${projEntry.disc.name} — clique para editar sigla" onclick="window.__cycleEditShortName(${projEntry.discIndex})">
+      cellsHTML += `<div class="${cls} cycle-day-projected cycle-day-clickable" style="background:${palette.bg};border-color:${palette.border};color:${palette.text}" title="${projEntry.disc.name} — clique para gerenciar" onclick="window.__cycleDiscAction(${projEntry.discIndex})">
         <span class="cycle-day-month">${monthLabel}</span>
         <span class="cycle-day-num">${d.getDate()}</span>
         <span class="cycle-day-disc" style="color:${palette.text}">${short}</span>

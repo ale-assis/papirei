@@ -942,6 +942,24 @@
   box-shadow: 0 4px 20px rgba(239, 68, 68, 0.2) !important;
 }
 
+.cycle-btn-complete {
+  flex: 1;
+  padding: 14px 20px !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  background: rgba(245, 158, 11, 0.12) !important;
+  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+  color: #FCD34D !important;
+  border-radius: var(--radius) !important;
+  transition: all 0.2s var(--ease) !important;
+}
+
+.cycle-btn-complete:hover {
+  background: rgba(245, 158, 11, 0.22) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 4px 20px rgba(245, 158, 11, 0.2) !important;
+}
+
 /* Calendar grid */
 .cycle-calendar {
   display: grid;
@@ -1184,4 +1202,79 @@
 .fw600 { font-weight: 600; }
 .w100 { width: 100%; }
 .flex-wrap { flex-wrap: wrap; }
+
+/* ═══════════════════════════════════════════════
+   Backup Status Indicators
+   ═══════════════════════════════════════════════ */
+
+.backup-status {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  margin-bottom: 12px;
+}
+
+.backup-status-connected {
+  border-color: var(--green-border);
+  background: var(--green-bg);
+}
+
+.backup-status-disconnected {
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.backup-status-none {
+  border-color: var(--border);
+}
+
+.backup-status-fallback {
+  border-color: rgba(59, 130, 246, 0.3);
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.backup-indicator {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.backup-indicator.connected {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green), 0 0 16px rgba(16, 185, 129, 0.3);
+  animation: backupPulse 2s ease-in-out infinite;
+}
+
+.backup-indicator.disconnected {
+  background: #F59E0B;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.4);
+}
+
+.backup-indicator.none {
+  background: var(--text-3);
+  opacity: 0.5;
+}
+
+.backup-indicator.fallback {
+  background: #3B82F6;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.4);
+}
+
+@keyframes backupPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.backup-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
 
