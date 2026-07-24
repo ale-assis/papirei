@@ -853,6 +853,7 @@
   display: flex;
   gap: 12px;
   margin-top: 8px;
+  flex-wrap: wrap;
 }
 
 /* Day adjust buttons */
@@ -958,6 +959,24 @@
   background: rgba(245, 158, 11, 0.22) !important;
   transform: translateY(-2px) !important;
   box-shadow: 0 4px 20px rgba(245, 158, 11, 0.2) !important;
+}
+
+.cycle-btn-rotate {
+  flex: 1;
+  padding: 14px 20px !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  background: rgba(6, 182, 212, 0.12) !important;
+  border: 1px solid rgba(6, 182, 212, 0.3) !important;
+  color: #67E8F9 !important;
+  border-radius: var(--radius) !important;
+  transition: all 0.2s var(--ease) !important;
+}
+
+.cycle-btn-rotate:hover {
+  background: rgba(6, 182, 212, 0.22) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 4px 20px rgba(6, 182, 212, 0.2) !important;
 }
 
 /* Calendar grid */
@@ -1084,6 +1103,17 @@
   color: var(--text-3);
 }
 
+.cycle-day-debt {
+  border: 2px solid #EF4444 !important;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.25), inset 0 0 0 1px rgba(239, 68, 68, 0.15);
+  animation: debtPulse 2.5s ease-in-out infinite;
+}
+
+@keyframes debtPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(239, 68, 68, 0.25); }
+  50% { box-shadow: 0 0 18px rgba(239, 68, 68, 0.4); }
+}
+
 .cycle-day-outside {
   opacity: 0.3;
   border-color: transparent;
@@ -1166,6 +1196,24 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  transition: all 0.2s var(--ease);
+  cursor: default;
+}
+
+.cycle-legend-item[data-disc-index] {
+  cursor: pointer;
+}
+
+.cycle-legend-hover {
+  background: rgba(255, 255, 255, 0.07);
+  transform: translateX(4px);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.04);
+}
+
+.cycle-legend-dimmed {
+  opacity: 0.35;
 }
 
 .cycle-legend-swatch {

@@ -7,18 +7,18 @@ import { toast, openModal, closeModal } from './modal.js';
 
 // ── Rich color palette ─ each discipline gets a unique color ──
 const CHART_PALETTE = [
-  { fill: '#8B5CF6', bg: 'rgba(139,92,246,0.12)',  border: 'rgba(139,92,246,0.3)',  text: '#C4B5FD' },  // Violet
-  { fill: '#10B981', bg: 'rgba(16,185,129,0.12)',   border: 'rgba(16,185,129,0.3)',  text: '#6EE7B7' },  // Emerald
-  { fill: '#F59E0B', bg: 'rgba(245,158,11,0.12)',   border: 'rgba(245,158,11,0.3)',  text: '#FCD34D' },  // Amber
-  { fill: '#3B82F6', bg: 'rgba(59,130,246,0.12)',    border: 'rgba(59,130,246,0.3)',  text: '#93C5FD' },  // Blue
-  { fill: '#EF4444', bg: 'rgba(239,68,68,0.12)',     border: 'rgba(239,68,68,0.3)',   text: '#FCA5A5' },  // Red
-  { fill: '#06B6D4', bg: 'rgba(6,182,212,0.12)',     border: 'rgba(6,182,212,0.3)',   text: '#67E8F9' },  // Cyan
-  { fill: '#EC4899', bg: 'rgba(236,72,153,0.12)',    border: 'rgba(236,72,153,0.3)',  text: '#F9A8D4' },  // Pink
-  { fill: '#F97316', bg: 'rgba(249,115,22,0.12)',    border: 'rgba(249,115,22,0.3)',  text: '#FDBA74' },  // Orange
-  { fill: '#A78BFA', bg: 'rgba(167,139,250,0.12)',   border: 'rgba(167,139,250,0.3)', text: '#DDD6FE' },  // Lavender
-  { fill: '#14B8A6', bg: 'rgba(20,184,166,0.12)',    border: 'rgba(20,184,166,0.3)',  text: '#5EEAD4' },  // Teal
-  { fill: '#84CC16', bg: 'rgba(132,204,22,0.12)',    border: 'rgba(132,204,22,0.3)',  text: '#BEF264' },  // Lime
-  { fill: '#E879F9', bg: 'rgba(232,121,249,0.12)',   border: 'rgba(232,121,249,0.3)', text: '#F0ABFC' },  // Fuchsia
+  { fill: '#8B5CF6', bg: 'rgba(139,92,246,0.12)', border: 'rgba(139,92,246,0.3)', text: '#C4B5FD' },  // Violet
+  { fill: '#10B981', bg: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.3)', text: '#6EE7B7' },  // Emerald
+  { fill: '#F59E0B', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.3)', text: '#FCD34D' },  // Amber
+  { fill: '#3B82F6', bg: 'rgba(59,130,246,0.12)', border: 'rgba(59,130,246,0.3)', text: '#93C5FD' },  // Blue
+  { fill: '#EF4444', bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.3)', text: '#FCA5A5' },  // Red
+  { fill: '#06B6D4', bg: 'rgba(6,182,212,0.12)', border: 'rgba(6,182,212,0.3)', text: '#67E8F9' },  // Cyan
+  { fill: '#EC4899', bg: 'rgba(236,72,153,0.12)', border: 'rgba(236,72,153,0.3)', text: '#F9A8D4' },  // Pink
+  { fill: '#F97316', bg: 'rgba(249,115,22,0.12)', border: 'rgba(249,115,22,0.3)', text: '#FDBA74' },  // Orange
+  { fill: '#A78BFA', bg: 'rgba(167,139,250,0.12)', border: 'rgba(167,139,250,0.3)', text: '#DDD6FE' },  // Lavender
+  { fill: '#14B8A6', bg: 'rgba(20,184,166,0.12)', border: 'rgba(20,184,166,0.3)', text: '#5EEAD4' },  // Teal
+  { fill: '#84CC16', bg: 'rgba(132,204,22,0.12)', border: 'rgba(132,204,22,0.3)', text: '#BEF264' },  // Lime
+  { fill: '#E879F9', bg: 'rgba(232,121,249,0.12)', border: 'rgba(232,121,249,0.3)', text: '#F0ABFC' },  // Fuchsia
 ];
 
 const BLOCK_CLS = ['b1', 'b2', 'b3', 'b4'];
@@ -447,12 +447,15 @@ function renderActiveCycle(container) {
               <button class="btn cycle-btn-complete" onclick="window.__cycleEarlyComplete()">
                 <span style="font-size:18px">🔄</span> Concluir disciplina
               </button>
+              <button class="btn cycle-btn-rotate" onclick="window.__cycleRotate()">
+                <span style="font-size:18px">⏭</span> Rodar ciclo
+              </button>
             </div>
           ` : `
             <div class="anki-bar" style="justify-content:center">
               ${cc.log[today]?.status === 'studied'
-                ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
-                : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'}
+        ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
+        : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'}
             </div>
           `}
         </div>
@@ -465,16 +468,23 @@ function renderActiveCycle(container) {
   // ── Donut chart ──
   const donutId = 'cycle-donut-canvas';
 
-  // ── Legend ──
+  // ── Legend (disciplines with days > 0 or skippedDebt) ──
+  const activeTotalDays = cc.disciplines.reduce((s, d) => {
+    if (d.skippedDebt) return s + 1;
+    return s + (d.days > 0 ? d.days : 0);
+  }, 0);
   const legendHTML = cc.disciplines.map((d, i) => {
+    if (d.days <= 0 && !d.skippedDebt) return '';
     const color = getDiscColor(d, i);
     const fillColor = color.fill;
-    const pct = Math.round((d.days / totalDays) * 100);
+    const displayDays = d.skippedDebt ? 1 : d.days;
+    const pct = activeTotalDays > 0 ? Math.round((displayDays / activeTotalDays) * 100) : 0;
+    const debtWarning = d.skippedDebt ? ' <span title="Disciplina pulada no ciclo — ainda não foi estudada nenhum dia" style="cursor:help">⚠️</span>' : '';
     return `
-      <div class="cycle-legend-item">
+      <div class="cycle-legend-item" data-disc-index="${i}">
         <div class="cycle-legend-swatch" style="background:${fillColor}"></div>
-        <span class="fs12 fw500" style="flex:1">${d.name}</span>
-        <span class="fs11 mono text-2">${d.days}d · ${pct}%</span>
+        <span class="fs12 fw500" style="flex:1">${d.name}${debtWarning}</span>
+        <span class="fs11 mono text-2">${displayDays}d · ${pct}%</span>
       </div>`;
   }).join('');
 
@@ -512,8 +522,11 @@ function renderActiveCycle(container) {
     </div>
   `;
 
-  // Draw donut after DOM is ready
-  requestAnimationFrame(() => drawDonut(donutId, cc.disciplines));
+  // Draw donut after DOM is ready (disciplines with days > 0 or skippedDebt)
+  const donutDiscs = cc.disciplines.map(d =>
+    d.skippedDebt ? { ...d, days: 1 } : d
+  );
+  requestAnimationFrame(() => setupDonutInteraction(donutId, donutDiscs));
 
   // ── Handlers ──
   window.__cycleLogDay = (status) => {
@@ -530,6 +543,7 @@ function renderActiveCycle(container) {
   window.__cycleRestart = () => {
     cc.log = {};
     cc.startDate = toKey(new Date());
+    cc.disciplines.forEach(d => { delete d.skippedDebt; });
     persist();
     renderCiclo();
     toast('Ciclo reiniciado!');
@@ -567,8 +581,8 @@ function renderActiveCycle(container) {
       cc.log = {};
       cc.startDate = toKey(new Date());
       cc.startFromIndex = 0;
-      // Restore original days for disciplines that were early-completed
-      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } });
+      // Restore original days for disciplines that were early-completed or skipped
+      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
       persist();
       renderCiclo();
       toast('Ciclo reiniciado com as mesmas configurações!');
@@ -578,8 +592,8 @@ function renderActiveCycle(container) {
       closeModal();
       cc.log = {};
       cc.startDate = toKey(new Date());
-      // Restore original days for disciplines that were early-completed
-      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } });
+      // Restore original days for disciplines that were early-completed or skipped
+      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
       cc._showStartPicker = true;
       persist();
       renderCiclo();
@@ -834,6 +848,48 @@ function renderActiveCycle(container) {
     document.getElementById('btn-complete-studied').onclick = () => handleComplete('studied');
     document.getElementById('btn-complete-skipped').onclick = () => handleComplete('skipped');
   };
+
+  window.__cycleRotate = () => {
+    const st = computeCycleState();
+    if (!st || st.finished) return;
+    const disc = st.currentDisc;
+    const remaining = disc.days - st.daysIntoCurrentDisc;
+
+    // Find next discipline
+    const nextOrderPos = (st.currentOrderPos + 1) % st.order.length;
+    const nextDiscIndex = st.order[nextOrderPos];
+    const nextDisc = cc.disciplines[nextDiscIndex];
+
+    openModal(`
+      <div class="modal-title">⏭ Rodar ciclo</div>
+      <div class="modal-sub" style="margin-bottom:20px">
+        A disciplina <strong>${disc.name}</strong> será encerrada e a disciplina <strong>${nextDisc.name}</strong> assumirá a partir de <strong>hoje</strong>.
+        ${remaining > 0 ? `<br><span class="fs11 text-3">${remaining} dia${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''} de ${disc.name} serão removidos do calendário.</span>` : ''}
+        <br><br><span class="fs12 text-2">Diferente de "Concluir disciplina", o dia de hoje já será contabilizado para a próxima disciplina.</span>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-rotate-cancel">Cancelar</button>
+        <button class="btn btn-primary" id="btn-rotate-confirm">Confirmar</button>
+      </div>
+    `);
+
+    document.getElementById('btn-rotate-cancel').onclick = () => closeModal();
+    document.getElementById('btn-rotate-confirm').onclick = () => {
+      closeModal();
+      if (st.daysIntoCurrentDisc === 0) {
+        // No days studied — mark as debt (1d placeholder at cycle end)
+        disc.days = 0;
+        disc.skippedDebt = true;
+      } else {
+        // Truncate to exactly the studied days so far
+        disc.days = st.daysIntoCurrentDisc;
+      }
+      // Don't log today — it stays open for the NEW discipline
+      persist();
+      renderCiclo();
+      toast(`Ciclo rodado! ${nextDisc.name} começa hoje ⏭`);
+    };
+  };
 }
 
 // ═══ CALENDAR BUILDER ═══
@@ -893,6 +949,15 @@ function buildCalendar(cc, state) {
           <span class="cycle-day-disc">✗</span>
         </div>`;
       }
+    } else if (projEntry && projEntry.debt) {
+      // Debt day: discipline was skipped, shown at end of cycle
+      const palette = CHART_PALETTE[projEntry.discIndex % CHART_PALETTE.length];
+      const short = getShortName(projEntry.disc);
+      cellsHTML += `<div class="${cls} cycle-day-projected cycle-day-debt" style="background:${palette.bg};color:${palette.text}" title="${projEntry.disc.name} — disciplina pulada no ciclo, ainda não foi estudada nenhum dia">
+        <span class="cycle-day-month">${monthLabel}</span>
+        <span class="cycle-day-num">${d.getDate()}</span>
+        <span class="cycle-day-disc" style="color:${palette.text}">⚠️ ${short}</span>
+      </div>`;
     } else if (projEntry) {
       const palette = CHART_PALETTE[projEntry.discIndex % CHART_PALETTE.length];
       const short = getShortName(projEntry.disc);
@@ -931,124 +996,242 @@ function projectCycleDays(cc) {
   today.setHours(0, 0, 0, 0);
   const result = [];
   const totalDays = cc.disciplines.reduce((s, d) => s + d.days, 0);
-  if (totalDays === 0) return result;
+  const hasDebt = cc.disciplines.some(d => d.skippedDebt);
+
+  // If no normal days and no debt, nothing to project
+  if (totalDays === 0 && !hasDebt) return result;
 
   const order = getRotatedOrder(cc);
 
-  // Count effective studied days from log
-  const studiedCount = Object.values(cc.log).filter(e => e.status === 'studied').length;
-  if (studiedCount >= totalDays && !cc.autoRepeat) return result;
+  // Normal projection (only if there are non-debt days to project)
+  if (totalDays > 0) {
+    // Count effective studied days from log
+    const studiedCount = Object.values(cc.log).filter(e => e.status === 'studied').length;
+    if (studiedCount < totalDays || cc.autoRepeat) {
+      let effectiveCompleted = cc.autoRepeat ? studiedCount % totalDays : studiedCount;
 
-  let effectiveCompleted = cc.autoRepeat ? studiedCount % totalDays : studiedCount;
+      // Find starting position in the rotated order
+      let acc = 0;
+      let startOrderPos = 0;
+      let daysLeftInDisc = 0;
+      for (let i = 0; i < order.length; i++) {
+        const discDays = cc.disciplines[order[i]].days;
+        if (effectiveCompleted < acc + discDays) {
+          startOrderPos = i;
+          daysLeftInDisc = discDays - (effectiveCompleted - acc);
+          break;
+        }
+        acc += discDays;
+      }
 
-  // Find starting position in the rotated order
-  let acc = 0;
-  let startOrderPos = 0;
-  let daysLeftInDisc = 0;
-  for (let i = 0; i < order.length; i++) {
-    const discDays = cc.disciplines[order[i]].days;
-    if (effectiveCompleted < acc + discDays) {
-      startOrderPos = i;
-      daysLeftInDisc = discDays - (effectiveCompleted - acc);
-      break;
+      // Project from today onward
+      let orderPos = startOrderPos;
+      let daysLeft = daysLeftInDisc;
+      let projected = 0;
+      const maxProject = totalDays - (cc.autoRepeat ? studiedCount % totalDays : studiedCount);
+
+      for (let offset = 0; projected < maxProject && offset < 90; offset++) {
+        const d = addDays(today, offset);
+        const key = toKey(d);
+
+        // Skip if already logged
+        if (cc.log[key]) continue;
+
+        // Skip Sundays if not included
+        if (!cc.includeSundays && isSunday(d)) continue;
+
+        const discIdx = order[orderPos];
+        result.push({ date: key, disc: cc.disciplines[discIdx], discIndex: discIdx });
+        daysLeft--;
+        projected++;
+
+        if (daysLeft <= 0) {
+          orderPos = (orderPos + 1) % order.length;
+          daysLeft = cc.disciplines[order[orderPos]].days;
+        }
+      }
     }
-    acc += discDays;
   }
 
-  // Project from today onward
-  let orderPos = startOrderPos;
-  let daysLeft = daysLeftInDisc;
-  let projected = 0;
-  const effectiveCompletedCount = studiedCount % totalDays;
-  const maxProject = totalDays - effectiveCompletedCount;
+  // Append debt days at the end of the cycle for skipped disciplines
+  const debtDiscs = [];
+  for (let i = 0; i < order.length; i++) {
+    const discIdx = order[i];
+    const disc = cc.disciplines[discIdx];
+    if (disc.skippedDebt) {
+      debtDiscs.push({ disc, discIndex: discIdx });
+    }
+  }
 
-  for (let offset = 0; projected < maxProject && offset < 90; offset++) {
-    const d = addDays(today, offset);
-    const key = toKey(d);
+  if (debtDiscs.length > 0) {
+    let lastDate = result.length > 0
+      ? fromKey(result[result.length - 1].date)
+      : addDays(today, -1);
 
-    // Skip if already logged
-    if (cc.log[key]) continue;
-
-    // Skip Sundays if not included
-    if (!cc.includeSundays && isSunday(d)) continue;
-
-    const discIdx = order[orderPos];
-    result.push({ date: key, disc: cc.disciplines[discIdx], discIndex: discIdx });
-    daysLeft--;
-    projected++;
-
-    if (daysLeft <= 0) {
-      orderPos = (orderPos + 1) % order.length;
-      daysLeft = cc.disciplines[order[orderPos]].days;
+    for (const { disc, discIndex } of debtDiscs) {
+      let nextDay = addDays(lastDate, 1);
+      // Skip Sundays if not included
+      while (!cc.includeSundays && isSunday(nextDay)) {
+        nextDay = addDays(nextDay, 1);
+      }
+      // Skip if already logged
+      while (cc.log[toKey(nextDay)]) {
+        nextDay = addDays(nextDay, 1);
+        while (!cc.includeSundays && isSunday(nextDay)) {
+          nextDay = addDays(nextDay, 1);
+        }
+      }
+      result.push({ date: toKey(nextDay), disc, discIndex, debt: true });
+      lastDate = nextDay;
     }
   }
 
   return result;
 }
 
-// ═══ PIE CHART ═══
-function drawDonut(canvasId, disciplines) {
+// ═══ PIE CHART (Interactive) ═══
+const DONUT_SIZE = 240;
+const DONUT_CX = DONUT_SIZE / 2;
+const DONUT_CY = DONUT_SIZE / 2;
+const DONUT_OUTER = 105;
+const DONUT_INNER = 52;
+const HOVER_PUSH = 8;
+const HOVER_GROW = 5;
+
+function drawDonut(canvasId, disciplines, hoveredIndex = -1) {
   const canvas = document.getElementById(canvasId);
-  if (!canvas) return;
+  if (!canvas) return [];
   const ctx = canvas.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
-  const size = 240;
-  canvas.width = size * dpr;
-  canvas.height = size * dpr;
-  canvas.style.width = size + 'px';
-  canvas.style.height = size + 'px';
+  canvas.width = DONUT_SIZE * dpr;
+  canvas.height = DONUT_SIZE * dpr;
+  canvas.style.width = DONUT_SIZE + 'px';
+  canvas.style.height = DONUT_SIZE + 'px';
   ctx.scale(dpr, dpr);
 
-  const cx = size / 2, cy = size / 2;
-  const outerR = 105, innerR = 52;
   const total = disciplines.reduce((s, d) => s + d.days, 0);
-  if (total === 0) return;
+  if (total === 0) return [];
 
-  const gapAngle = 0.03; // gap between slices in radians
+  const gapAngle = 0.03;
   let startAngle = -Math.PI / 2;
+  const slices = [];
 
-  // Draw each slice as a filled arc (donut style with thick ring)
   disciplines.forEach((d, i) => {
     const sweep = (d.days / total) * Math.PI * 2;
     const color = getDiscColor(d, i);
+    const sStart = startAngle + gapAngle / 2;
+    const sEnd = startAngle + sweep - gapAngle / 2;
 
-    // Shrink slice by gap on each side
-    const sliceStart = startAngle + gapAngle / 2;
-    const sliceEnd = startAngle + sweep - gapAngle / 2;
+    if (sEnd <= sStart) { startAngle += sweep; return; }
 
-    if (sliceEnd <= sliceStart) { startAngle += sweep; return; }
+    slices.push({ rawStart: startAngle, rawEnd: startAngle + sweep, index: i });
 
+    const isHov = i === hoveredIndex;
+    const mid = (sStart + sEnd) / 2;
+    const px = isHov ? Math.cos(mid) * HOVER_PUSH : 0;
+    const py = isHov ? Math.sin(mid) * HOVER_PUSH : 0;
+    const oR = isHov ? DONUT_OUTER + HOVER_GROW : DONUT_OUTER;
+
+    ctx.save();
+    ctx.globalAlpha = (hoveredIndex >= 0 && !isHov) ? 0.4 : 1;
     ctx.beginPath();
-    ctx.arc(cx, cy, outerR, sliceStart, sliceEnd);
-    ctx.arc(cx, cy, innerR, sliceEnd, sliceStart, true);
+    ctx.arc(DONUT_CX + px, DONUT_CY + py, oR, sStart, sEnd);
+    ctx.arc(DONUT_CX + px, DONUT_CY + py, DONUT_INNER, sEnd, sStart, true);
     ctx.closePath();
     ctx.fillStyle = color.fill;
     ctx.fill();
 
-    // Subtle highlight on top edge
     ctx.beginPath();
-    ctx.arc(cx, cy, outerR, sliceStart, sliceEnd);
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.lineWidth = 1;
+    ctx.arc(DONUT_CX + px, DONUT_CY + py, oR, sStart, sEnd);
+    ctx.strokeStyle = isHov ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = isHov ? 2 : 1;
     ctx.stroke();
+    ctx.restore();
 
     startAngle += sweep;
   });
 
-  // Center circle background
+  // Center circle
   ctx.beginPath();
-  ctx.arc(cx, cy, innerR - 1, 0, Math.PI * 2);
+  ctx.arc(DONUT_CX, DONUT_CY, DONUT_INNER - 1, 0, Math.PI * 2);
   ctx.fillStyle = '#0B0B0F';
   ctx.fill();
 
   // Center text
-  ctx.fillStyle = '#F0F0F5';
-  ctx.font = '700 30px Inter, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(total, cx, cy - 8);
+  if (hoveredIndex >= 0 && hoveredIndex < disciplines.length) {
+    const hd = disciplines[hoveredIndex];
+    const dd = hd.skippedDebt ? 1 : hd.days;
+    const pct = Math.round((dd / total) * 100);
+    ctx.fillStyle = '#F0F0F5';
+    ctx.font = '700 26px Inter, sans-serif';
+    ctx.fillText(`${pct}%`, DONUT_CX, DONUT_CY - 6);
+    ctx.fillStyle = '#8888A0';
+    ctx.font = '500 10px Inter, sans-serif';
+    ctx.fillText(`${dd} dia${dd !== 1 ? 's' : ''}`, DONUT_CX, DONUT_CY + 12);
+  } else {
+    ctx.fillStyle = '#F0F0F5';
+    ctx.font = '700 30px Inter, sans-serif';
+    ctx.fillText(total, DONUT_CX, DONUT_CY - 8);
+    ctx.fillStyle = '#5D5E6E';
+    ctx.font = '500 11px Inter, sans-serif';
+    ctx.fillText('dias', DONUT_CX, DONUT_CY + 14);
+  }
 
-  ctx.fillStyle = '#5D5E6E';
-  ctx.font = '500 11px Inter, sans-serif';
-  ctx.fillText('dias', cx, cy + 14);
+  return slices;
+}
+
+function setupDonutInteraction(canvasId, disciplines) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  let slices = drawDonut(canvasId, disciplines, -1);
+  let hov = -1;
+
+  function hitTest(mx, my) {
+    const dx = mx - DONUT_CX, dy = my - DONUT_CY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < DONUT_INNER || dist > DONUT_OUTER + HOVER_GROW) return -1;
+    const angle = Math.atan2(dy, dx);
+    const TWO_PI = Math.PI * 2;
+    const norm = a => ((a % TWO_PI) + TWO_PI) % TWO_PI;
+    const na = norm(angle);
+    for (const s of slices) {
+      const ns = norm(s.rawStart), ne = norm(s.rawEnd);
+      if (ns <= ne ? (na >= ns && na < ne) : (na >= ns || na < ne)) return s.index;
+    }
+    return -1;
+  }
+
+  function setHov(idx) {
+    if (idx === hov) return;
+    hov = idx;
+    slices = drawDonut(canvasId, disciplines, idx);
+    canvas.style.cursor = idx >= 0 ? 'pointer' : 'default';
+    document.querySelectorAll('.cycle-legend-item[data-disc-index]').forEach(el => {
+      const di = parseInt(el.dataset.discIndex);
+      if (idx >= 0) {
+        el.classList.toggle('cycle-legend-hover', di === idx);
+        el.classList.toggle('cycle-legend-dimmed', di !== idx);
+      } else {
+        el.classList.remove('cycle-legend-hover', 'cycle-legend-dimmed');
+      }
+    });
+  }
+
+  canvas.addEventListener('mousemove', e => {
+    const r = canvas.getBoundingClientRect();
+    setHov(hitTest(
+      (e.clientX - r.left) * (DONUT_SIZE / r.width),
+      (e.clientY - r.top) * (DONUT_SIZE / r.height)
+    ));
+  });
+  canvas.addEventListener('mouseleave', () => setHov(-1));
+
+  // Legend → donut sync
+  document.querySelectorAll('.cycle-legend-item[data-disc-index]').forEach(el => {
+    const di = parseInt(el.dataset.discIndex);
+    el.addEventListener('mouseenter', () => setHov(di));
+    el.addEventListener('mouseleave', () => setHov(-1));
+  });
 }
