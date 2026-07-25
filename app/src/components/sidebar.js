@@ -14,6 +14,15 @@ export function renderSidebar() {
   const currentCycle = activeBlock ? activeBlock.cycle : '—';
   const currentBlockNum = S.activeBlock + 1;
 
+  // Compute cycle progress for footer
+  let totalDisc = 0;
+  let doneDisc = 0;
+  S.blocks.forEach(block => {
+    totalDisc += block.disciplines.length;
+    doneDisc += getDiscCompletedCount(block);
+  });
+  const progressPct = totalDisc > 0 ? Math.round((doneDisc / totalDisc) * 100) : 0;
+
   // Build block nav items
   let blockNavItems = '';
   S.blocks.forEach((block, i) => {
@@ -38,8 +47,13 @@ export function renderSidebar() {
 
   sidebar.innerHTML = `
     <div class="sidebar-logo">
-      <div class="logo-title"><img src="/assets/scroll-icon-256.png" class="logo-icon" alt="Logo"> Papirei</div>
-      <div class="logo-sub">${dateStr}</div>
+      <div class="logo-mark">
+        <img src="/assets/scroll-icon-256.png" alt="Logo">
+      </div>
+      <div class="logo-text">
+        <span class="logo-title">Papirei</span>
+        <span class="logo-sub">${dateStr}</span>
+      </div>
     </div>
 
     <div class="sidebar-section">Visão geral</div>
@@ -73,7 +87,15 @@ export function renderSidebar() {
     </button>
 
     <div class="sidebar-footer">
-      ciclo <strong>${currentCycle}</strong> · bloco <strong>${S.blocks.length > 0 ? currentBlockNum : '—'}</strong>
+      <div class="sidebar-footer-card">
+        <div class="footer-label">
+          <span>Ciclo ${currentCycle} · Bloco ${S.blocks.length > 0 ? currentBlockNum : '—'}</span>
+          <span>${progressPct}%</span>
+        </div>
+        <div class="footer-progress">
+          <div class="footer-progress-fill" style="width:${progressPct}%"></div>
+        </div>
+      </div>
     </div>
   `;
 

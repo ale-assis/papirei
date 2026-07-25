@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Caderno de Erros
+   PAPIREI — Caderno de Erros
    ═══════════════════════════════════════════════ */
 
 import { S, getAllDisciplines, persist } from '../state.js';
@@ -51,6 +51,7 @@ export function renderErros() {
   }
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Caderno de erros</div>
       <div class="page-sub">Registre erros de questões para revisão pelo FSRS</div>
@@ -64,6 +65,7 @@ export function renderErros() {
       ${erros.length > 0 ? `<span class="pill pill-pending ml-auto" style="align-self:center;">${filtered.length} erro${filtered.length !== 1 ? 's' : ''}</span>` : ''}
     </div>
     <div class="card">${listHTML}</div>
+    </div>
   `;
 
   window.__filterErros = (val) => {

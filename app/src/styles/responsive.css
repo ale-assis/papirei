@@ -1,11 +1,11 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Responsive
+   PAPIREI — Responsive (Lovable-style)
    ═══════════════════════════════════════════════ */
 
-/* ── Tablet (< 900px) ── */
-@media (max-width: 900px) {
+/* ── Tablet (< 1100px) ── */
+@media (max-width: 1100px) {
   .grid4 { grid-template-columns: repeat(2, 1fr); }
-  .main { padding: 28px 24px; }
+  .main { padding: 36px 28px; }
 }
 
 /* ── Mobile (< 768px) ── */
@@ -55,19 +55,20 @@
   }
 
   .page-title {
-    font-size: 22px;
+    font-size: 28px;
   }
 
   .stat-value {
-    font-size: 24px;
+    font-size: 32px;
   }
 
   .modal {
     min-width: auto;
     width: 95%;
     max-width: 420px;
-    padding: 20px;
+    padding: 24px;
     margin: 16px;
+    border-radius: var(--radius-2xl);
   }
 
   .form-row {
@@ -86,7 +87,7 @@
   .toggle-opt {
     flex: 1;
     text-align: center;
-    padding: 6px 8px;
+    padding: 8px 10px;
     font-size: 11px;
   }
 
@@ -99,11 +100,11 @@
   }
 
   .card-body {
-    padding: 16px;
+    padding: 20px;
   }
 
   .card-header {
-    padding: 12px 16px;
+    padding: 14px 16px;
   }
 
   .cycle-indicator {
@@ -154,19 +155,20 @@
   }
 
   .page-title {
-    font-size: 20px;
+    font-size: 24px;
   }
 
   .stat-card {
-    padding: 14px 16px;
+    padding: 18px;
+    border-radius: var(--radius-2xl);
   }
 
   .stat-value {
-    font-size: 22px;
+    font-size: 28px;
   }
 
   .btn {
-    padding: 6px 12px;
-    font-size: 12px;
+    padding: 8px 14px;
+    font-size: 13px;
   }
 }

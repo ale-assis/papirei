@@ -64,6 +64,7 @@ export function renderConfig() {
   const canAddBlock = S.blocks.length < 4;
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Configurações</div>
       <div class="page-sub">Gerencie blocos, disciplinas e preferências</div>
@@ -163,6 +164,7 @@ export function renderConfig() {
           <button class="btn btn-danger" onclick="window.__resetAll()">Resetar todos os dados</button>
         </div>
       </div>
+    </div>
     </div>
   `;
 

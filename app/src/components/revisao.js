@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Revisão (Interleaving Temperature System)
+   PAPIREI — Revisão (Interleaving Temperature System)
    ═══════════════════════════════════════════════ */
 
 import { S, persist, getBlockColor, getHotIndicesFromMode, computeTemperatureKanban, computeReviewPriority } from '../state.js';
@@ -156,6 +156,7 @@ export function renderRevisao() {
   ` : '';
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Revisão</div>
       <div class="page-sub">Sistema de interleaving por temperatura · ${blockName}</div>
@@ -192,6 +193,7 @@ export function renderRevisao() {
     <div class="anki-bar mt16">
       <span class="pill temp-cold-pill">FSRS</span>
       <span>O algoritmo FSRS agenda as revisões — o Kanban define a <strong>prioridade</strong> quando múltiplas disciplinas caem no mesmo dia.</span>
+    </div>
     </div>
   `;
 

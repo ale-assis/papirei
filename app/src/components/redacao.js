@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Redação
+   PAPIREI — Redação
    ═══════════════════════════════════════════════ */
 
 import { S, persist } from '../state.js';
@@ -71,6 +71,7 @@ export function renderRedacao() {
   }
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Redação</div>
       <div class="page-sub">Registro semanal fixo — todo domingo</div>
@@ -84,6 +85,7 @@ export function renderRedacao() {
       <div class="card-body" style="border-top:1px solid var(--border);">
         <button class="btn btn-primary" onclick="window.__openRedacaoModal()">+ Registrar sessão</button>
       </div>
+    </div>
     </div>
   `;
 

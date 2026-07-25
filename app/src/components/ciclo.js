@@ -158,6 +158,7 @@ function renderBuilder(container) {
   const totalDays = (cc.disciplines || []).reduce((s, d) => s + d.days, 0);
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Ciclo de estudos personalizado</div>
       <div class="page-sub">Monte seu ciclo escolhendo disciplinas e definindo os dias de estudo para cada uma</div>
@@ -233,6 +234,7 @@ function renderBuilder(container) {
         Adicione pelo menos 2 disciplinas para iniciar o ciclo
       </div>
     `}
+    </div>
   `;
 
   // ── Handlers ──
@@ -330,6 +332,7 @@ function renderStartPicker(container) {
   }).join('');
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Ciclo de estudos personalizado</div>
       <div class="page-sub">Escolha por qual disciplina deseja iniciar o ciclo</div>
@@ -348,6 +351,7 @@ function renderStartPicker(container) {
     <button class="btn" onclick="window.__cycleBackToBuilder()">
       ← Voltar para montagem
     </button>
+    </div>
   `;
 
   window.__cycleConfirmStart = (index) => {
@@ -489,6 +493,7 @@ function renderActiveCycle(container) {
   }).join('');
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Ciclo de estudos personalizado</div>
       <div class="page-sub">Acompanhe seu progresso diário e mantenha a consistência</div>
@@ -519,6 +524,7 @@ function renderActiveCycle(container) {
     <div class="flex gap8" style="justify-content:flex-end">
       <button class="btn btn-sm" onclick="window.__cycleReset()">📝 Montar novo ciclo</button>
       ${!finished ? `<button class="btn btn-sm btn-danger" onclick="window.__cycleStop()">⏹ Parar ciclo</button>` : ''}
+    </div>
     </div>
   `;
 

@@ -1,29 +1,49 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Design System
+   PAPIREI — Design System (Lovable-style)
    ═══════════════════════════════════════════════ */
 
 /* ── Tokens ── */
 :root {
   /* Background & surfaces */
-  --bg: #0B0B0F;
-  --bg-gradient: linear-gradient(135deg, #0B0B0F 0%, #12121A 50%, #0F0F18 100%);
+  --bg: #111111;
+  --bg-gradient: linear-gradient(135deg, #111111 0%, #151518 50%, #111111 100%);
   --surface: rgba(255, 255, 255, 0.03);
   --surface-hover: rgba(255, 255, 255, 0.06);
-  --surface-solid: #16161F;
+  --surface-solid: #1a1a1f;
   --surface-2: rgba(255, 255, 255, 0.05);
-  --surface-glass: rgba(22, 22, 31, 0.7);
-  
+  --surface-glass: rgba(26, 26, 31, 0.7);
+  --card: #1e1e24;
+  --card-hover: #232329;
+
   /* Borders */
-  --border: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.12);
   --border-focus: rgba(139, 92, 246, 0.5);
-  
+
   /* Text */
-  --text: #F0F0F5;
+  --text: #f5f5f0;
   --text-2: #9394A1;
   --text-3: #5D5E6E;
-  --text-inv: #0B0B0F;
-  
+  --text-inv: #111111;
+
+  /* Primary — Warm amber/orange (from prototype) */
+  --primary: #d4943c;
+  --primary-light: #e0a854;
+  --primary-bg: rgba(212, 148, 60, 0.10);
+  --primary-bg-solid: #1f1810;
+  --primary-border: rgba(212, 148, 60, 0.25);
+  --primary-text: #e8bf7a;
+  --primary-glow: rgba(212, 148, 60, 0.15);
+  --primary-fg: #111111;
+
+  /* Accent — Lime yellow (from prototype) */
+  --accent: #e6d44a;
+  --accent-light: #ede06e;
+  --accent-bg: rgba(230, 212, 74, 0.10);
+  --accent-border: rgba(230, 212, 74, 0.25);
+  --accent-text: #f0e68c;
+  --accent-fg: #111111;
+
   /* Bloco 1 — Violeta */
   --b1: #8B5CF6;
   --b1-light: #A78BFA;
@@ -32,7 +52,7 @@
   --b1-border: rgba(139, 92, 246, 0.25);
   --b1-text: #C4B5FD;
   --b1-glow: rgba(139, 92, 246, 0.15);
-  
+
   /* Bloco 2 — Esmeralda */
   --b2: #10B981;
   --b2-light: #34D399;
@@ -41,7 +61,7 @@
   --b2-border: rgba(16, 185, 129, 0.25);
   --b2-text: #6EE7B7;
   --b2-glow: rgba(16, 185, 129, 0.15);
-  
+
   /* Bloco 3 — Âmbar */
   --b3: #F59E0B;
   --b3-light: #FBBF24;
@@ -50,7 +70,7 @@
   --b3-border: rgba(245, 158, 11, 0.25);
   --b3-text: #FCD34D;
   --b3-glow: rgba(245, 158, 11, 0.15);
-  
+
   /* Bloco 4 — Ciano */
   --b4: #06B6D4;
   --b4-light: #22D3EE;
@@ -59,18 +79,18 @@
   --b4-border: rgba(6, 182, 212, 0.25);
   --b4-text: #67E8F9;
   --b4-glow: rgba(6, 182, 212, 0.15);
-  
+
   /* Semantic */
   --red: #EF4444;
   --red-bg: rgba(239, 68, 68, 0.1);
   --red-border: rgba(239, 68, 68, 0.25);
   --red-text: #FCA5A5;
-  
+
   --green: #10B981;
   --green-bg: rgba(16, 185, 129, 0.1);
   --green-text: #6EE7B7;
   --green-border: rgba(16, 185, 129, 0.25);
-  
+
   --amber: #F59E0B;
   --amber-bg: rgba(245, 158, 11, 0.1);
   --amber-text: #FCD34D;
@@ -79,32 +99,38 @@
   --blue-bg: rgba(59, 130, 246, 0.1);
   --blue-text: #93C5FD;
   --blue-border: rgba(59, 130, 246, 0.25);
-  
+
   --done-bg: rgba(16, 185, 129, 0.1);
   --done-text: #6EE7B7;
   --done-border: rgba(16, 185, 129, 0.25);
-  
+
   /* Radius */
   --radius: 12px;
   --radius-sm: 8px;
   --radius-xs: 6px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
   --radius-pill: 99px;
-  
+
   /* Typography */
-  --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
   --mono: 'JetBrains Mono', 'Fira Code', monospace;
-  
+
   /* Shadows */
   --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
   --shadow-md: 0 4px 12px rgba(0,0,0,0.4);
   --shadow-lg: 0 8px 32px rgba(0,0,0,0.5);
   --shadow-glow-b1: 0 0 20px rgba(139, 92, 246, 0.15);
   --shadow-glow-b2: 0 0 20px rgba(16, 185, 129, 0.15);
-  
+  --shadow-glow-primary: 0 0 25px -5px rgba(212, 148, 60, 0.15);
+
   /* Transitions */
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
-  
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+
   /* Sidebar */
   --sidebar-w: 260px;
 }
@@ -132,6 +158,12 @@ body {
   overflow-x: hidden;
 }
 
+/* Headings use Sora */
+h1, h2, h3, h4, h5, h6,
+.font-heading {
+  font-family: var(--font-heading);
+}
+
 /* ── Layout ── */
 .layout {
   display: block;
@@ -147,7 +179,7 @@ body {
 
 /* ── Selection ── */
 ::selection {
-  background: rgba(139, 92, 246, 0.3);
+  background: rgba(212, 148, 60, 0.3);
   color: var(--text);
 }
 
@@ -182,8 +214,22 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes floatIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .animate-in {
   animation: fadeIn 0.3s var(--ease) both;
+}
+
+.animate-float-in {
+  animation: floatIn 0.6s var(--ease-smooth) both;
+}
+
+/* ── Glow utility ── */
+.active-glow {
+  box-shadow: 0 0 25px -5px rgba(212, 148, 60, 0.15);
 }
 
 /* ── Toast ── */
@@ -199,9 +245,9 @@ body {
 
 .toast {
   padding: 12px 20px;
-  background: var(--surface-solid);
+  background: var(--card);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xl);
   font-size: 13px;
   color: var(--text);
   box-shadow: var(--shadow-lg);
@@ -210,6 +256,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-family: var(--font);
 }
 
 .toast.success { border-color: var(--green-border); }

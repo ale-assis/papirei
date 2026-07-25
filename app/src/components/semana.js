@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Semana Atual
+   PAPIREI — Semana Atual
    ═══════════════════════════════════════════════ */
 
 import { S, getBlockColor, getActiveDiscIndex, getHotIndicesFromMode, persist } from '../state.js';
@@ -182,6 +182,7 @@ export function renderSemana() {
   }).join('');
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">Semana atual</div>
       <div class="page-sub">Marque as sessões concluídas e acompanhe o dia a dia</div>
@@ -189,6 +190,7 @@ export function renderSemana() {
     ${toggleHTML}
     ${microblockHTML}
     <div id="week-grid">${daysHTML}</div>
+    </div>
   `;
 
   // ── Global handlers ──

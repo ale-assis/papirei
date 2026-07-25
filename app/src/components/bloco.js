@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Bloco (discipline management per block)
+   PAPIREI — Bloco (discipline management per block)
    ═══════════════════════════════════════════════ */
 
 import { S, getBlockColor, getActiveDiscIndex, getDiscCompletedCount, persist } from '../state.js';
@@ -47,6 +47,7 @@ export function renderBloco(blockIndex) {
   }).join('');
 
   container.innerHTML = `
+    <div class="animate-float-in">
     <div class="page-header">
       <div class="page-title">${block.name}</div>
       <div class="page-sub">Gerencie disciplinas, assuntos e progresso do ciclo atual</div>
@@ -59,11 +60,12 @@ export function renderBloco(blockIndex) {
       </div>
     </div>
     <div class="card">
-      <div style="padding:14px 20px;border-bottom:1px solid var(--border);">
-        <div class="progress-label"><span>Progresso do ciclo ${cycle}</span><span class="mono">${done}/${total} assuntos</span></div>
+      <div style="padding:16px 24px;border-bottom:1px solid var(--border);">
+        <div class="progress-label"><span>Progresso do ciclo ${cycle}</span><span style="font-family:var(--font-heading);font-weight:600;">${done}/${total} assuntos</span></div>
         <div class="progress-bar"><div class="progress-fill fill-${cls}" style="width:${pct}%"></div></div>
       </div>
       ${rows || '<div class="empty-state"><div class="empty-icon">📚</div><div class="empty-text">Nenhuma disciplina neste bloco.<br>Adicione em Configurações.</div></div>'}
+    </div>
     </div>
   `;
 
