@@ -32,7 +32,12 @@ function getDiscColor(disc, index) {
 }
 
 // ── Date helpers ──
-function toKey(d) { return d.toISOString().slice(0, 10); }
+function toKey(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 function fromKey(k) { const [y, m, d] = k.split('-'); return new Date(+y, +m - 1, +d); }
 function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
 function isSunday(d) { return d.getDay() === 0; }
@@ -456,10 +461,13 @@ function renderActiveCycle(container) {
               </button>
             </div>
           ` : `
-            <div class="anki-bar" style="justify-content:center">
+            <div class="anki-bar" style="justify-content:center;gap:12px;flex-wrap:wrap">
               ${cc.log[today]?.status === 'studied'
         ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
         : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'}
+              <button class="btn btn-sm btn-ghost cycle-undo-btn" onclick="window.__cycleUndoLog()" title="Desfazer registro de hoje">
+                ↩ Desfazer
+              </button>
             </div>
           `}
         </div>
@@ -544,6 +552,15 @@ function renderActiveCycle(container) {
     persist();
     renderCiclo();
     toast(status === 'studied' ? 'Dia registrado como estudado ✓' : 'Dia registrado como não estudado ✗');
+  };
+
+  window.__cycleUndoLog = () => {
+    const key = toKey(new Date());
+    if (!cc.log[key]) return;
+    delete cc.log[key];
+    persist();
+    renderCiclo();
+    toast('Registro de hoje desfeito ↩');
   };
 
   window.__cycleRestart = () => {

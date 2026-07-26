@@ -146,7 +146,7 @@ export function renderSemana() {
     `;
   }
 
-  const weekKey = monday.toISOString().slice(0, 10);
+  const weekKey = `${monday.getFullYear()}-${String(monday.getMonth()+1).padStart(2,'0')}-${String(monday.getDate()).padStart(2,'0')}`;
 
   const daysHTML = schedule.map((row, i) => {
     const d = new Date(monday);

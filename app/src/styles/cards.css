@@ -989,6 +989,28 @@
   box-shadow: 0 4px 20px rgba(6, 182, 212, 0.2) !important;
 }
 
+.cycle-undo-btn {
+  padding: 6px 14px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  border-radius: var(--radius-sm) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--surface-2) !important;
+  color: var(--text-2) !important;
+  transition: all 0.15s var(--ease) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.cycle-undo-btn:hover {
+  background: var(--surface-hover) !important;
+  color: var(--text) !important;
+  border-color: var(--border-strong) !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2) !important;
+}
+
 /* Calendar grid */
 .cycle-calendar {
   display: grid;
