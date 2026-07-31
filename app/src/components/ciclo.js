@@ -554,6 +554,66 @@ function renderActiveCycle(container) {
     toast(status === 'studied' ? 'Dia registrado como estudado ✓' : 'Dia registrado como não estudado ✗');
   };
 
+  window.__cyclePromptLogDate = (dateKey) => {
+    const st = computeCycleState();
+    if (!st) return;
+
+    const [y, m, d] = dateKey.split('-');
+    const formattedDate = `${d}/${m}/${y}`;
+    const existingLog = cc.log[dateKey];
+
+    openModal(`
+      <div class="modal-title">📅 Registrar dia (${formattedDate})</div>
+      <div class="modal-sub" style="margin-bottom:20px">
+        Como você deseja registrar o seu estudo para o dia <strong>${formattedDate}</strong>?
+      </div>
+      <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn cycle-btn-studied" id="btn-date-studied" style="width:100%;text-align:center">
+          <span style="font-size:18px">✓</span> Estudei neste dia
+        </button>
+        <button class="btn cycle-btn-skipped" id="btn-date-skipped" style="width:100%;text-align:center;flex:unset">
+          <span style="font-size:18px">✗</span> Não estudei neste dia
+        </button>
+        ${existingLog ? `
+          <button class="btn btn-ghost" id="btn-date-undo" style="width:100%;text-align:center;color:var(--red-text)">
+            ↩ Desfazer registro deste dia
+          </button>
+        ` : ''}
+        <button class="btn btn-ghost" id="btn-date-cancel" style="width:100%;text-align:center">
+          Cancelar
+        </button>
+      </div>
+    `);
+
+    document.getElementById('btn-date-cancel').onclick = () => closeModal();
+
+    document.getElementById('btn-date-studied').onclick = () => {
+      closeModal();
+      cc.log[dateKey] = { status: 'studied', disciplineId: st.currentDisc.id };
+      persist();
+      renderCiclo();
+      toast(`Dia ${formattedDate} registrado como estudado ✓`);
+    };
+
+    document.getElementById('btn-date-skipped').onclick = () => {
+      closeModal();
+      cc.log[dateKey] = { status: 'skipped', disciplineId: st.currentDisc.id };
+      persist();
+      renderCiclo();
+      toast(`Dia ${formattedDate} registrado como não estudado ✗`);
+    };
+
+    if (existingLog) {
+      document.getElementById('btn-date-undo').onclick = () => {
+        closeModal();
+        delete cc.log[dateKey];
+        persist();
+        renderCiclo();
+        toast(`Registro do dia ${formattedDate} removido ↩`);
+      };
+    }
+  };
+
   window.__cycleUndoLog = () => {
     const key = toKey(new Date());
     if (!cc.log[key]) return;
@@ -627,15 +687,27 @@ function renderActiveCycle(container) {
     };
   };
 
-  window.__cycleDiscAction = (discIndex) => {
+  window.__cycleDiscAction = (discIndex, dateKey) => {
     if (discIndex < 0 || discIndex >= cc.disciplines.length) return;
     const disc = cc.disciplines[discIndex];
     const currentShort = getShortName(disc);
+    const todayKey = toKey(new Date());
+    const isToday = dateKey === todayKey && !cc.log[todayKey];
+
+    const studyButtonsHTML = isToday ? `
+      <button class="btn cycle-btn-studied" id="disc-act-studied" style="width:100%;text-align:center">
+        <span style="font-size:18px">✓</span> Estudei hoje
+      </button>
+      <button class="btn cycle-btn-skipped" id="disc-act-skipped" style="width:100%;text-align:center;flex:unset">
+        <span style="font-size:18px">✗</span> Não estudei hoje
+      </button>
+    ` : '';
 
     openModal(`
       <div class="modal-title">📋 ${disc.name}</div>
       <div class="modal-sub" style="margin-bottom:16px">Sigla atual: <strong>${currentShort}</strong> · ${disc.days} dia${disc.days !== 1 ? 's' : ''} no ciclo</div>
       <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+        ${studyButtonsHTML}
         <button class="btn btn-primary" id="disc-act-add" style="width:100%;text-align:center">
           ➕ Adicionar dias para ${disc.name}
         </button>
@@ -650,6 +722,17 @@ function renderActiveCycle(container) {
     `);
 
     document.getElementById('disc-act-cancel').onclick = () => closeModal();
+
+    if (isToday) {
+      document.getElementById('disc-act-studied').onclick = () => {
+        closeModal();
+        window.__cycleLogDay('studied');
+      };
+      document.getElementById('disc-act-skipped').onclick = () => {
+        closeModal();
+        window.__cycleLogDay('skipped');
+      };
+    }
 
     // ── Add days ──
     document.getElementById('disc-act-add').onclick = () => {
@@ -959,7 +1042,7 @@ function buildCalendar(cc, state) {
         const bg = logPalette ? logPalette.bg : 'var(--green-bg)';
         const border = logPalette ? logPalette.border : 'var(--green-border)';
         const text = logPalette ? logPalette.text : 'var(--green-text)';
-        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};border-color:${border};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''}" onclick="window.__cycleDiscAction(${logDiscIdx})">
+        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};border-color:${border};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''}" onclick="window.__cycleDiscAction(${logDiscIdx}, '${key}')">
           <span class="cycle-day-month">${monthLabel}</span>
           <span class="cycle-day-num">${d.getDate()}</span>
           <span class="cycle-day-disc" style="color:${text}">✓ ${logShort}</span>
@@ -984,7 +1067,7 @@ function buildCalendar(cc, state) {
     } else if (projEntry) {
       const palette = CHART_PALETTE[projEntry.discIndex % CHART_PALETTE.length];
       const short = getShortName(projEntry.disc);
-      cellsHTML += `<div class="${cls} cycle-day-projected cycle-day-clickable" style="background:${palette.bg};border-color:${palette.border};color:${palette.text}" title="${projEntry.disc.name} — clique para gerenciar" onclick="window.__cycleDiscAction(${projEntry.discIndex})">
+      cellsHTML += `<div class="${cls} cycle-day-projected cycle-day-clickable" style="background:${palette.bg};border-color:${palette.border};color:${palette.text}" title="${projEntry.disc.name} — clique para gerenciar" onclick="window.__cycleDiscAction(${projEntry.discIndex}, '${key}')">
         <span class="cycle-day-month">${monthLabel}</span>
         <span class="cycle-day-num">${d.getDate()}</span>
         <span class="cycle-day-disc" style="color:${palette.text}">${short}</span>
@@ -1003,7 +1086,8 @@ function buildCalendar(cc, state) {
         <span class="cycle-day-num">${d.getDate()}</span>
       </div>`;
     } else {
-      cellsHTML += `<div class="${cls}">
+      cls += ' cycle-day-clickable';
+      cellsHTML += `<div class="${cls}" title="Clique para registrar este dia" onclick="window.__cyclePromptLogDate('${key}')">
         <span class="cycle-day-month">${monthLabel}</span>
         <span class="cycle-day-num">${d.getDate()}</span>
       </div>`;

@@ -1098,12 +1098,13 @@
 .cycle-day-studied .cycle-day-disc { color: var(--green-text); }
 
 .cycle-day-skipped {
-  background: var(--red-bg);
-  border-color: var(--red-border);
-  color: var(--red-text);
+  /* Mantém a cor cinza padrão dos dias não marcados */
 }
 
-.cycle-day-skipped .cycle-day-disc { color: var(--red-text); }
+.cycle-day-skipped .cycle-day-disc {
+  color: var(--red-text);
+  font-weight: 700;
+}
 
 .cycle-day-projected.cycle-day-b1 {
   background: var(--b1-bg);
