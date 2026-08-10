@@ -23,6 +23,9 @@ const CHART_PALETTE = [
 
 const BLOCK_CLS = ['b1', 'b2', 'b3', 'b4'];
 
+// ── Calendar pagination state (UI-only, not persisted) ──
+let calPageOffset = 0;
+
 function getDiscColor(disc, index) {
   const palette = CHART_PALETTE[index % CHART_PALETTE.length];
   const cls = (disc.source === 'block' && disc.blockIndex != null)
@@ -512,7 +515,7 @@ function renderActiveCycle(container) {
     <div class="card mb16">
       <div class="card-header"><span>📅</span> Calendário do ciclo</div>
       <div class="card-body">
-        ${calendarHTML}
+        <div class="cycle-cal-wrap">${calendarHTML}</div>
         <div class="flex mt16" style="justify-content:center">
           <button class="btn btn-sm btn-ghost" onclick="window.__cyclePromptRestart()" style="border: 1px solid var(--border);">🔄 Recomeçar/Reiniciar Ciclo</button>
         </div>
@@ -627,6 +630,7 @@ function renderActiveCycle(container) {
     cc.log = {};
     cc.startDate = toKey(new Date());
     cc.disciplines.forEach(d => { delete d.skippedDebt; });
+    calPageOffset = 0;
     persist();
     renderCiclo();
     toast('Ciclo reiniciado!');
@@ -637,12 +641,14 @@ function renderActiveCycle(container) {
     cc.disciplines = [];
     cc.log = {};
     cc.startDate = null;
+    calPageOffset = 0;
     persist();
     renderCiclo();
   };
 
   window.__cycleStop = () => {
     cc.active = false;
+    calPageOffset = 0;
     persist();
     renderCiclo();
     toast('Ciclo parado');
@@ -666,6 +672,7 @@ function renderActiveCycle(container) {
       cc.startFromIndex = 0;
       // Restore original days for disciplines that were early-completed or skipped
       cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
+      calPageOffset = 0;
       persist();
       renderCiclo();
       toast('Ciclo reiniciado com as mesmas configurações!');
@@ -678,6 +685,7 @@ function renderActiveCycle(container) {
       // Restore original days for disciplines that were early-completed or skipped
       cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
       cc._showStartPicker = true;
+      calPageOffset = 0;
       persist();
       renderCiclo();
     };
@@ -998,41 +1006,62 @@ function renderActiveCycle(container) {
   };
 }
 
-// ═══ CALENDAR BUILDER ═══
+// ═══ CALENDAR BUILDER (Paginated — month view) ═══
 function buildCalendar(cc, state) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const startDate = fromKey(cc.startDate);
 
-  // Find the Monday of the start week
-  const startDow = startDate.getDay();
-  const calStart = addDays(startDate, -(startDow === 0 ? 6 : startDow - 1));
+  // Compute the viewed month based on calPageOffset (month offset from today's month)
+  const viewDate = new Date(today.getFullYear(), today.getMonth() + calPageOffset, 1);
+  const viewMonth = viewDate.getMonth();
+  const viewYear = viewDate.getFullYear();
 
-  // Project the full cycle into calendar days
+  // First and last day of the viewed month
+  const firstOfMonth = new Date(viewYear, viewMonth, 1);
+  const lastOfMonth = new Date(viewYear, viewMonth + 1, 0);
+
+  // Grid starts on Monday of the week containing the 1st
+  const firstDow = firstOfMonth.getDay();
+  const gridStart = addDays(firstOfMonth, -(firstDow === 0 ? 6 : firstDow - 1));
+
+  // Grid ends on Sunday of the week containing the last day
+  const lastDow = lastOfMonth.getDay();
+  const gridEnd = lastDow === 0 ? lastOfMonth : addDays(lastOfMonth, 7 - lastDow);
+
+  // Calculate total cells (always multiple of 7 → 5 or 6 rows)
+  const totalCells = Math.round((gridEnd - gridStart) / (1000 * 60 * 60 * 24)) + 1;
+
+  // Project the full cycle and build lookup map
   const projection = projectCycleDays(cc);
-  const totalCalDays = Math.max(35, projection.length + 7);
+  const projMap = new Map();
+  for (const p of projection) projMap.set(p.date, p);
 
   const dayNames = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-  let headerHTML = dayNames.map(d => `<div class="cycle-cal-header">${d}</div>`).join('');
+  const headerHTML = dayNames.map(d => `<div class="cycle-cal-header">${d}</div>`).join('');
 
   const monthNames = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+  const monthNamesFull = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+  const navLabel = `${monthNamesFull[viewMonth]} ${viewYear}`;
+  const isHomePage = calPageOffset === 0;
 
   let cellsHTML = '';
-  for (let i = 0; i < totalCalDays; i++) {
-    const d = addDays(calStart, i);
+  for (let i = 0; i < totalCells; i++) {
+    const d = addDays(gridStart, i);
     const key = toKey(d);
     const isToday = key === toKey(today);
     const isSun = isSunday(d);
     const logEntry = cc.log[key];
-    const projEntry = projection.find(p => p.date === key);
+    const projEntry = projMap.get(key);
     const monthLabel = monthNames[d.getMonth()];
+    const isInViewMonth = d.getMonth() === viewMonth && d.getFullYear() === viewYear;
 
     let cls = 'cycle-day';
-
+    if (!isInViewMonth) cls += ' cycle-day-other-month';
     if (isToday) cls += ' cycle-day-today';
 
     if (logEntry) {
-      // Logged days: find the discipline to color them accordingly
       const logDiscId = logEntry.disciplineId;
       const logDiscIdx = cc.disciplines.findIndex(dd => dd.id === logDiscId);
       const logPalette = logDiscIdx >= 0 ? CHART_PALETTE[logDiscIdx % CHART_PALETTE.length] : null;
@@ -1056,7 +1085,6 @@ function buildCalendar(cc, state) {
         </div>`;
       }
     } else if (projEntry && projEntry.debt) {
-      // Debt day: discipline was skipped, shown at end of cycle
       const palette = CHART_PALETTE[projEntry.discIndex % CHART_PALETTE.length];
       const short = getShortName(projEntry.disc);
       cellsHTML += `<div class="${cls} cycle-day-projected cycle-day-debt" style="background:${palette.bg};color:${palette.text}" title="${projEntry.disc.name} — disciplina pulada no ciclo, ainda não foi estudada nenhum dia">
@@ -1079,7 +1107,7 @@ function buildCalendar(cc, state) {
         <span class="cycle-day-num">${d.getDate()}</span>
         <span class="cycle-day-disc">Red.</span>
       </div>`;
-    } else if (d < startDate) {
+    } else if (d < startDate || !isInViewMonth) {
       cls += ' cycle-day-outside';
       cellsHTML += `<div class="${cls}">
         <span class="cycle-day-month">${monthLabel}</span>
@@ -1094,8 +1122,77 @@ function buildCalendar(cc, state) {
     }
   }
 
-  return `<div class="cycle-calendar">${headerHTML}${cellsHTML}</div>`;
+  // Navigation bar (top)
+  const navHTML = `
+    <div class="cycle-cal-nav">
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('start')" title="Ir para o mês de início do ciclo">«</button>
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('prev')" title="Mês anterior">‹</button>
+      <div class="cycle-cal-nav-label">
+        <span>${navLabel}</span>
+        ${!isHomePage ? `<button class="cycle-cal-reset-btn" onclick="window.__calPage('home')" title="Voltar para o mês atual">↺</button>` : ''}
+      </div>
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('next')" title="Próximo mês">›</button>
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('end')" title="Ir para o mês de término do ciclo">»</button>
+    </div>`;
+
+  // Navigation bar (bottom — same controls)
+  const bottomNavHTML = `
+    <div class="cycle-cal-nav cycle-cal-nav-bottom">
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('start')" title="Ir para o mês de início do ciclo">«</button>
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('prev')" title="Mês anterior">‹</button>
+      <div class="cycle-cal-nav-label">
+        ${!isHomePage ? `<button class="cycle-cal-today-btn" onclick="window.__calPage('home')" title="Voltar para o mês atual">Voltar para Mês Atual</button>` : ''}
+      </div>
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('next')" title="Próximo mês">›</button>
+      <button class="cycle-cal-nav-btn" onclick="window.__calPage('end')" title="Ir para o mês de término do ciclo">»</button>
+    </div>`;
+
+  return `${navHTML}<div class="cycle-calendar">${headerHTML}${cellsHTML}</div>${bottomNavHTML}`;
 }
+
+// Calendar page navigation handler
+window.__calPage = (action) => {
+  const cc = S.customCycle;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  switch (action) {
+    case 'prev':
+      calPageOffset--;
+      break;
+    case 'next':
+      calPageOffset++;
+      break;
+    case 'home':
+      calPageOffset = 0;
+      break;
+    case 'start': {
+      // Jump to the month the cycle started
+      const sd = fromKey(cc.startDate);
+      calPageOffset = (sd.getFullYear() - today.getFullYear()) * 12 + (sd.getMonth() - today.getMonth());
+      break;
+    }
+    case 'end': {
+      // Jump to the month the cycle is projected to end
+      const proj = projectCycleDays(cc);
+      if (proj.length > 0) {
+        const lastDate = fromKey(proj[proj.length - 1].date);
+        calPageOffset = (lastDate.getFullYear() - today.getFullYear()) * 12 + (lastDate.getMonth() - today.getMonth());
+      }
+      break;
+    }
+  }
+
+  // Re-render only the calendar wrap to avoid full page re-render
+  const state = computeCycleState();
+  if (!state) return;
+  const calBody = document.querySelector('.cycle-cal-wrap');
+  if (calBody) {
+    calBody.innerHTML = buildCalendar(cc, state);
+  } else {
+    renderCiclo();
+  }
+};
 
 // Project which discipline each future day maps to
 function projectCycleDays(cc) {
