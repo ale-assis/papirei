@@ -139,6 +139,11 @@
     gap: 20px;
   }
 
+  .cycle-summary-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
   .cycle-day {
     font-size: 11px;
   }

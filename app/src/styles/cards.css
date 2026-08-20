@@ -1188,40 +1188,39 @@
 }
 
 .cycle-day-today {
-  border-color: var(--b1) !important;
-  box-shadow: 0 0 12px var(--b1-glow), inset 0 0 0 1px var(--b1-border);
+  border: 1.5px solid #38BDF8 !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25), inset 0 0 0 1px rgba(56, 189, 248, 0.15) !important;
   z-index: 1;
 }
 
-.cycle-day-today.cycle-day-studied,
-.cycle-day-today.cycle-day-lei-seca-studied {
-  border-color: #10B981 !important;
-}
-
-.cycle-day-today.cycle-day-skipped,
-.cycle-day-today.cycle-day-lei-seca-skipped {
-  border-color: #EF4444 !important;
-}
-
 .cycle-day-studied {
-  background: var(--green-bg);
-  border: 2px solid #10B981 !important;
-  color: var(--green-text);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.12) !important;
+  border: 1px solid rgba(16, 185, 129, 0.35) !important;
+  color: #6EE7B7 !important;
+  box-shadow: none !important;
 }
 
-.cycle-day-studied .cycle-day-disc { color: var(--green-text); }
+.cycle-day-studied .cycle-day-disc {
+  color: #6EE7B7 !important;
+  font-weight: 600;
+}
 
 .cycle-day-skipped {
-  background: rgba(239, 68, 68, 0.08) !important;
-  border: 2px solid #EF4444 !important;
-  color: var(--red-text);
-  box-shadow: 0 0 8px rgba(239, 68, 68, 0.25);
+  background: rgba(239, 68, 68, 0.07) !important;
+  border: 1px solid transparent !important;
+  color: #F87171 !important;
+  box-shadow: none !important;
 }
 
 .cycle-day-skipped .cycle-day-disc {
-  color: var(--red-text) !important;
-  font-weight: 700;
+  color: #F87171 !important;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.cycle-day-skipped .cycle-day-month {
+  color: #F87171;
+  opacity: 0.45;
 }
 
 .cycle-day-projected.cycle-day-b1 {
@@ -1386,6 +1385,82 @@
   box-shadow: 0 0 6px rgba(255,255,255,0.06);
 }
 
+/* ── Cycle Summary in Distribution Card ── */
+.cycle-summary-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cycle-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-3);
+}
+
+.cycle-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.cycle-stat-box {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius-2xl);
+  padding: 16px 18px;
+  transition: all 0.2s var(--ease);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cycle-stat-box:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+  transform: translateY(-2px);
+}
+
+.cycle-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cycle-stat-val {
+  font-size: 26px;
+  font-weight: 700;
+  font-family: var(--font-heading);
+  color: var(--text);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.cycle-stat-unit {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.cycle-stat-sub {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ═══════════════════════════════════════════════
    Lei Seca Mode
    ═══════════════════════════════════════════════ */
@@ -1403,25 +1478,28 @@
 }
 
 .cycle-day-lei-seca-studied {
-  background: rgba(245, 158, 11, 0.18) !important;
-  border: 2px solid #10B981 !important;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.12) !important;
+  border: 1px solid rgba(16, 185, 129, 0.35) !important;
+  color: #6EE7B7 !important;
+  box-shadow: none !important;
 }
 
 .cycle-day-lei-seca-studied .cycle-day-disc {
-  color: #FCD34D !important;
-  font-weight: 700;
+  color: #6EE7B7 !important;
+  font-weight: 600;
 }
 
 .cycle-day-lei-seca-skipped {
-  background: rgba(239, 68, 68, 0.08) !important;
-  border: 2px solid #EF4444 !important;
-  box-shadow: 0 0 8px rgba(239, 68, 68, 0.25);
+  background: rgba(239, 68, 68, 0.07) !important;
+  border: 1px solid transparent !important;
+  color: #F87171 !important;
+  box-shadow: none !important;
 }
 
 .cycle-day-lei-seca-skipped .cycle-day-disc {
-  color: var(--red-text) !important;
-  font-weight: 700;
+  color: #F87171 !important;
+  font-weight: 600;
+  opacity: 0.9;
 }
 
 .cycle-day-lei-seca .cycle-day-disc {

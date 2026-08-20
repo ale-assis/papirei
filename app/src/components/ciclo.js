@@ -603,6 +603,20 @@ function renderActiveCycle(container) {
       </div>`;
   }).join('');
 
+  // ── Cycle summary metrics ──
+  const projection = projectCycleDays(cc);
+  const totalDisciplineDays = activeTotalDays;
+  const cycleLogKeys = Object.keys(cc.log).filter(k => !cc.startDate || k >= cc.startDate);
+  const loggedLeiSecaCount = cycleLogKeys.filter(k => cc.log[k].disciplineId === LEI_SECA_DISC_ID || cc.log[k].status === 'studied_lei_seca').length;
+  const remainingTotalDays = projection.length;
+  const remainingDiscDays = projection.filter(p => !p.leiSeca).length;
+  const remainingLeiSecaDays = projection.filter(p => p.leiSeca).length;
+  const totalLeiSecaDays = loggedLeiSecaCount + remainingLeiSecaDays;
+  const totalCycleDays = cc.leiSeca ? (totalDisciplineDays + totalLeiSecaDays) : totalDisciplineDays;
+  const currentDiscDays = currentDisc ? (currentDisc.skippedDebt ? 1 : currentDisc.days) : 0;
+  const currentDiscStudied = daysIntoCurrentDisc;
+  const currentDiscRemaining = Math.max(0, currentDiscDays - currentDiscStudied);
+
   container.innerHTML = `
     <div class="animate-float-in">
     <div class="page-header">
@@ -635,6 +649,50 @@ function renderActiveCycle(container) {
         <div class="cycle-donut-wrap">
           <canvas id="${donutId}" width="220" height="220"></canvas>
           <div class="cycle-legend">${legendHTML}</div>
+        </div>
+
+        <div class="cycle-summary-section">
+          <div class="cycle-summary-header">
+            <span>⚡ Situação atual do ciclo</span>
+            ${cc.leiSeca ? '<span class="pill pill-lei-seca">📜 Modo Lei Seca Ativo</span>' : ''}
+          </div>
+          <div class="cycle-summary-grid">
+            <div class="cycle-stat-box">
+              <div class="cycle-stat-label">
+                <span>📅</span> Duração total do ciclo
+              </div>
+              <div class="cycle-stat-val tone-primary">
+                ${totalCycleDays} <span class="cycle-stat-unit">dia${totalCycleDays !== 1 ? 's' : ''}</span>
+              </div>
+              <div class="cycle-stat-sub" title="${totalDisciplineDays}d de matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d de Lei Seca` : ''}">
+                ${totalDisciplineDays}d matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d Lei Seca` : ''}
+              </div>
+            </div>
+
+            <div class="cycle-stat-box">
+              <div class="cycle-stat-label">
+                <span>⏳</span> Dias restantes no ciclo
+              </div>
+              <div class="cycle-stat-val">
+                ${remainingTotalDays} <span class="cycle-stat-unit">dia${remainingTotalDays !== 1 ? 's' : ''}</span>
+              </div>
+              <div class="cycle-stat-sub" title="${finished ? 'Ciclo finalizado' : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : ' restantes'}`}">
+                ${finished ? 'Ciclo finalizado' : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : ' restantes'}`}
+              </div>
+            </div>
+
+            <div class="cycle-stat-box">
+              <div class="cycle-stat-label">
+                <span>📖</span> Disciplina atual
+              </div>
+              <div class="cycle-stat-val">
+                ${currentDiscStudied} <span class="cycle-stat-unit">/ ${currentDiscDays} dia${currentDiscDays !== 1 ? 's' : ''}</span>
+              </div>
+              <div class="cycle-stat-sub" title="${finished ? 'Todas concluídas' : `${currentDisc ? currentDisc.name : '-'} · ${currentDiscRemaining}d restante${currentDiscRemaining !== 1 ? 's' : ''}`}">
+                ${finished ? 'Todas concluídas' : `${currentDisc ? currentDisc.name : '-'} · ${currentDiscRemaining}d restante${currentDiscRemaining !== 1 ? 's' : ''}`}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -837,7 +895,8 @@ function renderActiveCycle(container) {
     const disc = cc.disciplines[discIndex];
     const currentShort = getShortName(disc);
     const todayKey = toKey(new Date());
-    const isToday = dateKey === todayKey && !cc.log[todayKey];
+    const existingLog = dateKey ? cc.log[dateKey] : null;
+    const isToday = dateKey === todayKey && !existingLog;
 
     const studyButtonsHTML = isToday ? `
       <button class="btn cycle-btn-studied" id="disc-act-studied" style="width:100%;text-align:center">
@@ -845,6 +904,12 @@ function renderActiveCycle(container) {
       </button>
       <button class="btn cycle-btn-skipped" id="disc-act-skipped" style="width:100%;text-align:center;flex:unset">
         <span style="font-size:18px">✗</span> Não estudei hoje
+      </button>
+    ` : '';
+
+    const undoButtonHTML = existingLog ? `
+      <button class="btn btn-ghost" id="disc-act-undo" style="width:100%;text-align:center;color:var(--red-text)">
+        ↩ Desfazer registro deste dia
       </button>
     ` : '';
 
@@ -862,11 +927,24 @@ function renderActiveCycle(container) {
         <button class="btn" id="disc-act-rename" style="width:100%;text-align:center">
           ✏️ Renomear sigla da disciplina
         </button>
+        ${undoButtonHTML}
         <button class="btn btn-ghost" id="disc-act-cancel" style="width:100%;text-align:center">Cancelar</button>
       </div>
     `);
 
     document.getElementById('disc-act-cancel').onclick = () => closeModal();
+
+    if (existingLog) {
+      document.getElementById('disc-act-undo').onclick = () => {
+        closeModal();
+        delete cc.log[dateKey];
+        persist();
+        renderCiclo();
+        const [y, m, d] = dateKey.split('-');
+        const formattedDate = `${d}/${m}/${y}`;
+        toast(`Registro do dia ${formattedDate} removido ↩`);
+      };
+    }
 
     if (isToday) {
       document.getElementById('disc-act-studied').onclick = () => {
@@ -1470,12 +1548,10 @@ function buildCalendar(cc, state) {
           </div>`;
         }
       } else if (logEntry.status === 'studied') {
-        const bg = logPalette ? logPalette.bg : 'var(--green-bg)';
-        const text = logPalette ? logPalette.text : 'var(--green-text)';
-        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''} — estudada (clique para gerenciar)" onclick="window.__cycleDiscAction(${logDiscIdx}, '${key}')">
+        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''} — estudada (clique para gerenciar)" onclick="window.__cycleDiscAction(${logDiscIdx}, '${key}')">
           <span class="cycle-day-month">${monthLabel}</span>
           <span class="cycle-day-num">${d.getDate()}</span>
-          <span class="cycle-day-disc" style="color:${text}">✓ ${logShort}</span>
+          <span class="cycle-day-disc">✓ ${logShort}</span>
         </div>`;
       } else {
         cls += ' cycle-day-skipped cycle-day-clickable';
