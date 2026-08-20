@@ -44,6 +44,10 @@ function createDefaultState() {
       includeSundays: true,  // whether Sundays count as study days
       autoRepeat: false,     // whether to auto-repeat when cycle ends
       startFromIndex: 0,     // index of the discipline the cycle starts from
+      leiSeca: false,              // whether Lei Seca alternation mode is active
+      leiSecaStartDate: null,      // 'YYYY-MM-DD' — date from which alternation starts
+      leiSecaStartsWithStudy: true, // if true, leiSecaStartDate is a discipline day; if false, it's a lei seca day
+      leiSecaSegments: [],         // Array of { startDate: 'YYYY-MM-DD', startsWithStudy: boolean }
     },
 
     backupSettings: {

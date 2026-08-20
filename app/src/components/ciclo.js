@@ -45,6 +45,67 @@ function fromKey(k) { const [y, m, d] = k.split('-'); return new Date(+y, +m - 1
 function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
 function isSunday(d) { return d.getDay() === 0; }
 
+// ── Lei Seca day checker ──
+// Returns true if the given date should be a Lei Seca day based on alternation pattern segments.
+function isLeiSecaDay(dateKey, cc) {
+  if (!cc || !cc.leiSeca) return false;
+
+  let segments = cc.leiSecaSegments;
+  if (!segments || segments.length === 0) {
+    if (!cc.leiSecaStartDate) return false;
+    segments = [{ startDate: cc.leiSecaStartDate, startsWithStudy: cc.leiSecaStartsWithStudy !== false }];
+  }
+
+  // Find applicable segment for dateKey (the latest segment with startDate <= dateKey)
+  let currentSegment = null;
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i].startDate <= dateKey) {
+      currentSegment = segments[i];
+    } else {
+      break;
+    }
+  }
+
+  if (!currentSegment) return false; // dateKey is before any lei seca activation
+
+  const ref = fromKey(currentSegment.startDate);
+  const target = fromKey(dateKey);
+  const diffMs = target.getTime() - ref.getTime();
+  const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) return false;
+
+  const isEvenDay = diffDays % 2 === 0;
+  if (currentSegment.startsWithStudy) {
+    return !isEvenDay; // odd days are lei seca
+  } else {
+    return isEvenDay; // even days are lei seca
+  }
+}
+
+// ── Helper to add/update a Lei Seca segment ──
+function addLeiSecaSegment(cc, startDate, startsWithStudy) {
+  if (!cc.leiSecaSegments) {
+    cc.leiSecaSegments = [];
+    if (cc.leiSecaStartDate) {
+      cc.leiSecaSegments.push({ startDate: cc.leiSecaStartDate, startsWithStudy: cc.leiSecaStartsWithStudy !== false });
+    }
+  }
+  // Remove existing segment with the exact same startDate
+  cc.leiSecaSegments = cc.leiSecaSegments.filter(s => s.startDate !== startDate);
+  // Insert new segment
+  cc.leiSecaSegments.push({ startDate, startsWithStudy });
+  // Sort chronologically
+  cc.leiSecaSegments.sort((a, b) => a.startDate.localeCompare(b.startDate));
+  // Keep primary start date synced with earliest segment
+  if (cc.leiSecaSegments.length > 0) {
+    cc.leiSecaStartDate = cc.leiSecaSegments[0].startDate;
+    cc.leiSecaStartsWithStudy = cc.leiSecaSegments[0].startsWithStudy;
+  }
+}
+
+// Special discipline ID for lei seca log entries
+const LEI_SECA_DISC_ID = '__lei_seca__';
+
 // ── Short name helper (editable abbreviation for calendar) ──
 function getShortName(disc) {
   return disc.shortName || disc.name.slice(0, 3).toUpperCase();
@@ -70,11 +131,11 @@ function computeCycleState() {
   const today = toKey(new Date());
   const order = getRotatedOrder(cc);
 
-  // Count effective study days completed (studied only)
+  // Count effective study days completed (studied only, excluding lei seca days)
   const logDates = Object.keys(cc.log).sort();
   let effectiveDaysCompleted = 0;
   logDates.forEach(dk => {
-    if (cc.log[dk].status === 'studied') effectiveDaysCompleted++;
+    if (cc.log[dk].status === 'studied' && cc.log[dk].disciplineId !== LEI_SECA_DISC_ID) effectiveDaysCompleted++;
   });
 
   // Handle auto-repeat
@@ -103,6 +164,7 @@ function computeCycleState() {
   const currentDiscIndex = order[currentOrderPos];
   const finished = effectiveDaysCompleted >= totalDays && !cc.autoRepeat;
   const todayLogged = !!cc.log[today];
+  const todayIsLeiSeca = isLeiSecaDay(today, cc);
 
   return {
     totalDays,
@@ -113,6 +175,7 @@ function computeCycleState() {
     currentDisc: cc.disciplines[currentDiscIndex],
     finished,
     todayLogged,
+    todayIsLeiSeca,
     order,
   };
 }
@@ -230,6 +293,13 @@ function renderBuilder(container) {
             <div class="fs11 text-3">Ao finalizar todas as disciplinas, o ciclo reinicia do começo</div>
           </div>
         </label>
+        <label class="cycle-option-row" onclick="window.__cycleToggleLeiSeca()">
+          <div class="switch ${cc.leiSeca ? 'on' : ''}" id="cycle-sw-leiseca"></div>
+          <div>
+            <div class="fs13 fw500">📜 Habilitar Modo Lei Seca</div>
+            <div class="fs11 text-3">Alterna dias de estudo da disciplina com dias de Lei Seca</div>
+          </div>
+        </label>
       </div>
     </div>
 
@@ -310,6 +380,12 @@ function renderBuilder(container) {
     renderCiclo();
   };
 
+  window.__cycleToggleLeiSeca = () => {
+    S.customCycle.leiSeca = !S.customCycle.leiSeca;
+    persist();
+    renderCiclo();
+  };
+
   window.__cycleStart = () => {
     if (S.customCycle.disciplines.length < 2) { toast('Adicione pelo menos 2 disciplinas'); return; }
     // Show the start picker screen instead of starting immediately
@@ -370,6 +446,12 @@ function renderStartPicker(container) {
     cc.log = {};
     // Save original days for each discipline so we can restore them on restart
     cc.disciplines.forEach(d => { if (d.originalDays == null) d.originalDays = d.days; });
+    // If lei seca was enabled in builder, set the start date and default to study first
+    if (cc.leiSeca) {
+      cc.leiSecaStartDate = cc.startDate;
+      cc.leiSecaStartsWithStudy = true;
+      cc.leiSecaSegments = [{ startDate: cc.startDate, startsWithStudy: true }];
+    }
     persist();
     renderCiclo();
     toast(`Ciclo iniciado a partir de ${discs[index].name}! Bons estudos 🚀`);
@@ -396,7 +478,7 @@ function renderActiveCycle(container) {
   const state = computeCycleState();
   if (!state) { renderBuilder(container); return; }
 
-  const { totalDays, effectiveDaysCompleted, currentDiscIndex, daysIntoCurrentDisc, currentDisc, finished, todayLogged } = state;
+  const { totalDays, effectiveDaysCompleted, currentDiscIndex, daysIntoCurrentDisc, currentDisc, finished, todayLogged, todayIsLeiSeca } = state;
   const progress = Math.round((effectiveDaysCompleted / totalDays) * 100);
   const today = toKey(new Date());
 
@@ -449,25 +531,43 @@ function renderActiveCycle(container) {
           </div>
 
           ${!todayLogged ? `
-            <div class="cycle-actions">
-              <button class="btn cycle-btn-skipped" onclick="window.__cycleLogDay('skipped')">
-                <span style="font-size:18px">✗</span> Não estudei hoje
-              </button>
-              <button class="btn cycle-btn-studied" onclick="window.__cycleLogDay('studied')">
-                <span style="font-size:18px">✓</span> Estudei hoje
-              </button>
-              <button class="btn cycle-btn-complete" onclick="window.__cycleEarlyComplete()">
-                <span style="font-size:18px">🔄</span> Concluir disciplina
-              </button>
-              <button class="btn cycle-btn-rotate" onclick="window.__cycleRotate()">
-                <span style="font-size:18px">⏭</span> Rodar ciclo
-              </button>
-            </div>
+            ${todayIsLeiSeca ? `
+              <div class="cycle-lei-seca-today">
+                <div class="cycle-lei-seca-today-label">📜 Hoje é dia de Lei Seca</div>
+              </div>
+              <div class="cycle-actions">
+                <button class="btn cycle-btn-skipped" onclick="window.__cycleLogDay('skipped')">
+                  <span style="font-size:18px">✗</span> Não estudei Lei Seca hoje
+                </button>
+                <button class="btn cycle-btn-lei-seca" onclick="window.__cycleLogDay('studied_lei_seca')">
+                  <span style="font-size:18px">📜</span> Estudei Lei Seca hoje
+                </button>
+              </div>
+            ` : `
+              <div class="cycle-actions">
+                <button class="btn cycle-btn-skipped" onclick="window.__cycleLogDay('skipped')">
+                  <span style="font-size:18px">✗</span> Não estudei hoje
+                </button>
+                <button class="btn cycle-btn-studied" onclick="window.__cycleLogDay('studied')">
+                  <span style="font-size:18px">✓</span> Estudei hoje
+                </button>
+                <button class="btn cycle-btn-complete" onclick="window.__cycleEarlyComplete()">
+                  <span style="font-size:18px">🔄</span> Concluir disciplina
+                </button>
+                <button class="btn cycle-btn-rotate" onclick="window.__cycleRotate()">
+                  <span style="font-size:18px">⏭</span> Rodar ciclo
+                </button>
+              </div>
+            `}
           ` : `
             <div class="anki-bar" style="justify-content:center;gap:12px;flex-wrap:wrap">
-              ${cc.log[today]?.status === 'studied'
-        ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
-        : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'}
+              ${cc.log[today]?.disciplineId === LEI_SECA_DISC_ID
+        ? (cc.log[today]?.status === 'studied_lei_seca'
+          ? '<span class="pill pill-lei-seca">📜 Lei Seca estudada hoje</span>'
+          : '<span class="pill pill-red">✗ Dia de Lei Seca não estudado</span>')
+        : (cc.log[today]?.status === 'studied'
+          ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
+          : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>')}
               <button class="btn btn-sm btn-ghost cycle-undo-btn" onclick="window.__cycleUndoLog()" title="Desfazer registro de hoje">
                 ↩ Desfazer
               </button>
@@ -513,11 +613,18 @@ function renderActiveCycle(container) {
     ${statusHTML}
 
     <div class="card mb16">
-      <div class="card-header"><span>📅</span> Calendário do ciclo</div>
+      <div class="card-header" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span>📅</span> Calendário do ciclo
+        ${cc.leiSeca ? '<span class="pill pill-lei-seca" style="margin-left:auto;font-size:10px">📜 Lei Seca Ativo</span>' : ''}
+      </div>
       <div class="card-body">
         <div class="cycle-cal-wrap">${calendarHTML}</div>
-        <div class="flex mt16" style="justify-content:center">
+        <div class="flex mt16 gap8" style="justify-content:center;flex-wrap:wrap">
           <button class="btn btn-sm btn-ghost" onclick="window.__cyclePromptRestart()" style="border: 1px solid var(--border);">🔄 Recomeçar/Reiniciar Ciclo</button>
+          ${!finished ? (cc.leiSeca
+            ? '<button class="btn btn-sm cycle-btn-lei-seca-toggle cycle-btn-lei-seca-off" onclick="window.__cycleDeactivateLeiSeca()">❌ Desativar Modo Lei Seca</button>'
+            : '<button class="btn btn-sm cycle-btn-lei-seca-toggle cycle-btn-lei-seca-on" onclick="window.__cycleActivateLeiSeca()">📜 Ativar Modo Lei Seca</button>'
+          ) : ''}
         </div>
       </div>
     </div>
@@ -551,10 +658,18 @@ function renderActiveCycle(container) {
     if (cc.log[key]) return;
     const st = computeCycleState();
     if (!st) return;
-    cc.log[key] = { status, disciplineId: st.currentDisc.id };
-    persist();
-    renderCiclo();
-    toast(status === 'studied' ? 'Dia registrado como estudado ✓' : 'Dia registrado como não estudado ✗');
+    if (status === 'studied_lei_seca' || (st.todayIsLeiSeca && status === 'skipped')) {
+      // Lei seca day — use special discipline ID
+      cc.log[key] = { status, disciplineId: LEI_SECA_DISC_ID };
+      persist();
+      renderCiclo();
+      toast(status === 'studied_lei_seca' ? '📜 Lei Seca registrada ✓' : 'Dia de Lei Seca não estudado ✗');
+    } else {
+      cc.log[key] = { status, disciplineId: st.currentDisc.id };
+      persist();
+      renderCiclo();
+      toast(status === 'studied' ? 'Dia registrado como estudado ✓' : 'Dia registrado como não estudado ✗');
+    }
   };
 
   window.__cyclePromptLogDate = (dateKey) => {
@@ -630,6 +745,12 @@ function renderActiveCycle(container) {
     cc.log = {};
     cc.startDate = toKey(new Date());
     cc.disciplines.forEach(d => { delete d.skippedDebt; });
+    // Reset lei seca start date and segments if active
+    if (cc.leiSeca) {
+      cc.leiSecaStartDate = cc.startDate;
+      cc.leiSecaStartsWithStudy = true;
+      cc.leiSecaSegments = [{ startDate: cc.startDate, startsWithStudy: true }];
+    }
     calPageOffset = 0;
     persist();
     renderCiclo();
@@ -641,6 +762,10 @@ function renderActiveCycle(container) {
     cc.disciplines = [];
     cc.log = {};
     cc.startDate = null;
+    cc.leiSeca = false;
+    cc.leiSecaStartDate = null;
+    cc.leiSecaStartsWithStudy = true;
+    cc.leiSecaSegments = [];
     calPageOffset = 0;
     persist();
     renderCiclo();
@@ -672,6 +797,12 @@ function renderActiveCycle(container) {
       cc.startFromIndex = 0;
       // Restore original days for disciplines that were early-completed or skipped
       cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
+      // Reset lei seca start date if active
+      if (cc.leiSeca) {
+        cc.leiSecaStartDate = cc.startDate;
+        cc.leiSecaStartsWithStudy = true;
+        cc.leiSecaSegments = [{ startDate: cc.startDate, startsWithStudy: true }];
+      }
       calPageOffset = 0;
       persist();
       renderCiclo();
@@ -684,6 +815,12 @@ function renderActiveCycle(container) {
       cc.startDate = toKey(new Date());
       // Restore original days for disciplines that were early-completed or skipped
       cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
+      // Reset lei seca start date if active
+      if (cc.leiSeca) {
+        cc.leiSecaStartDate = cc.startDate;
+        cc.leiSecaStartsWithStudy = true;
+        cc.leiSecaSegments = [{ startDate: cc.startDate, startsWithStudy: true }];
+      }
       cc._showStartPicker = true;
       calPageOffset = 0;
       persist();
@@ -1004,6 +1141,255 @@ function renderActiveCycle(container) {
       toast(`Ciclo rodado! ${nextDisc.name} começa hoje ⏭`);
     };
   };
+
+  // ── Lei Seca activation/deactivation ──
+  window.__cycleActivateLeiSeca = () => {
+    const st = computeCycleState();
+    if (!st || st.finished) return;
+    const discName = st.currentDisc.name;
+    const todayKey = toKey(new Date());
+
+    openModal(`
+      <div class="modal-title">📜 Ativar Modo Lei Seca</div>
+      <div class="modal-sub" style="margin-bottom:20px">
+        O calendário será reorganizado para alternar dias de estudo da disciplina com dias de Lei Seca, <strong>a partir de hoje</strong>.
+        <br><br>Como deseja classificar o dia de hoje?
+      </div>
+      <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn btn-primary" id="btn-ls-study" style="width:100%;text-align:center">
+          📖 Hoje é dia de estudo de ${discName}
+        </button>
+        <button class="btn cycle-btn-lei-seca" id="btn-ls-leiseca" style="width:100%;text-align:center">
+          📜 Hoje é dia de estudo de Lei Seca
+        </button>
+        <button class="btn btn-ghost" id="btn-ls-cancel" style="width:100%;text-align:center">
+          Cancelar
+        </button>
+      </div>
+    `);
+
+    document.getElementById('btn-ls-cancel').onclick = () => closeModal();
+
+    document.getElementById('btn-ls-study').onclick = () => {
+      closeModal();
+      cc.leiSeca = true;
+      cc.leiSecaStartDate = todayKey;
+      cc.leiSecaStartsWithStudy = true;
+      cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: true }];
+      persist();
+      renderCiclo();
+      toast('📜 Modo Lei Seca ativado! Hoje é dia de disciplina.');
+    };
+
+    document.getElementById('btn-ls-leiseca').onclick = () => {
+      closeModal();
+      cc.leiSeca = true;
+      cc.leiSecaStartDate = todayKey;
+      cc.leiSecaStartsWithStudy = false;
+      cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: false }];
+      persist();
+      renderCiclo();
+      toast('📜 Modo Lei Seca ativado! Hoje é dia de Lei Seca.');
+    };
+  };
+
+  // ── Lei Seca modal options (Full vs Remaining days cancellation) ──
+  function showDeactivateLeiSecaModal() {
+    openModal(`
+      <div class="modal-title">📜 Cancelar Modo Lei Seca</div>
+      <div class="modal-sub" style="margin-bottom:20px">
+        Escolha como deseja cancelar o Modo Lei Seca no seu ciclo:
+      </div>
+
+      <div class="modal-actions" style="display:flex;flex-direction:column;gap:12px">
+        <button class="btn" id="btn-ls-opt-remaining" style="width:100%;text-align:center;padding:12px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);color:#FCD34D;font-weight:600">
+          📅 Cancelar dias restantes de Lei Seca
+        </button>
+
+        <button class="btn" id="btn-ls-opt-full" style="width:100%;text-align:center;padding:12px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);color:var(--red-text);font-weight:600">
+          🗑️ Cancelar modo Lei Seca por completo
+        </button>
+
+        <button class="btn btn-ghost" id="btn-ls-opt-close" style="width:100%;text-align:center;margin-top:4px">
+          Voltar
+        </button>
+      </div>
+    `);
+
+    document.getElementById('btn-ls-opt-close').onclick = () => closeModal();
+
+    // Option 1: Cancel remaining days (keep past studied)
+    document.getElementById('btn-ls-opt-remaining').onclick = () => {
+      openModal(`
+        <div class="modal-title">📅 Confirmar: Dias Restantes</div>
+        <div class="modal-sub" style="margin-bottom:20px">
+          <div class="cycle-lei-seca-today" style="background:rgba(245,158,11,0.1);border-color:rgba(245,158,11,0.3);color:#FCD34D;text-align:left">
+            <strong>ℹ️ Aviso:</strong> O Modo Lei Seca será encerrado.<br><br>
+            • Células já estudadas até agora: <strong>Mantidas no histórico</strong><br>
+            • Dia atual (se for Lei Seca) e futuros: <strong>Convertidos para disciplinas</strong>
+          </div>
+        </div>
+        <div class="modal-actions" style="display:flex;gap:10px">
+          <button class="btn btn-ghost" id="btn-rem-cancel" style="flex:1">Voltar</button>
+          <button class="btn cycle-btn-lei-seca" id="btn-rem-confirm" style="flex:1">Confirmar</button>
+        </div>
+      `);
+
+      document.getElementById('btn-rem-cancel').onclick = () => showDeactivateLeiSecaModal();
+      document.getElementById('btn-rem-confirm').onclick = () => {
+        closeModal();
+        const todayKey = toKey(new Date());
+        cc.leiSeca = false;
+        cc.leiSecaStartDate = null;
+        cc.leiSecaStartsWithStudy = true;
+        cc.leiSecaSegments = [];
+        // Remove today's log if it was an unstudied or skipped lei seca log
+        if (cc.log[todayKey] && cc.log[todayKey].disciplineId === LEI_SECA_DISC_ID && cc.log[todayKey].status !== 'studied_lei_seca') {
+          delete cc.log[todayKey];
+        }
+        persist();
+        renderCiclo();
+        toast('Modo Lei Seca desativado. Células restantes removidas, histórico mantido 📅');
+      };
+    };
+
+    // Option 2: Cancel mode completely (wipe all, including past studied)
+    document.getElementById('btn-ls-opt-full').onclick = () => {
+      openModal(`
+        <div class="modal-title">🗑️ Confirmar: Cancelamento Completo</div>
+        <div class="modal-sub" style="margin-bottom:20px">
+          <div class="cycle-lei-seca-today" style="background:rgba(239,68,68,0.1);border-color:rgba(239,68,68,0.3);color:var(--red-text);text-align:left">
+            <strong>⚠️ Atenção:</strong> Esta ação apagará <strong>TODAS</strong> as células e registros de Lei Seca do seu calendário, inclusive os dias que você já estudou no passado.<br><br>
+            O calendário retornará 100% ao fluxo normal de disciplinas.
+          </div>
+        </div>
+        <div class="modal-actions" style="display:flex;gap:10px">
+          <button class="btn btn-ghost" id="btn-full-cancel" style="flex:1">Voltar</button>
+          <button class="btn btn-primary" id="btn-full-confirm" style="flex:1;background:var(--red-text);border-color:var(--red-text)">Sim, cancelar tudo</button>
+        </div>
+      `);
+
+      document.getElementById('btn-full-cancel').onclick = () => showDeactivateLeiSecaModal();
+      document.getElementById('btn-full-confirm').onclick = () => {
+        closeModal();
+        cc.leiSeca = false;
+        cc.leiSecaStartDate = null;
+        cc.leiSecaStartsWithStudy = true;
+        cc.leiSecaSegments = [];
+        // Wipe all Lei Seca logs from history
+        Object.keys(cc.log).forEach(key => {
+          if (cc.log[key].disciplineId === LEI_SECA_DISC_ID || cc.log[key].status === 'studied_lei_seca') {
+            delete cc.log[key];
+          }
+        });
+        persist();
+        renderCiclo();
+        toast('Modo Lei Seca cancelado por completo. Todas as células removidas 🗑️');
+      };
+    };
+  }
+
+  window.__cycleDeactivateLeiSeca = () => {
+    showDeactivateLeiSecaModal();
+  };
+
+  // ── Lei Seca day action (click on a lei seca day in calendar) ──
+  window.__cycleLeiSecaAction = (dateKey) => {
+    const [y, m, d] = dateKey.split('-');
+    const formattedDate = `${d}/${m}/${y}`;
+    const existingLog = cc.log[dateKey];
+    const todayKey = toKey(new Date());
+
+    // Determine the current discipline name for context
+    const st = computeCycleState();
+    const discName = st ? st.currentDisc.name : 'disciplina';
+
+    if (existingLog) {
+      // Already logged lei seca day — show status + undo
+      const statusText = existingLog.status === 'studied_lei_seca'
+        ? '📜 Lei Seca estudada neste dia'
+        : '✗ Lei Seca não estudada neste dia';
+
+      openModal(`
+        <div class="modal-title">📜 Lei Seca — ${formattedDate}</div>
+        <div class="modal-sub" style="margin-bottom:20px">
+          <span class="pill pill-lei-seca">${statusText}</span>
+        </div>
+        <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+          <button class="btn btn-ghost" id="btn-ls-day-undo" style="width:100%;text-align:center;color:var(--red-text)">
+            ↩ Desfazer registro deste dia
+          </button>
+          <button class="btn btn-ghost" id="btn-ls-day-cancel" style="width:100%;text-align:center">
+            Fechar
+          </button>
+        </div>
+      `);
+
+      document.getElementById('btn-ls-day-cancel').onclick = () => closeModal();
+      document.getElementById('btn-ls-day-undo').onclick = () => {
+        closeModal();
+        delete cc.log[dateKey];
+        persist();
+        renderCiclo();
+        toast(`Registro do dia ${formattedDate} removido ↩`);
+      };
+    } else {
+      // Unlogged lei seca day — show study / skip / single-day cancel / cancel mode options
+      openModal(`
+        <div class="modal-title">📜 Lei Seca — ${formattedDate}</div>
+        <div class="modal-sub" style="margin-bottom:20px">
+          O que deseja fazer com este dia de Lei Seca?
+        </div>
+        <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+          <button class="btn cycle-btn-lei-seca" id="btn-ls-day-studied" style="width:100%;text-align:center">
+            📜 Estudei Lei Seca neste dia
+          </button>
+          <button class="btn cycle-btn-skipped" id="btn-ls-day-skipped" style="width:100%;text-align:center;flex:unset">
+            ✗ Não estudei Lei Seca neste dia
+          </button>
+          <button class="btn" id="btn-ls-day-skip-ls" style="width:100%;text-align:center;background:rgba(139,92,246,0.1);border-color:rgba(139,92,246,0.3);color:#C4B5FD">
+            ⏭ Converter apenas este dia em disciplina
+          </button>
+          <button class="btn" id="btn-ls-day-deact-mode" style="width:100%;text-align:center;background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.25);color:var(--red-text)">
+            ❌ Cancelar Modo Lei Seca...
+          </button>
+          <button class="btn btn-ghost" id="btn-ls-day-close" style="width:100%;text-align:center">
+            Fechar
+          </button>
+        </div>
+      `);
+
+      document.getElementById('btn-ls-day-close').onclick = () => closeModal();
+
+      document.getElementById('btn-ls-day-studied').onclick = () => {
+        closeModal();
+        cc.log[dateKey] = { status: 'studied_lei_seca', disciplineId: LEI_SECA_DISC_ID };
+        persist();
+        renderCiclo();
+        toast(`📜 Lei Seca registrada em ${formattedDate} ✓`);
+      };
+
+      document.getElementById('btn-ls-day-skipped').onclick = () => {
+        closeModal();
+        cc.log[dateKey] = { status: 'skipped', disciplineId: LEI_SECA_DISC_ID };
+        persist();
+        renderCiclo();
+        toast(`Dia ${formattedDate} registrado como Lei Seca não estudada ✗`);
+      };
+
+      document.getElementById('btn-ls-day-skip-ls').onclick = () => {
+        closeModal();
+        addLeiSecaSegment(cc, dateKey, true);
+        persist();
+        renderCiclo();
+        toast(`Dia ${formattedDate} convertido para ${discName}. Calendário reorganizado ⏭`);
+      };
+
+      document.getElementById('btn-ls-day-deact-mode').onclick = () => {
+        showDeactivateLeiSecaModal();
+      };
+    }
+  };
 }
 
 // ═══ CALENDAR BUILDER (Paginated — month view) ═══
@@ -1063,22 +1449,37 @@ function buildCalendar(cc, state) {
 
     if (logEntry) {
       const logDiscId = logEntry.disciplineId;
-      const logDiscIdx = cc.disciplines.findIndex(dd => dd.id === logDiscId);
+      const isLeiSecaLog = logDiscId === LEI_SECA_DISC_ID;
+      const logDiscIdx = isLeiSecaLog ? -1 : cc.disciplines.findIndex(dd => dd.id === logDiscId);
       const logPalette = logDiscIdx >= 0 ? CHART_PALETTE[logDiscIdx % CHART_PALETTE.length] : null;
       const logShort = logDiscIdx >= 0 ? getShortName(cc.disciplines[logDiscIdx]) : '';
 
-      if (logEntry.status === 'studied') {
+      if (isLeiSecaLog) {
+        // Lei Seca log entry — clickable
+        if (logEntry.status === 'studied_lei_seca') {
+          cellsHTML += `<div class="${cls} cycle-day-lei-seca cycle-day-lei-seca-studied cycle-day-clickable" title="Lei Seca — estudada (clique para gerenciar)" onclick="window.__cycleLeiSecaAction('${key}')">
+            <span class="cycle-day-month">${monthLabel}</span>
+            <span class="cycle-day-num">${d.getDate()}</span>
+            <span class="cycle-day-disc">✓ LS</span>
+          </div>`;
+        } else {
+          cellsHTML += `<div class="${cls} cycle-day-lei-seca cycle-day-lei-seca-skipped cycle-day-clickable" title="Lei Seca — não estudada (clique para gerenciar)" onclick="window.__cycleLeiSecaAction('${key}')">
+            <span class="cycle-day-month">${monthLabel}</span>
+            <span class="cycle-day-num">${d.getDate()}</span>
+            <span class="cycle-day-disc">✗ LS</span>
+          </div>`;
+        }
+      } else if (logEntry.status === 'studied') {
         const bg = logPalette ? logPalette.bg : 'var(--green-bg)';
-        const border = logPalette ? logPalette.border : 'var(--green-border)';
         const text = logPalette ? logPalette.text : 'var(--green-text)';
-        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};border-color:${border};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''}" onclick="window.__cycleDiscAction(${logDiscIdx}, '${key}')">
+        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" style="background:${bg};color:${text}" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''} — estudada (clique para gerenciar)" onclick="window.__cycleDiscAction(${logDiscIdx}, '${key}')">
           <span class="cycle-day-month">${monthLabel}</span>
           <span class="cycle-day-num">${d.getDate()}</span>
           <span class="cycle-day-disc" style="color:${text}">✓ ${logShort}</span>
         </div>`;
       } else {
-        cls += ' cycle-day-skipped';
-        cellsHTML += `<div class="${cls}" title="">
+        cls += ' cycle-day-skipped cycle-day-clickable';
+        cellsHTML += `<div class="${cls}" title="Não estudado (clique para gerenciar)" onclick="window.__cyclePromptLogDate('${key}')">
           <span class="cycle-day-month">${monthLabel}</span>
           <span class="cycle-day-num">${d.getDate()}</span>
           <span class="cycle-day-disc">✗</span>
@@ -1091,6 +1492,13 @@ function buildCalendar(cc, state) {
         <span class="cycle-day-month">${monthLabel}</span>
         <span class="cycle-day-num">${d.getDate()}</span>
         <span class="cycle-day-disc" style="color:${palette.text}">⚠️ ${short}</span>
+      </div>`;
+    } else if (projEntry && projEntry.leiSeca) {
+      // Projected lei seca day — clickable
+      cellsHTML += `<div class="${cls} cycle-day-lei-seca cycle-day-lei-seca-projected cycle-day-clickable" title="Lei Seca — clique para gerenciar" onclick="window.__cycleLeiSecaAction('${key}')">
+        <span class="cycle-day-month">${monthLabel}</span>
+        <span class="cycle-day-num">${d.getDate()}</span>
+        <span class="cycle-day-disc">📜 LS</span>
       </div>`;
     } else if (projEntry) {
       const palette = CHART_PALETTE[projEntry.discIndex % CHART_PALETTE.length];
@@ -1209,8 +1617,8 @@ function projectCycleDays(cc) {
 
   // Normal projection (only if there are non-debt days to project)
   if (totalDays > 0) {
-    // Count effective studied days from log
-    const studiedCount = Object.values(cc.log).filter(e => e.status === 'studied').length;
+    // Count effective studied days from log (excluding lei seca)
+    const studiedCount = Object.values(cc.log).filter(e => e.status === 'studied' && e.disciplineId !== LEI_SECA_DISC_ID).length;
     if (studiedCount < totalDays || cc.autoRepeat) {
       let effectiveCompleted = cc.autoRepeat ? studiedCount % totalDays : studiedCount;
 
@@ -1233,8 +1641,10 @@ function projectCycleDays(cc) {
       let daysLeft = daysLeftInDisc;
       let projected = 0;
       const maxProject = totalDays - (cc.autoRepeat ? studiedCount % totalDays : studiedCount);
+      // Increase max offset to account for lei seca days doubling the calendar
+      const maxOffset = cc.leiSeca ? 180 : 90;
 
-      for (let offset = 0; projected < maxProject && offset < 90; offset++) {
+      for (let offset = 0; projected < maxProject && offset < maxOffset; offset++) {
         const d = addDays(today, offset);
         const key = toKey(d);
 
@@ -1243,6 +1653,13 @@ function projectCycleDays(cc) {
 
         // Skip Sundays if not included
         if (!cc.includeSundays && isSunday(d)) continue;
+
+        // Check if this is a lei seca day
+        if (isLeiSecaDay(key, cc)) {
+          // Lei seca day — emit special entry, don't advance discipline progress
+          result.push({ date: key, leiSeca: true });
+          continue;
+        }
 
         const discIdx = order[orderPos];
         result.push({ date: key, disc: cc.disciplines[discIdx], discIndex: discIdx });

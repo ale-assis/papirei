@@ -1193,20 +1193,34 @@
   z-index: 1;
 }
 
+.cycle-day-today.cycle-day-studied,
+.cycle-day-today.cycle-day-lei-seca-studied {
+  border-color: #10B981 !important;
+}
+
+.cycle-day-today.cycle-day-skipped,
+.cycle-day-today.cycle-day-lei-seca-skipped {
+  border-color: #EF4444 !important;
+}
+
 .cycle-day-studied {
   background: var(--green-bg);
-  border-color: var(--green-border);
+  border: 2px solid #10B981 !important;
   color: var(--green-text);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.25);
 }
 
 .cycle-day-studied .cycle-day-disc { color: var(--green-text); }
 
 .cycle-day-skipped {
-  /* Mantém a cor cinza padrão dos dias não marcados */
+  background: rgba(239, 68, 68, 0.08) !important;
+  border: 2px solid #EF4444 !important;
+  color: var(--red-text);
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.25);
 }
 
 .cycle-day-skipped .cycle-day-disc {
-  color: var(--red-text);
+  color: var(--red-text) !important;
   font-weight: 700;
 }
 
@@ -1370,6 +1384,173 @@
   border-radius: 4px;
   flex-shrink: 0;
   box-shadow: 0 0 6px rgba(255,255,255,0.06);
+}
+
+/* ═══════════════════════════════════════════════
+   Lei Seca Mode
+   ═══════════════════════════════════════════════ */
+
+/* Calendar days — Lei Seca */
+.cycle-day-lei-seca {
+  background: rgba(245, 158, 11, 0.10) !important;
+  border-color: rgba(245, 158, 11, 0.25) !important;
+  color: #FCD34D !important;
+}
+
+.cycle-day-lei-seca-projected {
+  background: rgba(245, 158, 11, 0.08) !important;
+  border-color: rgba(245, 158, 11, 0.2) !important;
+}
+
+.cycle-day-lei-seca-studied {
+  background: rgba(245, 158, 11, 0.18) !important;
+  border: 2px solid #10B981 !important;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.25);
+}
+
+.cycle-day-lei-seca-studied .cycle-day-disc {
+  color: #FCD34D !important;
+  font-weight: 700;
+}
+
+.cycle-day-lei-seca-skipped {
+  background: rgba(239, 68, 68, 0.08) !important;
+  border: 2px solid #EF4444 !important;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.25);
+}
+
+.cycle-day-lei-seca-skipped .cycle-day-disc {
+  color: var(--red-text) !important;
+  font-weight: 700;
+}
+
+.cycle-day-lei-seca .cycle-day-disc {
+  color: #FCD34D !important;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+/* Lei Seca action button (used in modals and status panel) */
+.cycle-btn-lei-seca {
+  flex: 1;
+  padding: 14px 20px !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  background: rgba(245, 158, 11, 0.12) !important;
+  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+  color: #FCD34D !important;
+  border-radius: var(--radius) !important;
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.1s ease, box-shadow 0.1s ease !important;
+}
+
+.cycle-btn-lei-seca:hover {
+  background: rgba(245, 158, 11, 0.22) !important;
+  border-color: rgba(245, 158, 11, 0.5) !important;
+  color: #FFEAB6 !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 4px 20px rgba(245, 158, 11, 0.2) !important;
+}
+
+/* Lei Seca toggle buttons (activate/deactivate in calendar area) */
+.cycle-btn-lei-seca-toggle {
+  font-weight: 600 !important;
+  border-radius: var(--radius-sm) !important;
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.1s ease, box-shadow 0.1s ease !important;
+  padding: 6px 14px !important;
+  font-size: 12px !important;
+}
+
+.cycle-btn-lei-seca-on {
+  background: rgba(245, 158, 11, 0.08) !important;
+  border: 1px solid rgba(245, 158, 11, 0.25) !important;
+  color: #FCD34D !important;
+}
+
+.cycle-btn-lei-seca-on:hover {
+  background: rgba(245, 158, 11, 0.18) !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+  color: #FFEAB6 !important;
+  box-shadow: 0 2px 12px rgba(245, 158, 11, 0.2) !important;
+  transform: translateY(-1px) !important;
+}
+
+.cycle-btn-lei-seca-off {
+  background: rgba(239, 68, 68, 0.08) !important;
+  border: 1px solid rgba(239, 68, 68, 0.25) !important;
+  color: var(--red-text) !important;
+}
+
+.cycle-btn-lei-seca-off:hover {
+  background: rgba(239, 68, 68, 0.15) !important;
+  border-color: rgba(239, 68, 68, 0.4) !important;
+  color: #FCA5A5 !important;
+  box-shadow: 0 2px 12px rgba(239, 68, 68, 0.15) !important;
+  transform: translateY(-1px) !important;
+}
+
+/* Custom modal button hover states */
+#btn-ls-day-skip-ls {
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.1s ease !important;
+}
+#btn-ls-day-skip-ls:hover {
+  background: rgba(139, 92, 246, 0.2) !important;
+  border-color: rgba(139, 92, 246, 0.5) !important;
+  color: #DDD6FE !important;
+  transform: translateY(-1px) !important;
+}
+
+#btn-ls-day-deact-mode {
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.1s ease !important;
+}
+#btn-ls-day-deact-mode:hover {
+  background: rgba(239, 68, 68, 0.18) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  color: #FCA5A5 !important;
+  transform: translateY(-1px) !important;
+}
+
+#btn-ls-opt-remaining {
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.1s ease !important;
+}
+#btn-ls-opt-remaining:hover {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(245, 158, 11, 0.5) !important;
+  color: #FFEAB6 !important;
+  transform: translateY(-1px) !important;
+}
+
+#btn-ls-opt-full {
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.1s ease !important;
+}
+#btn-ls-opt-full:hover {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.5) !important;
+  color: #FCA5A5 !important;
+  transform: translateY(-1px) !important;
+}
+
+/* Pill indicator for lei seca mode */
+.pill-lei-seca {
+  background: rgba(245, 158, 11, 0.15) !important;
+  color: #FCD34D !important;
+  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+}
+
+/* Today banner when it's a lei seca day */
+.cycle-lei-seca-today {
+  background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: var(--radius-sm);
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.cycle-lei-seca-today-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #FCD34D;
+  letter-spacing: 0.02em;
 }
 
 /* ── Utilities ── */
