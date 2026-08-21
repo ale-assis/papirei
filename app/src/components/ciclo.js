@@ -716,12 +716,16 @@ function renderActiveCycle(container) {
     if (cc.log[key]) return;
     const st = computeCycleState();
     if (!st) return;
-    if (status === 'studied_lei_seca' || (st.todayIsLeiSeca && status === 'skipped')) {
+    if (st.todayIsLeiSeca && status === 'skipped') {
+      window.__cycleLeiSecaAction(key);
+      return;
+    }
+    if (status === 'studied_lei_seca') {
       // Lei seca day — use special discipline ID
       cc.log[key] = { status, disciplineId: LEI_SECA_DISC_ID };
       persist();
       renderCiclo();
-      toast(status === 'studied_lei_seca' ? '📜 Lei Seca registrada ✓' : 'Dia de Lei Seca não estudado ✗');
+      toast('📜 Lei Seca registrada ✓');
     } else {
       cc.log[key] = { status, disciplineId: st.currentDisc.id };
       persist();
@@ -1226,49 +1230,172 @@ function renderActiveCycle(container) {
     if (!st || st.finished) return;
     const discName = st.currentDisc.name;
     const todayKey = toKey(new Date());
+    const todayLog = cc.log[todayKey];
+    const isTodaySkipped = todayLog && todayLog.status === 'skipped';
 
-    openModal(`
-      <div class="modal-title">📜 Ativar Modo Lei Seca</div>
-      <div class="modal-sub" style="margin-bottom:20px">
-        O calendário será reorganizado para alternar dias de estudo da disciplina com dias de Lei Seca, <strong>a partir de hoje</strong>.
-        <br><br>Como deseja classificar o dia de hoje?
-      </div>
-      <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
-        <button class="btn btn-primary" id="btn-ls-study" style="width:100%;text-align:center">
-          📖 Hoje é dia de estudo de ${discName}
-        </button>
-        <button class="btn cycle-btn-lei-seca" id="btn-ls-leiseca" style="width:100%;text-align:center">
-          📜 Hoje é dia de estudo de Lei Seca
-        </button>
-        <button class="btn btn-ghost" id="btn-ls-cancel" style="width:100%;text-align:center">
-          Cancelar
-        </button>
-      </div>
-    `);
+    if (isTodaySkipped) {
+      let nextDay = addDays(fromKey(todayKey), 1);
+      if (!cc.includeSundays && isSunday(nextDay)) {
+        nextDay = addDays(nextDay, 1);
+      }
+      const nextKey = toKey(nextDay);
+      const [ny, nm, nd] = nextKey.split('-');
+      const nextFormattedDate = `${nd}/${nm}/${ny}`;
 
-    document.getElementById('btn-ls-cancel').onclick = () => closeModal();
+      openModal(`
+        <div class="modal-title">📜 Ativar Modo Lei Seca</div>
+        <div class="modal-sub" style="margin-bottom:20px">
+          O dia de hoje já está registrado como <strong>não estudado</strong>.
+          <br><br>Como deseja ativar o Modo Lei Seca?
+        </div>
+        <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+          <button class="btn btn-primary" id="btn-ls-next-study" style="width:100%;text-align:center;justify-content:center">
+            📖 Ativar a partir de ${discName}
+          </button>
+          <button class="btn cycle-btn-lei-seca" id="btn-ls-next-leiseca" style="width:100%;text-align:center;justify-content:center">
+            📜 Ativar a partir de Lei Seca
+          </button>
+          <button class="btn" id="btn-ls-today-study" style="width:100%;text-align:center;justify-content:center;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.15)">
+            🔄 Desfazer registro e estudar ${discName} hoje
+          </button>
+          <button class="btn" id="btn-ls-today-leiseca" style="width:100%;text-align:center;justify-content:center;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.15)">
+            🔄 Desfazer registro e estudar Lei Seca hoje
+          </button>
+          <button class="btn btn-ghost" id="btn-ls-cancel" style="width:100%;text-align:center;margin-top:4px">
+            Cancelar
+          </button>
+        </div>
+      `);
 
-    document.getElementById('btn-ls-study').onclick = () => {
-      closeModal();
-      cc.leiSeca = true;
-      cc.leiSecaStartDate = todayKey;
-      cc.leiSecaStartsWithStudy = true;
-      cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: true }];
-      persist();
-      renderCiclo();
-      toast('📜 Modo Lei Seca ativado! Hoje é dia de disciplina.');
-    };
+      document.getElementById('btn-ls-cancel').onclick = () => closeModal();
 
-    document.getElementById('btn-ls-leiseca').onclick = () => {
-      closeModal();
-      cc.leiSeca = true;
-      cc.leiSecaStartDate = todayKey;
-      cc.leiSecaStartsWithStudy = false;
-      cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: false }];
-      persist();
-      renderCiclo();
-      toast('📜 Modo Lei Seca ativado! Hoje é dia de Lei Seca.');
-    };
+      // Botão Novo 1: Ativar a partir da disciplina no dia seguinte
+      document.getElementById('btn-ls-next-study').onclick = () => {
+        closeModal();
+        cc.leiSeca = true;
+        cc.leiSecaStartDate = nextKey;
+        cc.leiSecaStartsWithStudy = true;
+        cc.leiSecaSegments = [{ startDate: nextKey, startsWithStudy: true }];
+        persist();
+        renderCiclo();
+        toast(`📜 Modo Lei Seca ativado a partir de ${nextFormattedDate} (${discName})!`);
+      };
+
+      // Botão Novo 2: Ativar a partir de Lei Seca no dia seguinte
+      document.getElementById('btn-ls-next-leiseca').onclick = () => {
+        closeModal();
+        cc.leiSeca = true;
+        cc.leiSecaStartDate = nextKey;
+        cc.leiSecaStartsWithStudy = false;
+        cc.leiSecaSegments = [{ startDate: nextKey, startsWithStudy: false }];
+        persist();
+        renderCiclo();
+        toast(`📜 Modo Lei Seca ativado a partir de ${nextFormattedDate} (Lei Seca)!`);
+      };
+
+      // Botão 3: Hoje é dia de estudo da disciplina (com confirmação para desfazer registro)
+      document.getElementById('btn-ls-today-study').onclick = () => {
+        openModal(`
+          <div class="modal-title">📖 Ativar Lei Seca Hoje</div>
+          <div class="modal-sub" style="margin-bottom:20px">
+            <div class="cycle-lei-seca-today" style="background:rgba(239,68,68,0.1);border-color:rgba(239,68,68,0.3);color:var(--red-text);text-align:left">
+              Você já registrou o dia de hoje como não estudado.<br><br>
+              Deseja desfazer esse registro e prosseguir com o registro de estudo de <strong>${discName}</strong> no dia de hoje?
+            </div>
+          </div>
+          <div class="modal-actions" style="display:flex;gap:10px">
+            <button class="btn btn-ghost" id="btn-undo-study-cancel" style="flex:1">Cancelar</button>
+            <button class="btn btn-primary" id="btn-undo-study-confirm" style="flex:1">Confirmar</button>
+          </div>
+        `);
+
+        document.getElementById('btn-undo-study-cancel').onclick = () => window.__cycleActivateLeiSeca();
+        document.getElementById('btn-undo-study-confirm').onclick = () => {
+          closeModal();
+          delete cc.log[todayKey];
+          cc.leiSeca = true;
+          cc.leiSecaStartDate = todayKey;
+          cc.leiSecaStartsWithStudy = true;
+          cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: true }];
+          persist();
+          renderCiclo();
+          toast(`📜 Modo Lei Seca ativado! Registro anterior desfeito. Hoje é dia de ${discName}.`);
+        };
+      };
+
+      // Botão 4: Hoje é dia de estudo de Lei Seca (com confirmação para desfazer registro)
+      document.getElementById('btn-ls-today-leiseca').onclick = () => {
+        openModal(`
+          <div class="modal-title">📜 Ativar Lei Seca Hoje</div>
+          <div class="modal-sub" style="margin-bottom:20px">
+            <div class="cycle-lei-seca-today" style="background:rgba(239,68,68,0.1);border-color:rgba(239,68,68,0.3);color:var(--red-text);text-align:left">
+              Você já registrou o dia de hoje como não estudado.<br><br>
+              Deseja desfazer esse registro e prosseguir com o registro de estudo de <strong>Lei Seca</strong> no dia de hoje?
+            </div>
+          </div>
+          <div class="modal-actions" style="display:flex;gap:10px">
+            <button class="btn btn-ghost" id="btn-undo-ls-cancel" style="flex:1">Cancelar</button>
+            <button class="btn cycle-btn-lei-seca" id="btn-undo-ls-confirm" style="flex:1">Confirmar</button>
+          </div>
+        `);
+
+        document.getElementById('btn-undo-ls-cancel').onclick = () => window.__cycleActivateLeiSeca();
+        document.getElementById('btn-undo-ls-confirm').onclick = () => {
+          closeModal();
+          delete cc.log[todayKey];
+          cc.leiSeca = true;
+          cc.leiSecaStartDate = todayKey;
+          cc.leiSecaStartsWithStudy = false;
+          cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: false }];
+          persist();
+          renderCiclo();
+          toast('📜 Modo Lei Seca ativado! Registro anterior desfeito. Hoje é dia de Lei Seca.');
+        };
+      };
+    } else {
+      openModal(`
+        <div class="modal-title">📜 Ativar Modo Lei Seca</div>
+        <div class="modal-sub" style="margin-bottom:20px">
+          O calendário será reorganizado para alternar dias de estudo da disciplina com dias de Lei Seca, <strong>a partir de hoje</strong>.
+          <br><br>Como deseja classificar o dia de hoje?
+        </div>
+        <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+          <button class="btn btn-primary" id="btn-ls-study" style="width:100%;text-align:center;justify-content:center">
+            📖 Hoje é dia de estudo de ${discName}
+          </button>
+          <button class="btn cycle-btn-lei-seca" id="btn-ls-leiseca" style="width:100%;text-align:center;justify-content:center">
+            📜 Hoje é dia de estudo de Lei Seca
+          </button>
+          <button class="btn btn-ghost" id="btn-ls-cancel" style="width:100%;text-align:center">
+            Cancelar
+          </button>
+        </div>
+      `);
+
+      document.getElementById('btn-ls-cancel').onclick = () => closeModal();
+
+      document.getElementById('btn-ls-study').onclick = () => {
+        closeModal();
+        cc.leiSeca = true;
+        cc.leiSecaStartDate = todayKey;
+        cc.leiSecaStartsWithStudy = true;
+        cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: true }];
+        persist();
+        renderCiclo();
+        toast('📜 Modo Lei Seca ativado! Hoje é dia de disciplina.');
+      };
+
+      document.getElementById('btn-ls-leiseca').onclick = () => {
+        closeModal();
+        cc.leiSeca = true;
+        cc.leiSecaStartDate = todayKey;
+        cc.leiSecaStartsWithStudy = false;
+        cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: false }];
+        persist();
+        renderCiclo();
+        toast('📜 Modo Lei Seca ativado! Hoje é dia de Lei Seca.');
+      };
+    }
   };
 
   // ── Lei Seca modal options (Full vs Remaining days cancellation) ──
@@ -1447,12 +1574,103 @@ function renderActiveCycle(container) {
         toast(`📜 Lei Seca registrada em ${formattedDate} ✓`);
       };
 
+      function showSkipLeiSecaOptions(dk, fDate) {
+        openModal(`
+          <div class="modal-title">📜 Lei Seca — ${fDate}</div>
+          <div class="modal-sub" style="margin-bottom:20px">
+            Como deseja registrar este dia de Lei Seca?
+          </div>
+          <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+            <button class="btn cycle-btn-skipped" id="btn-ls-opt-keep" style="width:100%;text-align:center;justify-content:center">
+              ✗ Registrar dia e não jogar pro dia seguinte
+            </button>
+            <button class="btn" id="btn-ls-opt-postpone" style="width:100%;text-align:center;justify-content:center;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);color:#FCD34D;font-weight:600">
+              📜➡️ Registrar como não estudado e jogar pro dia seguinte
+            </button>
+            <button class="btn btn-ghost" id="btn-ls-opt-back" style="width:100%;text-align:center;margin-top:4px">
+              ← Voltar
+            </button>
+          </div>
+        `);
+
+        document.getElementById('btn-ls-opt-back').onclick = () => {
+          window.__cycleLeiSecaAction(dk);
+        };
+
+        // Opção 1: Submodal de confirmação (Registrar e não jogar pro dia seguinte)
+        document.getElementById('btn-ls-opt-keep').onclick = () => {
+          openModal(`
+            <div class="modal-title">✗ Não Estudado (Sem Alterar Ciclo)</div>
+            <div class="modal-sub" style="margin-bottom:20px">
+              <div class="cycle-lei-seca-today" style="background:rgba(239,68,68,0.1);border-color:rgba(239,68,68,0.3);color:var(--red-text);text-align:left">
+                <strong>ℹ️ Resumo:</strong><br><br>
+                • Dia <strong>${fDate}</strong>: Registrado como <strong>Lei Seca não estudada (✗ LS)</strong>.<br>
+                • Dia seguinte: Continua sendo a <strong>disciplina programada</strong> do ciclo.
+              </div>
+            </div>
+            <div class="modal-actions" style="display:flex;gap:10px">
+              <button class="btn btn-ghost" id="btn-keep-back" style="flex:1">Voltar</button>
+              <button class="btn btn-primary" id="btn-keep-confirm" style="flex:1;background:var(--red-text);border-color:var(--red-text)">Confirmar</button>
+            </div>
+          `);
+
+          document.getElementById('btn-keep-back').onclick = () => {
+            showSkipLeiSecaOptions(dk, fDate);
+          };
+
+          document.getElementById('btn-keep-confirm').onclick = () => {
+            closeModal();
+            cc.log[dk] = { status: 'skipped', disciplineId: LEI_SECA_DISC_ID };
+            persist();
+            renderCiclo();
+            toast(`Dia ${fDate} registrado como Lei Seca não estudada ✗`);
+          };
+        };
+
+        // Opção 2: Submodal de confirmação (Registrar e jogar Lei Seca pro dia seguinte)
+        document.getElementById('btn-ls-opt-postpone').onclick = () => {
+          let nextDay = addDays(fromKey(dk), 1);
+          if (!cc.includeSundays && isSunday(nextDay)) {
+            nextDay = addDays(nextDay, 1);
+          }
+          const nextKey = toKey(nextDay);
+          const [ny, nm, nd] = nextKey.split('-');
+          const nextFormattedDate = `${nd}/${nm}/${ny}`;
+
+          openModal(`
+            <div class="modal-title">📜➡️ Mover Lei Seca pro Dia Seguinte</div>
+            <div class="modal-sub" style="margin-bottom:20px">
+              <div class="cycle-lei-seca-today" style="background:rgba(245,158,11,0.1);border-color:rgba(245,158,11,0.3);color:#FCD34D;text-align:left">
+                <strong>ℹ️ Resumo:</strong><br><br>
+                • Dia <strong>${fDate}</strong>: Registrado como <strong>não estudado (✗)</strong>.<br>
+                • Dia <strong>${nextFormattedDate}</strong>: Receberá a <strong>Lei Seca (📜 LS)</strong>.<br>
+                • O calendário será reorganizado para alternar a partir desta data.
+              </div>
+            </div>
+            <div class="modal-actions" style="display:flex;gap:10px">
+              <button class="btn btn-ghost" id="btn-postpone-back" style="flex:1">Voltar</button>
+              <button class="btn cycle-btn-lei-seca" id="btn-postpone-confirm" style="flex:1">Confirmar</button>
+            </div>
+          `);
+
+          document.getElementById('btn-postpone-back').onclick = () => {
+            showSkipLeiSecaOptions(dk, fDate);
+          };
+
+          document.getElementById('btn-postpone-confirm').onclick = () => {
+            closeModal();
+            // Ao jogar a Lei Seca pro dia seguinte, o dia atual dk fica registrado com o ✗ discreto comum
+            cc.log[dk] = { status: 'skipped', disciplineId: null };
+            addLeiSecaSegment(cc, nextKey, false);
+            persist();
+            renderCiclo();
+            toast(`Dia ${fDate} não estudado. Lei Seca movida para ${nextFormattedDate} 📜➡️`);
+          };
+        };
+      }
+
       document.getElementById('btn-ls-day-skipped').onclick = () => {
-        closeModal();
-        cc.log[dateKey] = { status: 'skipped', disciplineId: LEI_SECA_DISC_ID };
-        persist();
-        renderCiclo();
-        toast(`Dia ${formattedDate} registrado como Lei Seca não estudada ✗`);
+        showSkipLeiSecaOptions(dateKey, formattedDate);
       };
 
       document.getElementById('btn-ls-day-skip-ls').onclick = () => {
