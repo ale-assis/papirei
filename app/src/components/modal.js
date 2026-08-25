@@ -1,30 +1,71 @@
 /* ═══════════════════════════════════════════════
-   CRONOS — Modal
+   PAPIREI — Modal & Feedback System
    ═══════════════════════════════════════════════ */
 
-export function openModal(html) {
-  document.getElementById('modal-body').innerHTML = html;
-  document.getElementById('modal').classList.add('open');
+export function openModal(html, options = {}) {
+  const modalEl = document.getElementById('modal');
+  const modalBody = document.getElementById('modal-body');
+  if (!modalEl || !modalBody) return;
+
+  const showCloseX = options.hideCloseX !== true;
+  const closeXHtml = showCloseX
+    ? '<button type="button" class="modal-close-x" data-modal-close aria-label="Fechar modal" title="Fechar (Esc)">✕</button>'
+    : '';
+
+  modalBody.innerHTML = `${closeXHtml}${html}`;
+  modalEl.classList.add('open');
+  document.body.classList.add('modal-open');
 }
 
 export function closeModal() {
-  document.getElementById('modal').classList.remove('open');
+  const modalEl = document.getElementById('modal');
+  if (modalEl) {
+    modalEl.classList.remove('open');
+  }
+  document.body.classList.remove('modal-open');
+}
+
+// Expose globally so inline onclick="window.__closeModal()" or onclick="closeModal()" always works
+if (typeof window !== 'undefined') {
+  window.closeModal = closeModal;
+  window.__closeModal = closeModal;
 }
 
 export function initModal() {
-  document.getElementById('modal').addEventListener('click', function (e) {
-    if (e.target === this) closeModal();
+  const modalBackdrop = document.getElementById('modal');
+  if (!modalBackdrop) return;
+
+  // Delegated click listener for backdrop, close buttons, and elements with data-modal-close
+  modalBackdrop.addEventListener('click', function (e) {
+    // Click on backdrop
+    if (e.target === this) {
+      closeModal();
+      return;
+    }
+
+    // Click on any element with data-modal-close, data-close or close classes
+    const closeTrigger = e.target.closest('[data-modal-close], [data-close], .modal-close-x, .modal-close-btn');
+    if (closeTrigger) {
+      e.preventDefault();
+      closeModal();
+    }
   });
 
-  // Close on Escape
+  // Close on Escape key
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeModal();
+    if (e.key === 'Escape' && modalBackdrop.classList.contains('open')) {
+      closeModal();
+    }
   });
+
+  window.closeModal = closeModal;
+  window.__closeModal = closeModal;
 }
 
 // ── Toast notifications ──
 export function toast(message, type = 'success') {
   const container = document.getElementById('toast-container');
+  if (!container) return;
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.innerHTML = `<span>${message}</span>`;
@@ -44,7 +85,7 @@ export function confirmDialog(title, message) {
       <div class="modal-title">${title}</div>
       <div class="modal-sub">${message}</div>
       <div class="modal-actions">
-        <button class="btn" id="modal-cancel">Cancelar</button>
+        <button class="btn" id="modal-cancel" data-modal-close>Cancelar</button>
         <button class="btn btn-danger" id="modal-confirm">Confirmar</button>
       </div>
     `);
@@ -52,3 +93,4 @@ export function confirmDialog(title, message) {
     document.getElementById('modal-confirm').onclick = () => { closeModal(); resolve(true); };
   });
 }
+

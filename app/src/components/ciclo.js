@@ -201,9 +201,9 @@ function renderBuilder(container) {
   const cc = S.customCycle;
   const allDiscs = getAllDisciplines();
 
-  // Options for dropdown
+  // Options for dropdown — now uses discipline IDs from concursos
   const options = allDiscs.map((d, i) =>
-    `<option value="block_${d.blockIndex}_${d.discIndex}">${d.blockName} → ${d.name}</option>`
+    `<option value="disc_${d.id}_${d.concursoId}">${d.concursoName} → ${d.name}</option>`
   ).join('');
 
   // Current disciplines list
@@ -231,7 +231,7 @@ function renderBuilder(container) {
   container.innerHTML = `
     <div class="animate-float-in">
     <div class="page-header">
-      <div class="page-title">Ciclo de estudos personalizado</div>
+      <div class="page-title">Ciclo de estudo</div>
       <div class="page-sub">Monte seu ciclo escolhendo disciplinas e definindo os dias de estudo para cada uma</div>
     </div>
 
@@ -240,7 +240,7 @@ function renderBuilder(container) {
       <div class="card-body">
         <div class="form-row mb12">
           <div class="form-group">
-            <label class="form-label">Disciplina do bloco</label>
+            <label class="form-label">Disciplina do concurso</label>
             <select class="form-input" id="cycle-disc-select">
               <option value="">Selecionar disciplina...</option>
               ${options}
@@ -257,7 +257,7 @@ function renderBuilder(container) {
 
         <div class="form-row mb12">
           <div class="form-group">
-            <label class="form-label">Disciplina avulsa (não está nos blocos)</label>
+            <label class="form-label">Disciplina avulsa (não está nos concursos)</label>
             <input class="form-input" type="text" id="cycle-custom-name" placeholder="Ex: Direito Tributário">
           </div>
           <div class="form-group" style="max-width:100px">
@@ -320,17 +320,18 @@ function renderBuilder(container) {
     const sel = document.getElementById('cycle-disc-select');
     const daysEl = document.getElementById('cycle-disc-days');
     if (!sel.value) { toast('Selecione uma disciplina'); return; }
-    const [, bi, di] = sel.value.split('_').map(Number);
-    const block = S.blocks[bi];
-    if (!block) return;
-    const disc = block.disciplines[di];
+    const parts = sel.value.split('_');
+    // format: disc_<discId>_<concursoId>
+    const discId = parts[1];
+    const concursoId = parts.slice(2).join('_');
+    const disc = allDiscs.find(d => d.id === discId && d.concursoId === concursoId);
     if (!disc) return;
     const days = Math.max(1, parseInt(daysEl.value) || 3);
 
     if (!S.customCycle.disciplines) S.customCycle.disciplines = [];
     S.customCycle.disciplines.push({
       id: genId(), name: disc.name, days,
-      source: 'block', blockIndex: bi, discIndex: di,
+      source: 'block', disciplineId: discId, concursoId: concursoId,
     });
     persist();
     renderCiclo();
@@ -418,7 +419,7 @@ function renderStartPicker(container) {
   container.innerHTML = `
     <div class="animate-float-in">
     <div class="page-header">
-      <div class="page-title">Ciclo de estudos personalizado</div>
+      <div class="page-title">Ciclo de estudo</div>
       <div class="page-sub">Escolha por qual disciplina deseja iniciar o ciclo</div>
     </div>
 
@@ -620,7 +621,7 @@ function renderActiveCycle(container) {
   container.innerHTML = `
     <div class="animate-float-in">
     <div class="page-header">
-      <div class="page-title">Ciclo de estudos personalizado</div>
+      <div class="page-title">Ciclo de estudo</div>
       <div class="page-sub">Acompanhe seu progresso diário e mantenha a consistência</div>
     </div>
 
@@ -759,7 +760,7 @@ function renderActiveCycle(container) {
             ↩ Desfazer registro deste dia
           </button>
         ` : ''}
-        <button class="btn btn-ghost" id="btn-date-cancel" style="width:100%;text-align:center">
+        <button class="btn btn-ghost" id="btn-date-cancel" data-modal-close style="width:100%;text-align:center">
           Cancelar
         </button>
       </div>
@@ -848,7 +849,7 @@ function renderActiveCycle(container) {
       <div class="modal-actions" style="display: flex; flex-direction: column; gap: 10px;">
         <button class="btn btn-primary" id="btn-restart-same" style="width: 100%; text-align: center;">Repetir o mesmo ciclo</button>
         <button class="btn" id="btn-restart-choose" style="width: 100%; text-align: center;">Começar de outra disciplina</button>
-        <button class="btn btn-ghost" id="btn-restart-cancel" style="width: 100%; text-align: center;">Cancelar</button>
+        <button class="btn btn-ghost" id="btn-restart-cancel" data-modal-close style="width: 100%; text-align: center;">Cancelar</button>
       </div>
     `);
 
@@ -932,7 +933,7 @@ function renderActiveCycle(container) {
           ✏️ Renomear sigla da disciplina
         </button>
         ${undoButtonHTML}
-        <button class="btn btn-ghost" id="disc-act-cancel" style="width:100%;text-align:center">Cancelar</button>
+        <button class="btn btn-ghost" id="disc-act-cancel" data-modal-close style="width:100%;text-align:center">Cancelar</button>
       </div>
     `);
 
@@ -971,7 +972,7 @@ function renderActiveCycle(container) {
           <input class="form-input" type="number" id="disc-add-input" min="1" value="1" style="text-align:center;font-size:18px;font-weight:700;">
         </div>
         <div class="modal-actions">
-          <button class="btn" id="disc-add-cancel">Cancelar</button>
+          <button class="btn" id="disc-add-cancel" data-modal-close>Cancelar</button>
           <button class="btn btn-primary" id="disc-add-confirm">Adicionar</button>
         </div>
       `);
@@ -1009,7 +1010,7 @@ function renderActiveCycle(container) {
           <input class="form-input" type="number" id="disc-rem-input" min="1" max="${maxRemove}" value="1" style="text-align:center;font-size:18px;font-weight:700;">
         </div>
         <div class="modal-actions">
-          <button class="btn" id="disc-rem-cancel">Cancelar</button>
+          <button class="btn" id="disc-rem-cancel" data-modal-close>Cancelar</button>
           <button class="btn btn-primary" id="disc-rem-confirm">Remover</button>
         </div>
       `);
@@ -1037,7 +1038,7 @@ function renderActiveCycle(container) {
           <input class="form-input" type="text" id="disc-rename-input" value="${currentShort}" maxlength="6" style="text-align:center;font-size:18px;font-weight:700;text-transform:uppercase;">
         </div>
         <div class="modal-actions">
-          <button class="btn" id="disc-rename-cancel">Cancelar</button>
+          <button class="btn" id="disc-rename-cancel" data-modal-close>Cancelar</button>
           <button class="btn btn-primary" id="disc-rename-confirm">Salvar</button>
         </div>
       `);
@@ -1081,7 +1082,7 @@ function renderActiveCycle(container) {
         <input class="form-input" type="number" id="cycle-adj-input" min="1" value="1" style="text-align:center;font-size:18px;font-weight:700;">
       </div>
       <div class="modal-actions">
-        <button class="btn" id="cycle-adj-cancel">Cancelar</button>
+        <button class="btn" id="cycle-adj-cancel" data-modal-close>Cancelar</button>
         <button class="btn btn-primary" id="cycle-adj-confirm">Definir</button>
       </div>
     `);
@@ -1147,7 +1148,7 @@ function renderActiveCycle(container) {
         <button class="btn cycle-btn-skipped" id="btn-complete-skipped" style="width:100%;text-align:center;flex:unset">
           ✗ Não estudei hoje e quero concluir mesmo assim
         </button>
-        <button class="btn btn-ghost" id="btn-complete-cancel" style="width:100%;text-align:center">
+        <button class="btn btn-ghost" id="btn-complete-cancel" data-modal-close style="width:100%;text-align:center">
           Cancelar
         </button>
       </div>
@@ -1201,7 +1202,7 @@ function renderActiveCycle(container) {
         <br><br><span class="fs12 text-2">Diferente de "Concluir disciplina", o dia de hoje já será contabilizado para a próxima disciplina.</span>
       </div>
       <div class="modal-actions">
-        <button class="btn" id="btn-rotate-cancel">Cancelar</button>
+        <button class="btn" id="btn-rotate-cancel" data-modal-close>Cancelar</button>
         <button class="btn btn-primary" id="btn-rotate-confirm">Confirmar</button>
       </div>
     `);
@@ -1261,7 +1262,7 @@ function renderActiveCycle(container) {
           <button class="btn" id="btn-ls-today-leiseca" style="width:100%;text-align:center;justify-content:center;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.15)">
             🔄 Desfazer registro e estudar Lei Seca hoje
           </button>
-          <button class="btn btn-ghost" id="btn-ls-cancel" style="width:100%;text-align:center;margin-top:4px">
+          <button class="btn btn-ghost" id="btn-ls-cancel" data-modal-close style="width:100%;text-align:center;margin-top:4px">
             Cancelar
           </button>
         </div>
@@ -1304,7 +1305,7 @@ function renderActiveCycle(container) {
             </div>
           </div>
           <div class="modal-actions" style="display:flex;gap:10px">
-            <button class="btn btn-ghost" id="btn-undo-study-cancel" style="flex:1">Cancelar</button>
+            <button class="btn btn-ghost" id="btn-undo-study-cancel" style="flex:1">← Voltar</button>
             <button class="btn btn-primary" id="btn-undo-study-confirm" style="flex:1">Confirmar</button>
           </div>
         `);
@@ -1334,7 +1335,7 @@ function renderActiveCycle(container) {
             </div>
           </div>
           <div class="modal-actions" style="display:flex;gap:10px">
-            <button class="btn btn-ghost" id="btn-undo-ls-cancel" style="flex:1">Cancelar</button>
+            <button class="btn btn-ghost" id="btn-undo-ls-cancel" style="flex:1">← Voltar</button>
             <button class="btn cycle-btn-lei-seca" id="btn-undo-ls-confirm" style="flex:1">Confirmar</button>
           </div>
         `);
@@ -1366,7 +1367,7 @@ function renderActiveCycle(container) {
           <button class="btn cycle-btn-lei-seca" id="btn-ls-leiseca" style="width:100%;text-align:center;justify-content:center">
             📜 Hoje é dia de estudo de Lei Seca
           </button>
-          <button class="btn btn-ghost" id="btn-ls-cancel" style="width:100%;text-align:center">
+          <button class="btn btn-ghost" id="btn-ls-cancel" data-modal-close style="width:100%;text-align:center">
             Cancelar
           </button>
         </div>
@@ -1415,8 +1416,8 @@ function renderActiveCycle(container) {
           🗑️ Cancelar modo Lei Seca por completo
         </button>
 
-        <button class="btn btn-ghost" id="btn-ls-opt-close" style="width:100%;text-align:center;margin-top:4px">
-          Voltar
+        <button class="btn btn-ghost" id="btn-ls-opt-close" data-modal-close style="width:100%;text-align:center;margin-top:4px">
+          Cancelar
         </button>
       </div>
     `);
@@ -1435,7 +1436,7 @@ function renderActiveCycle(container) {
           </div>
         </div>
         <div class="modal-actions" style="display:flex;gap:10px">
-          <button class="btn btn-ghost" id="btn-rem-cancel" style="flex:1">Voltar</button>
+          <button class="btn btn-ghost" id="btn-rem-cancel" style="flex:1">← Voltar</button>
           <button class="btn cycle-btn-lei-seca" id="btn-rem-confirm" style="flex:1">Confirmar</button>
         </div>
       `);
@@ -1469,7 +1470,7 @@ function renderActiveCycle(container) {
           </div>
         </div>
         <div class="modal-actions" style="display:flex;gap:10px">
-          <button class="btn btn-ghost" id="btn-full-cancel" style="flex:1">Voltar</button>
+          <button class="btn btn-ghost" id="btn-full-cancel" style="flex:1">← Voltar</button>
           <button class="btn btn-primary" id="btn-full-confirm" style="flex:1;background:var(--red-text);border-color:var(--red-text)">Sim, cancelar tudo</button>
         </div>
       `);
@@ -1524,7 +1525,7 @@ function renderActiveCycle(container) {
           <button class="btn btn-ghost" id="btn-ls-day-undo" style="width:100%;text-align:center;color:var(--red-text)">
             ↩ Desfazer registro deste dia
           </button>
-          <button class="btn btn-ghost" id="btn-ls-day-cancel" style="width:100%;text-align:center">
+          <button class="btn btn-ghost" id="btn-ls-day-cancel" data-modal-close style="width:100%;text-align:center">
             Fechar
           </button>
         </div>
@@ -1558,7 +1559,7 @@ function renderActiveCycle(container) {
           <button class="btn" id="btn-ls-day-deact-mode" style="width:100%;text-align:center;background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.25);color:var(--red-text)">
             ❌ Cancelar Modo Lei Seca...
           </button>
-          <button class="btn btn-ghost" id="btn-ls-day-close" style="width:100%;text-align:center">
+          <button class="btn btn-ghost" id="btn-ls-day-close" data-modal-close style="width:100%;text-align:center">
             Fechar
           </button>
         </div>
@@ -1609,7 +1610,7 @@ function renderActiveCycle(container) {
               </div>
             </div>
             <div class="modal-actions" style="display:flex;gap:10px">
-              <button class="btn btn-ghost" id="btn-keep-back" style="flex:1">Voltar</button>
+              <button class="btn btn-ghost" id="btn-keep-back" style="flex:1">← Voltar</button>
               <button class="btn btn-primary" id="btn-keep-confirm" style="flex:1;background:var(--red-text);border-color:var(--red-text)">Confirmar</button>
             </div>
           `);
@@ -1648,7 +1649,7 @@ function renderActiveCycle(container) {
               </div>
             </div>
             <div class="modal-actions" style="display:flex;gap:10px">
-              <button class="btn btn-ghost" id="btn-postpone-back" style="flex:1">Voltar</button>
+              <button class="btn btn-ghost" id="btn-postpone-back" style="flex:1">← Voltar</button>
               <button class="btn cycle-btn-lei-seca" id="btn-postpone-confirm" style="flex:1">Confirmar</button>
             </div>
           `);

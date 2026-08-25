@@ -2,7 +2,7 @@
    PAPIREI — Dashboard
    ═══════════════════════════════════════════════ */
 
-import { S, getBlockColor, getActiveDiscIndex, getDiscCompletedCount, getHotIndicesFromMode } from '../state.js';
+import { S, getBlockColor, getActiveDiscIndex, getDiscCompletedCount, getBlockDisciplineCount, getHotIndicesFromMode, resolveBlockDisciplines, getActiveConcursos } from '../state.js';
 
 export function renderDashboard() {
   const container = document.getElementById('page-dashboard');
@@ -10,17 +10,17 @@ export function renderDashboard() {
 
   const activeBlock = S.blocks[S.activeBlock];
   const currentCycle = activeBlock ? activeBlock.cycle : 0;
-  const totalErrors = S.erros.length;
   const redSessions = S.redacaoSessions.length;
+  const activeConcursos = getActiveConcursos();
 
   // Stats
   let blocksProgressHTML = '';
   S.blocks.forEach((block, i) => {
     const done = getDiscCompletedCount(block);
-    const total = block.disciplines.length;
+    const total = getBlockDisciplineCount(block);
     blocksProgressHTML += `
       <div class="stat-card">
-        <div class="stat-label">${block.name}</div>
+        <div class="stat-label">${escHtml(block.name)}</div>
         <div class="stat-value">${done}/${total}</div>
         <div class="stat-sub">ciclo ${block.cycle} · disciplinas</div>
       </div>`;
@@ -39,9 +39,9 @@ export function renderDashboard() {
             <div style="margin-bottom:20px;"><img src="/assets/scroll-icon-256.png" alt="Scroll" style="width:64px;height:64px;object-fit:contain;display:block;margin:0 auto;"></div>
             <h2 style="font-size:22px;font-weight:700;margin-bottom:10px;color:var(--text);font-family:var(--font-heading);">Configure seu cronograma</h2>
             <p style="font-size:14px;color:var(--text-2);margin-bottom:28px;max-width:400px;margin-left:auto;margin-right:auto;">
-              Comece criando seus blocos de estudo e adicionando as disciplinas do seu edital.
+              Comece criando um concurso e adicionando as disciplinas do seu edital.
             </p>
-            <button class="btn btn-primary" onclick="window.__nav('config')">⚙ Ir para Configurações</button>
+            <button class="btn btn-primary" onclick="window.__nav('disciplinas')">📚 Ir para Disciplinas</button>
           </div>
         </div>
       </div>
@@ -49,11 +49,21 @@ export function renderDashboard() {
     return;
   }
 
+  // Active concurso name(s) for subtitle
+  const concursoLabel = activeConcursos.length > 0
+    ? activeConcursos.map(c => c.name).join(' · ')
+    : (activeBlock ? activeBlock.name : 'Papirei');
+
+  const activeBlockName = activeBlock ? activeBlock.name : 'Nenhum';
+  const blockLinkHTML = activeBlock
+    ? `<a href="javascript:void(0)" onclick="window.__openDisciplinasTab('blocos')" class="stat-link" title="Ir para aba Blocos de estudo em Disciplinas">${escHtml(activeBlockName)}</a>`
+    : `<span class="text-3">Nenhum</span>`;
+
   const stats = `
     <div class="stat-card glow">
       <div class="stat-label">ciclo atual</div>
       <div class="stat-value tone-primary">${currentCycle}</div>
-      <div class="stat-sub">bloco ${S.activeBlock + 1} ativo</div>
+      <div class="stat-sub">Bloco: ${blockLinkHTML}</div>
     </div>
     ${blocksProgressHTML}
     <div class="stat-card">
@@ -67,6 +77,11 @@ export function renderDashboard() {
   let blocksHTML = '';
   S.blocks.forEach((block, bi) => {
     const cls = getBlockColor(bi);
+    const resolved = resolveBlockDisciplines(block);
+
+    // Check if block has mixed concursos
+    const concursoIds = new Set((block.disciplineRefs || []).map(r => r.concursoId).filter(Boolean));
+    const isMixed = concursoIds.size > 1;
 
     // Determine active discipline indices for this block
     let activeIndices;
@@ -74,11 +89,11 @@ export function renderDashboard() {
       // Use interleaving active theory indices (synced from Semana/microblock)
       const interleavingIndices = S.interleaving.activeTheoryIndices;
       if (interleavingIndices && interleavingIndices.length > 0) {
-        activeIndices = new Set(interleavingIndices.filter(i => i >= 0 && i < block.disciplines.length));
+        activeIndices = new Set(interleavingIndices.filter(i => i >= 0 && i < resolved.length));
       } else {
         // Fallback to mode-based detection
         const hotFromMode = getHotIndicesFromMode();
-        activeIndices = new Set(hotFromMode.filter(i => i >= 0 && i < block.disciplines.length));
+        activeIndices = new Set(hotFromMode.filter(i => i >= 0 && i < resolved.length));
       }
     } else {
       // Non-active blocks: use the simple single-index fallback
@@ -86,21 +101,35 @@ export function renderDashboard() {
       activeIndices = new Set([fallbackIdx]);
     }
 
-    // Determine the "next" discipline index (first non-active, non-completed discipline after the last active)
-    const maxActiveIdx = Math.max(...activeIndices);
+    // Determine the "next" discipline index
+    const maxActiveIdx = activeIndices.size > 0 ? Math.max(...activeIndices) : -1;
     let nextIdx = -1;
-    for (let i = maxActiveIdx + 1; i < block.disciplines.length; i++) {
-      const d = block.disciplines[i];
-      const cycleDone = d.cycleDone && d.cycleDone[block.cycle - 1];
+    for (let i = maxActiveIdx + 1; i < resolved.length; i++) {
+      const d = resolved[i];
+      const cycleDone = Boolean((d.cycleDone && d.cycleDone[block.cycle - 1]) ||
+        (d.subjects && d.subjects[block.cycle - 1]?.studiedDates && d.subjects[block.cycle - 1].studiedDates.length > 0));
       if (!cycleDone && !activeIndices.has(i)) {
         nextIdx = i;
         break;
       }
     }
+    if (nextIdx === -1) {
+      for (let i = 0; i <= maxActiveIdx; i++) {
+        const d = resolved[i];
+        const cycleDone = Boolean((d.cycleDone && d.cycleDone[block.cycle - 1]) ||
+          (d.subjects && d.subjects[block.cycle - 1]?.studiedDates && d.subjects[block.cycle - 1].studiedDates.length > 0));
+        if (!cycleDone && !activeIndices.has(i)) {
+          nextIdx = i;
+          break;
+        }
+      }
+    }
 
-    const rows = block.disciplines.map((d, i) => {
-      const cycleDone = d.cycleDone && d.cycleDone[block.cycle - 1];
-      const curSub = (d.subjects && d.subjects[block.cycle - 1]) || '';
+    const rows = resolved.map((d, i) => {
+      const cycleDone = Boolean((d.cycleDone && d.cycleDone[block.cycle - 1]) ||
+        (d.subjects && d.subjects[block.cycle - 1]?.studiedDates && d.subjects[block.cycle - 1].studiedDates.length > 0));
+      const curSub = (d.subjects && d.subjects[block.cycle - 1]?.name) || '';
+      const concLabel = isMixed ? ` <span class="fs11 text-3">(${escHtml(d.concursoName)})</span>` : '';
       let statusPill;
       let badgeExtra = '';
       if (cycleDone) {
@@ -116,8 +145,8 @@ export function renderDashboard() {
       return `<div class="disc-row">
         <div class="disc-badge ${cls}${badgeExtra}">D${i + 1}</div>
         <div style="flex:1;min-width:0">
-          <div class="disc-name">${d.name}</div>
-          ${curSub ? `<div class="disc-subject">${curSub}</div>` : ''}
+          <div class="disc-name">${escHtml(d.name)}${concLabel}</div>
+          ${curSub ? `<div class="disc-subject">${escHtml(curSub)}</div>` : ''}
         </div>
         ${statusPill}
       </div>`;
@@ -131,7 +160,7 @@ export function renderDashboard() {
       <div class="card" style="border-color:${borderCls}">
         <div class="card-header" style="border-bottom-color:var(--border);">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="color:${textCls}"><path d="M12 2 22 12 12 22 2 12z"/></svg>
-          <span style="color:${textCls}">${block.name}</span>
+          <span style="color:${textCls}">${escHtml(block.name)}</span>
           <span style="font-size:12px;color:var(--text-2);font-family:var(--font);font-weight:400;">— ciclo ${block.cycle}</span>
         </div>
         ${rows || '<div class="empty-state"><div class="empty-text">Nenhuma disciplina adicionada</div></div>'}
@@ -145,7 +174,7 @@ export function renderDashboard() {
       <div class="page-header" style="display:flex;flex-wrap:wrap;gap:24px;justify-content:space-between;align-items:flex-end;">
         <div>
           <div class="page-title">Dashboard</div>
-          <div class="page-sub">Bloco ${S.activeBlock + 1} ativo · <span style="text-transform:capitalize">${dateStr}</span></div>
+          <div class="page-sub">${escHtml(concursoLabel)} · <span style="text-transform:capitalize">${dateStr}</span></div>
         </div>
       </div>
 
@@ -156,11 +185,11 @@ export function renderDashboard() {
       <div class="${S.blocks.length > 1 ? 'grid2' : ''}">
         ${blocksHTML}
       </div>
-
-      <div class="anki-bar">
-        <span class="pill pill-b1">FSRS</span>
-        <span>Caderno de erros revisado diariamente pelo algoritmo — todas as disciplinas mantidas ativas na memória.</span>
-      </div>
     </div>
   `;
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

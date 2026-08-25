@@ -2,7 +2,7 @@
    PAPIREI — Semana Atual
    ═══════════════════════════════════════════════ */
 
-import { S, getBlockColor, getActiveDiscIndex, getHotIndicesFromMode, persist } from '../state.js';
+import { S, getBlockColor, getActiveDiscIndex, getBlockDisciplineCount, getHotIndicesFromMode, resolveBlockDisciplines, persist } from '../state.js';
 import { toast } from './modal.js';
 
 export function renderSemana() {
@@ -20,7 +20,7 @@ export function renderSemana() {
   function dateStr(d) { return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); }
 
   const block = S.blocks[S.activeBlock];
-  if (!block || block.disciplines.length === 0) {
+  if (!block || getBlockDisciplineCount(block) === 0) {
     container.innerHTML = `
       <div class="page-header">
         <div class="page-title">Semana atual</div>
@@ -30,20 +30,20 @@ export function renderSemana() {
         <div class="empty-state">
           <div class="empty-icon">📅</div>
           <div class="empty-text">Nenhum bloco ou disciplina configurado.</div>
-          <button class="btn btn-primary" onclick="window.__nav('config')">Configurar agora</button>
+          <button class="btn btn-primary" onclick="window.__nav('disciplinas')">📚 Configurar agora</button>
         </div>
       </div>
     `;
     return;
   }
 
-  const arr = block.disciplines;
+  const resolved = resolveBlockDisciplines(block);
   const cycle = block.cycle;
   const cls = getBlockColor(S.activeBlock);
 
   function getDiscName(idx) {
-    if (idx < 0 || idx >= arr.length) return null;
-    return arr[idx].name.length > 24 ? arr[idx].name.slice(0, 22) + '…' : arr[idx].name;
+    if (idx < 0 || idx >= resolved.length) return null;
+    return resolved[idx].name.length > 24 ? resolved[idx].name.slice(0, 22) + '…' : resolved[idx].name;
   }
 
   const activeIdx = getActiveDiscIndex(block);
@@ -52,26 +52,26 @@ export function renderSemana() {
   let schedule;
   if (mode === '2por1') {
     const d0 = activeIdx;
-    const d1 = d0 + 1 < arr.length ? d0 + 1 : -1;
+    const d1 = d0 + 1 < resolved.length ? d0 + 1 : -1;
     schedule = days.map((day, i) => {
       if (i === 6) return { day, slots: [{ type: 'redacao', disc: 'Redação', assunto: 'Teoria + prática' }] };
       const slots = [];
-      if (d0 >= 0 && d0 < arr.length) slots.push({ type: cls, disc: getDiscName(d0), assunto: `Teoria + questões (assunto ${cycle})` });
-      if (d1 >= 0 && d1 < arr.length) slots.push({ type: cls, disc: getDiscName(d1), assunto: `Teoria + questões (assunto ${cycle})` });
+      if (d0 >= 0 && d0 < resolved.length) slots.push({ type: cls, disc: getDiscName(d0), assunto: `Teoria + questões (assunto ${cycle})` });
+      if (d1 >= 0 && d1 < resolved.length) slots.push({ type: cls, disc: getDiscName(d1), assunto: `Teoria + questões (assunto ${cycle})` });
       return { day, slots: slots.length ? slots : [{ type: 'empty' }] };
     });
   } else if (mode === '1por1') {
     const d0 = activeIdx;
     schedule = days.map((day, i) => {
       if (i === 6) return { day, slots: [{ type: 'redacao', disc: 'Redação', assunto: 'Teoria + prática' }] };
-      const dIdx = i % 2 === 0 ? d0 : (d0 + 1 < arr.length ? d0 + 1 : d0);
+      const dIdx = i % 2 === 0 ? d0 : (d0 + 1 < resolved.length ? d0 + 1 : d0);
       const slots = [];
-      if (dIdx >= 0 && dIdx < arr.length) slots.push({ type: cls, disc: getDiscName(dIdx), assunto: `Teoria + questões (assunto ${cycle})` });
+      if (dIdx >= 0 && dIdx < resolved.length) slots.push({ type: cls, disc: getDiscName(dIdx), assunto: `Teoria + questões (assunto ${cycle})` });
       return { day, slots: slots.length ? slots : [{ type: 'empty' }] };
     });
   } else if (mode === 'personalizado') {
     const microblock = S.customMicroblock && S.customMicroblock.length > 0
-      ? S.customMicroblock.filter(i => i >= 0 && i < arr.length)
+      ? S.customMicroblock.filter(i => i >= 0 && i < resolved.length)
       : [];
     schedule = days.map((day, i) => {
       if (i === 6) return { day, slots: [{ type: 'redacao', disc: 'Redação', assunto: 'Teoria + prática' }] };
@@ -88,7 +88,7 @@ export function renderSemana() {
     schedule = days.map((day, i) => {
       if (i === 6) return { day, slots: [{ type: 'redacao', disc: 'Redação', assunto: 'Teoria + prática' }] };
       const slots = [];
-      if (d0 >= 0 && d0 < arr.length) slots.push({ type: cls, disc: getDiscName(d0), assunto: `Contínuo — até finalizar assunto ${cycle}` });
+      if (d0 >= 0 && d0 < resolved.length) slots.push({ type: cls, disc: getDiscName(d0), assunto: `Contínuo — até finalizar assunto ${cycle}` });
       return { day, slots: slots.length ? slots : [{ type: 'empty' }] };
     });
   }
@@ -109,7 +109,7 @@ export function renderSemana() {
   let microblockHTML = '';
   if (mode === 'personalizado') {
     const currentMicro = S.customMicroblock || [];
-    const checkboxes = arr.map((d, i) => {
+    const checkboxes = resolved.map((d, i) => {
       const checked = currentMicro.includes(i) ? 'checked' : '';
       const name = d.name.length > 30 ? d.name.slice(0, 28) + '…' : d.name;
       return `
@@ -138,7 +138,7 @@ export function renderSemana() {
           ${currentMicro.length > 0 ? `
             <div class="micro-current mt12">
               <span class="fs11 text-3">Ativo:</span>
-              ${currentMicro.filter(i => i >= 0 && i < arr.length).map(i => `<span class="pill pill-active">${i + 1} - ${getDiscName(i)}</span>`).join(' ')}
+              ${currentMicro.filter(i => i >= 0 && i < resolved.length).map(i => `<span class="pill pill-active">${i + 1} - ${getDiscName(i)}</span>`).join(' ')}
             </div>
           ` : ''}
         </div>

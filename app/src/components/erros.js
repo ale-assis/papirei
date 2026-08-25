@@ -33,17 +33,18 @@ export function renderErros() {
   } else {
     listHTML = [...filtered].reverse().map((e, i) => {
       const origIdx = erros.indexOf(e);
-      // Determine which block the discipline belongs to
+      // Determine which concurso the discipline belongs to
       const discInfo = allDiscs.find(d => d.name === e.disc);
-      const blockCls = discInfo ? `b${discInfo.blockIndex + 1}` : 'b1';
-      const blockLabel = discInfo ? discInfo.blockName : 'B?';
+      const concursoName = discInfo ? discInfo.concursoName : '?';
+      // Use a generic color based on position
+      const blockCls = 'b1';
 
       return `<div class="errata-item">
-        <div class="errata-tag"><span class="pill pill-${blockCls}">${blockLabel}</span></div>
+        <div class="errata-tag"><span class="pill pill-${blockCls}">${escHtml(concursoName)}</span></div>
         <div class="errata-body">
-          <div class="errata-title">${e.titulo}</div>
-          <div class="errata-disc">${e.disc}${e.assunto ? ' · ' + e.assunto : ''} ${e.date ? '· ' + e.date : ''}</div>
-          ${e.obs ? `<div class="errata-disc" style="margin-top:4px;font-style:italic;color:var(--text-2);">${e.obs}</div>` : ''}
+          <div class="errata-title">${escHtml(e.titulo)}</div>
+          <div class="errata-disc">${escHtml(e.disc)}${e.assunto ? ' · ' + escHtml(e.assunto) : ''} ${e.date ? '· ' + e.date : ''}</div>
+          ${e.obs ? `<div class="errata-disc" style="margin-top:4px;font-style:italic;color:var(--text-2);">${escHtml(e.obs)}</div>` : ''}
         </div>
         <button class="errata-delete" onclick="window.__deleteErro(${origIdx})" title="Remover">✕</button>
       </div>`;
@@ -75,7 +76,7 @@ export function renderErros() {
 
   window.__openErroModal = () => {
     const opts = allDiscs.map(d =>
-      `<option value="${d.name}">${d.name} (${d.blockName})</option>`
+      `<option value="${escHtml(d.name)}">${escHtml(d.name)} (${escHtml(d.concursoName)})</option>`
     ).join('');
 
     openModal(`
@@ -100,7 +101,7 @@ export function renderErros() {
         <input class="form-input" id="e-obs" placeholder="ex: Ver art. 22 vs art. 21 CF">
       </div>
       <div class="modal-actions">
-        <button class="btn" onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
         <button class="btn btn-primary" onclick="window.__saveErro()">Salvar</button>
       </div>
     `);
@@ -127,4 +128,9 @@ export function renderErros() {
     persist();
     renderErros();
   };
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

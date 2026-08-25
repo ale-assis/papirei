@@ -108,7 +108,7 @@ export function renderRedacao() {
         <input class="form-input" id="r-nota" placeholder="ex: 8.5" type="number" step="0.1" min="0" max="10" style="width:120px;">
       </div>
       <div class="modal-actions">
-        <button class="btn" onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
         <button class="btn btn-primary" onclick="window.__saveRedacao()">Salvar</button>
       </div>
     `);

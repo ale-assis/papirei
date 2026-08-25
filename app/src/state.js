@@ -2,6 +2,18 @@
    PAPIREI — State Management
    ═══════════════════════════════════════════════ */
 
+import {
+  createDefaultFSRSData,
+  computeRetrievabilityToday,
+  scheduleReview,
+  previewIntervals,
+  forgettingCurve,
+  RATING,
+  STATE,
+} from './fsrs.js';
+
+export { RATING, STATE, previewIntervals, forgettingCurve };
+
 const STORAGE_KEY = 'papirei_v1';
 const OLD_STORAGE_KEY = 'cronos_v1';
 
@@ -20,6 +32,10 @@ function createDefaultState() {
     cfgQuestoes: 90,
     customMicroblock: [], // indices of disciplines selected in 'personalizado' mode
 
+    // ── Catálogo de concursos (NEW) ──
+    concursos: [],
+
+    // ── Blocos agora referenciam disciplinas por ID ──
     blocks: [],
 
     rotation: {
@@ -30,6 +46,26 @@ function createDefaultState() {
 
     interleaving: {
       activeTheoryIndices: [], // array of hot theory discipline indices
+    },
+
+    // ── Configurações do Sistema de Revisão e Algoritmo FSRS ──
+    revisaoConfig: {
+      slotMinutes: 40,             // Tempo padrão configurável da sessão de revisão (min)
+      maxSubjectsPerDay: 1,        // 1 ou 2 assuntos
+      allowExtend: true,           // Possibilidade de estender para um 2º assunto
+      maxDaysPerDiscipline: 7,     // Limite máximo de dias em uma disciplina / molho (ex: 7 ou 15)
+      requestRetention: 0.90,      // Retenção biológica alvo FSRS (ex: 0.90)
+      selectedConcursoId: null,    // Filtro de concurso para recomendação (null = automático/ativo)
+      weights: {
+        urgency: 0.50,             // w3: Risco de esquecimento / FSRS
+        difficulty: 0.30,          // w2: Taxa de erro / dificuldade
+        relevance: 0.20,           // w1: Peso e relevância no edital
+      },
+      filterTemperatures: {
+        hot: 0.0,                  // 🔥 Quente vetada
+        warm: 0.1,                 // 🟡 Morna quase vetada
+        cold: 1.0,                 // 🔵 Fria prioridade máxima
+      }
     },
 
     weekSessions: {},
@@ -54,8 +90,159 @@ function createDefaultState() {
       enabled: true,         // backup automático ativado
       lastBackupTime: null,  // ISO string do último backup
     },
+
+    // Migration flag
+    _migrated: false,
   };
 }
+
+// ── ID generation ──
+export function genId() {
+  return Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
+}
+
+// ══════════════════════════════════════════════
+// MIGRATION: Old format (disciplines inside blocks) → New format (concursos + refs)
+// ══════════════════════════════════════════════
+
+function migrateToNewFormat(state) {
+  // Already migrated or no old blocks to migrate
+  if (state._migrated) return state;
+  if (!state.blocks || state.blocks.length === 0) {
+    state._migrated = true;
+    return state;
+  }
+
+  // Check if blocks still have inline disciplines (old format)
+  const hasOldFormat = state.blocks.some(b =>
+    b.disciplines && b.disciplines.length > 0 &&
+    !b.disciplineRefs
+  );
+
+  if (!hasOldFormat) {
+    state._migrated = true;
+    return state;
+  }
+
+  // Initialize concursos array if not present
+  if (!state.concursos) state.concursos = [];
+
+  // Migrate each block
+  state.blocks.forEach((block, bi) => {
+    if (!block.disciplines || block.disciplines.length === 0) return;
+    if (block.disciplineRefs) return; // Already migrated
+
+    // Create a concurso from this block
+    const concursoId = 'conc_mig_' + genId();
+    const concurso = {
+      id: concursoId,
+      name: block.name || `Bloco ${bi + 1}`,
+      active: true,
+      createdAt: new Date().toISOString().slice(0, 10),
+      source: 'manual',
+      editalPdf: null,
+      metadata: {},
+      disciplines: [],
+    };
+
+    // Build disciplineRefs for the block
+    const refs = [];
+
+    block.disciplines.forEach((disc, di) => {
+      const discId = disc.id || ('disc_mig_' + genId());
+
+      // Convert subjects from old format (array of strings indexed by cycle)
+      // to new format (array of subject objects)
+      const subjects = [];
+      if (disc.subjects && disc.subjects.length > 0) {
+        disc.subjects.forEach((subName, si) => {
+          if (subName && typeof subName === 'string' && subName.trim()) {
+            subjects.push({
+              id: 'sub_mig_' + genId(),
+              name: subName.trim(),
+              order: si,
+              studiedDates: [],
+              depth: 0,
+              parentId: null,
+              editalRef: null,
+              metadata: {},
+            });
+          }
+        });
+      }
+
+      // Add discipline to concurso catalog
+      concurso.disciplines.push({
+        id: discId,
+        name: disc.name,
+        order: di,
+        weight: null,
+        questionCount: null,
+        tags: [],
+        metadata: {},
+        subjects: subjects,
+      });
+
+      // Create ref for block
+      refs.push({
+        disciplineId: discId,
+        concursoId: concursoId,
+        cycleDone: disc.cycleDone || [],
+      });
+    });
+
+    state.concursos.push(concurso);
+
+    // Replace inline disciplines with refs
+    block.disciplineRefs = refs;
+    delete block.disciplines;
+  });
+
+  state._migrated = true;
+  return state;
+}
+
+function normalizeState(state) {
+  // Ensure revisaoConfig exists with all defaults
+  const def = createDefaultState();
+  if (!state.revisaoConfig) {
+    state.revisaoConfig = { ...def.revisaoConfig };
+  } else {
+    state.revisaoConfig = Object.assign({ ...def.revisaoConfig }, state.revisaoConfig);
+    if (!state.revisaoConfig.weights) state.revisaoConfig.weights = { ...def.revisaoConfig.weights };
+    if (!state.revisaoConfig.filterTemperatures) state.revisaoConfig.filterTemperatures = { ...def.revisaoConfig.filterTemperatures };
+  }
+
+  // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags
+  const todayStr = new Date().toISOString().slice(0, 10);
+  (state.concursos || []).forEach(conc => {
+    (conc.disciplines || []).forEach(disc => {
+      if (!Array.isArray(disc.tags)) disc.tags = [];
+      (disc.subjects || []).forEach(sub => {
+        if (!Array.isArray(sub.tags)) sub.tags = [];
+        if (!sub.fsrs) {
+          sub.fsrs = createDefaultFSRSData();
+        }
+        if (!sub.metrics) {
+          sub.metrics = {
+            totalQuestions: 0,
+            correctQuestions: 0,
+            errorRate: 0.0,
+            lastStudiedType: 'theory',
+          };
+        }
+        // Update current retrievability
+        sub.fsrs.retrievability = computeRetrievabilityToday(sub.fsrs, todayStr);
+      });
+    });
+  });
+
+  return state;
+}
+
+// ══════════════════════════════════════════════
+// LOAD / SAVE / RESET
+// ══════════════════════════════════════════════
 
 export function loadState() {
   let saved = localStorage.getItem(STORAGE_KEY);
@@ -66,12 +253,19 @@ export function loadState() {
       localStorage.setItem(STORAGE_KEY, saved);
     }
   }
-  if (!saved) return createDefaultState();
+  if (!saved) return normalizeState(createDefaultState());
   try {
-    const parsed = JSON.parse(saved);
-    return Object.assign(createDefaultState(), parsed);
+    let parsed = JSON.parse(saved);
+    let state = Object.assign(createDefaultState(), parsed);
+    // Run migration if needed
+    state = migrateToNewFormat(state);
+    // Normalize data structures (FSRS, revisaoConfig, etc.)
+    state = normalizeState(state);
+    // Save migrated and normalized state
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return state;
   } catch (e) {
-    return createDefaultState();
+    return normalizeState(createDefaultState());
   }
 }
 
@@ -99,9 +293,260 @@ export function persist() {
   if (_notifyBackupChange) _notifyBackupChange();
 }
 
-// ── Block helpers ──
+// ══════════════════════════════════════════════
+// CONCURSO HELPERS
+// ══════════════════════════════════════════════
+
+export function getActiveConcursos() {
+  return (S.concursos || []).filter(c => c.active);
+}
+
+export function getConcursoById(concursoId) {
+  return (S.concursos || []).find(c => c.id === concursoId) || null;
+}
+
+// ══════════════════════════════════════════════
+// DISCIPLINE HELPERS (cross-concurso)
+// ══════════════════════════════════════════════
+
+/**
+ * Find a discipline by ID across all concursos.
+ * Returns { discipline, concurso } or null.
+ */
+export function getDisciplineById(disciplineId) {
+  for (const conc of (S.concursos || [])) {
+    const disc = conc.disciplines.find(d => d.id === disciplineId);
+    if (disc) return { discipline: disc, concurso: conc };
+  }
+  return null;
+}
+
+/**
+ * Find a discipline by ID within a specific concurso.
+ */
+export function getDisciplineInConcurso(concursoId, disciplineId) {
+  const conc = getConcursoById(concursoId);
+  if (!conc) return null;
+  return conc.disciplines.find(d => d.id === disciplineId) || null;
+}
+
+/**
+ * Get all disciplines from all active concursos.
+ * Returns array of { ...discipline, concursoId, concursoName }.
+ */
+export function getAllDisciplines() {
+  const all = [];
+  (S.concursos || []).forEach(conc => {
+    if (!conc.active) return;
+    conc.disciplines.forEach(disc => {
+      all.push({
+        ...disc,
+        concursoId: conc.id,
+        concursoName: conc.name,
+        // Legacy compat fields for components that still use blockName
+        blockName: conc.name,
+      });
+    });
+  });
+  return all;
+}
+
+/**
+ * Get all disciplines from ALL concursos (including inactive).
+ * Used for modals that need to show everything.
+ */
+export function getAllDisciplinesIncludingInactive() {
+  const all = [];
+  (S.concursos || []).forEach(conc => {
+    conc.disciplines.forEach(disc => {
+      all.push({
+        ...disc,
+        concursoId: conc.id,
+        concursoName: conc.name,
+        blockName: conc.name,
+      });
+    });
+  });
+  return all;
+}
+
+// ══════════════════════════════════════════════
+// SUBJECT HELPERS
+// ══════════════════════════════════════════════
+
+/**
+ * Get subjects for a discipline.
+ * Returns the subjects array sorted by order.
+ */
+export function getSubjectsForDiscipline(disciplineId) {
+  const result = getDisciplineById(disciplineId);
+  if (!result) return [];
+  return [...(result.discipline.subjects || [])].sort((a, b) => a.order - b.order);
+}
+
+/**
+ * Get subjects as a tree (respecting depth/parentId).
+ * Returns nested structure: [{ ...subject, children: [...] }]
+ */
+export function getSubjectTree(disciplineId) {
+  const subjects = getSubjectsForDiscipline(disciplineId);
+  const map = new Map();
+  const roots = [];
+
+  // First pass: create map
+  subjects.forEach(s => map.set(s.id, { ...s, children: [] }));
+
+  // Second pass: build tree
+  subjects.forEach(s => {
+    const node = map.get(s.id);
+    if (s.parentId && map.has(s.parentId)) {
+      map.get(s.parentId).children.push(node);
+    } else {
+      roots.push(node);
+    }
+  });
+
+  return roots;
+}
+
+/**
+ * Mark a subject as studied on a given date.
+ * Also syncs with custom cycle if applicable.
+ * Returns { synced: boolean, message: string }
+ */
+export function markSubjectStudied(disciplineId, subjectId, dateStr) {
+  const result = getDisciplineById(disciplineId);
+  if (!result) return { synced: false, message: 'Disciplina não encontrada' };
+
+  const subject = result.discipline.subjects.find(s => s.id === subjectId);
+  if (!subject) return { synced: false, message: 'Assunto não encontrado' };
+
+  // Add date to studiedDates
+  if (!subject.studiedDates) subject.studiedDates = [];
+  if (!subject.studiedDates.includes(dateStr)) {
+    subject.studiedDates.push(dateStr);
+  }
+
+  // Check if this discipline is in the active custom cycle
+  let synced = false;
+  const cc = S.customCycle;
+  if (cc && cc.active && cc.disciplines) {
+    const cycleDisc = cc.disciplines.find(d => {
+      if (d.source === 'block') {
+        // Match by checking if the discipline ref points to the same discipline
+        return d.disciplineId === disciplineId;
+      }
+      return false;
+    });
+
+    if (cycleDisc) {
+      // Check if today is a day for this discipline in the cycle
+      if (!cc.log) cc.log = {};
+      const existing = cc.log[dateStr];
+      if (!existing) {
+        // Mark as studied in cycle
+        cc.log[dateStr] = { status: 'studied', disciplineId: cycleDisc.id };
+        synced = true;
+      }
+    }
+  }
+
+  persist();
+  return {
+    synced,
+    message: synced
+      ? `Assunto marcado · Ciclo atualizado ✓`
+      : `Assunto marcado como estudado`,
+  };
+}
+
+/**
+ * Unmark a subject as studied on a given date.
+ */
+export function unmarkSubjectStudied(disciplineId, subjectId, dateStr) {
+  const result = getDisciplineById(disciplineId);
+  if (!result) return;
+
+  const subject = result.discipline.subjects.find(s => s.id === subjectId);
+  if (!subject || !subject.studiedDates) return;
+
+  subject.studiedDates = subject.studiedDates.filter(d => d !== dateStr);
+  persist();
+}
+
+// ══════════════════════════════════════════════
+// BLOCK HELPERS (resolve refs to actual data)
+// ══════════════════════════════════════════════
+
 export function getActiveBlock() {
   return S.blocks[S.activeBlock] || null;
+}
+
+/**
+ * Resolve a block's disciplineRefs to full discipline objects.
+ * Returns array of { ...discipline, concursoId, concursoName, cycleDone, refIndex }
+ */
+export function resolveBlockDisciplines(block) {
+  if (!block) return [];
+
+  // New format: disciplineRefs
+  if (block.disciplineRefs) {
+    return block.disciplineRefs.map((ref, i) => {
+      const disc = getDisciplineInConcurso(ref.concursoId, ref.disciplineId);
+      if (!disc) {
+        // Discipline may have been deleted — return a placeholder
+        return {
+          id: ref.disciplineId,
+          name: '[Disciplina removida]',
+          subjects: [],
+          order: i,
+          concursoId: ref.concursoId,
+          concursoName: '?',
+          cycleDone: ref.cycleDone || [],
+          refIndex: i,
+          _deleted: true,
+        };
+      }
+      return {
+        ...disc,
+        concursoId: ref.concursoId,
+        concursoName: getConcursoById(ref.concursoId)?.name || '?',
+        cycleDone: ref.cycleDone || [],
+        refIndex: i,
+      };
+    });
+  }
+
+  // Fallback for truly old data (shouldn't happen after migration)
+  if (block.disciplines) {
+    return block.disciplines.map((d, i) => ({
+      ...d,
+      concursoId: null,
+      concursoName: block.name,
+      cycleDone: d.cycleDone || [],
+      refIndex: i,
+    }));
+  }
+
+  return [];
+}
+
+/**
+ * Get the resolved discipline at a specific ref index in a block.
+ */
+export function getResolvedDiscState(block, refIndex) {
+  const resolved = resolveBlockDisciplines(block);
+  return resolved[refIndex] || null;
+}
+
+/**
+ * Get the number of disciplines in a block (works with both formats).
+ */
+export function getBlockDisciplineCount(block) {
+  if (!block) return 0;
+  if (block.disciplineRefs) return block.disciplineRefs.length;
+  if (block.disciplines) return block.disciplines.length;
+  return 0;
 }
 
 export function getBlockColor(blockIndex) {
@@ -114,37 +559,35 @@ export function getBlockColorNum(blockNum) {
   return getBlockColor(blockNum - 1);
 }
 
-// ── Discipline helpers ──
+// ── Discipline helpers (block-level) ──
 export function getDiscState(block, discIndex) {
-  const disc = block.disciplines[discIndex];
-  if (!disc) return null;
-  return disc;
+  const resolved = resolveBlockDisciplines(block);
+  return resolved[discIndex] || null;
 }
 
 export function getActiveDiscIndex(block) {
   // Returns the index of the first discipline that hasn't completed the current cycle's subject
-  const cycle = block.cycle;
-  for (let i = 0; i < block.disciplines.length; i++) {
-    const d = block.disciplines[i];
-    const done = d.cycleDone && d.cycleDone[cycle - 1];
-    if (!done) return i;
+  if (!block) return 0;
+  const cycle = block.cycle || 1;
+  const resolved = resolveBlockDisciplines(block);
+  for (let i = 0; i < resolved.length; i++) {
+    const d = resolved[i];
+    const isRefDone = d.cycleDone && d.cycleDone[cycle - 1];
+    const hasSubjectStudied = d.subjects && d.subjects[cycle - 1]?.studiedDates && d.subjects[cycle - 1].studiedDates.length > 0;
+    if (!isRefDone && !hasSubjectStudied) return i;
   }
-  return block.disciplines.length - 1;
+  return Math.max(0, resolved.length - 1);
 }
 
 export function getDiscCompletedCount(block) {
-  const cycle = block.cycle;
-  return block.disciplines.filter(d => d.cycleDone && d.cycleDone[cycle - 1]).length;
-}
-
-export function getAllDisciplines() {
-  const all = [];
-  S.blocks.forEach((block, bi) => {
-    block.disciplines.forEach((disc, di) => {
-      all.push({ ...disc, blockIndex: bi, blockName: block.name, discIndex: di });
-    });
-  });
-  return all;
+  if (!block) return 0;
+  const cycle = block.cycle || 1;
+  const resolved = resolveBlockDisciplines(block);
+  return resolved.filter(d => {
+    const isRefDone = d.cycleDone && d.cycleDone[cycle - 1];
+    const hasSubjectStudied = d.subjects && d.subjects[cycle - 1]?.studiedDates && d.subjects[cycle - 1].studiedDates.length > 0;
+    return Boolean(isRefDone || hasSubjectStudied);
+  }).length;
 }
 
 // ── Interleaving temperature helpers ──
@@ -155,9 +598,10 @@ export function getAllDisciplines() {
  */
 export function getHotIndicesFromMode() {
   const block = S.blocks[S.activeBlock];
-  if (!block || block.disciplines.length === 0) return [];
+  if (!block) return [];
+  const N = getBlockDisciplineCount(block);
+  if (N === 0) return [];
 
-  const N = block.disciplines.length;
   const activeIdx = getActiveDiscIndex(block);
 
   switch (S.weekMode) {
@@ -189,11 +633,11 @@ export function getHotIndicesFromMode() {
  */
 export function computeTemperatureKanban(blockIndex) {
   const block = S.blocks[blockIndex];
-  if (!block || block.disciplines.length === 0) {
-    return { hot: [], warm: [], cold: [] };
-  }
+  if (!block) return { hot: [], warm: [], cold: [] };
 
-  const N = block.disciplines.length;
+  const resolved = resolveBlockDisciplines(block);
+  const N = resolved.length;
+  if (N === 0) return { hot: [], warm: [], cold: [] };
 
   // Get hot indices: use manual override if set, otherwise auto-detect from mode
   let hotIndices = S.interleaving.activeTheoryIndices;
@@ -217,7 +661,7 @@ export function computeTemperatureKanban(blockIndex) {
   hotIndices.forEach((idx, i) => {
     hot.push({
       index: idx,
-      name: block.disciplines[idx].name,
+      name: resolved[idx].name,
       label: hotIndices.length === 1 ? 'disciplina atual' : `disciplina ativa ${i + 1}`,
     });
   });
@@ -236,7 +680,7 @@ export function computeTemperatureKanban(blockIndex) {
   if (!hotSet.has(nextIdx)) {
     warm.push({
       index: nextIdx,
-      name: block.disciplines[nextIdx].name,
+      name: resolved[nextIdx].name,
       label: 'próxima disciplina a ser estudada',
     });
   }
@@ -244,7 +688,7 @@ export function computeTemperatureKanban(blockIndex) {
   if (!hotSet.has(prevIdx) && prevIdx !== nextIdx) {
     warm.push({
       index: prevIdx,
-      name: block.disciplines[prevIdx].name,
+      name: resolved[prevIdx].name,
       label: 'última disciplina estudada',
     });
   }
@@ -263,7 +707,7 @@ export function computeTemperatureKanban(blockIndex) {
     if (!occupiedSet.has(i)) {
       cold.push({
         index: i,
-        name: block.disciplines[i].name,
+        name: resolved[i].name,
         label: riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`,
       });
     }
@@ -280,12 +724,354 @@ export function computeReviewPriority(blockIndex) {
   return cold;
 }
 
-// ── ID generation ──
-export function genId() {
-  return Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
+/**
+ * Compute the temperature Kanban for a specific Concurso (or the active one).
+ * Returns { hot: [...], warm: [...], cold: [...] } where each item includes:
+ * { id, name, order, weight, questionCount, subjects, avgRetrievability, dueCount, totalSubjects, label }
+ */
+export function computeConcursoTemperatures(concursoId = null) {
+  let targetConc = null;
+  if (concursoId) {
+    targetConc = getConcursoById(concursoId);
+  }
+  if (!targetConc) {
+    const activeConcs = getActiveConcursos();
+    targetConc = activeConcs[0] || (S.concursos && S.concursos[0]) || null;
+  }
+  if (!targetConc || !targetConc.disciplines || targetConc.disciplines.length === 0) {
+    return { hot: [], warm: [], cold: [], concurso: targetConc };
+  }
+
+  const discs = [...targetConc.disciplines].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const N = discs.length;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const reqRet = S.revisaoConfig?.requestRetention || 0.90;
+
+  // Determine hot disciplines in this concurso
+  const block = S.blocks[S.activeBlock];
+  const blockDiscs = resolveBlockDisciplines(block);
+  const activeTheoryIndices = S.interleaving?.activeTheoryIndices || getHotIndicesFromMode();
+
+  const hotDiscIds = new Set();
+  activeTheoryIndices.forEach(idx => {
+    const d = blockDiscs[idx];
+    if (d && d.concursoId === targetConc.id) {
+      hotDiscIds.add(d.id);
+    }
+  });
+
+  // If no hot discipline found from block refs, check customCycle
+  if (hotDiscIds.size === 0 && S.customCycle?.active && S.customCycle.disciplines) {
+    const todayLog = S.customCycle.log?.[todayStr];
+    if (todayLog && todayLog.disciplineId) {
+      const cDisc = S.customCycle.disciplines.find(cd => cd.id === todayLog.disciplineId);
+      if (cDisc && cDisc.disciplineId) {
+        hotDiscIds.add(cDisc.disciplineId);
+      }
+    }
+  }
+
+  // Fallback: if still empty, use the first discipline of the concurso as hot
+  if (hotDiscIds.size === 0 && N > 0) {
+    hotDiscIds.add(discs[0].id);
+  }
+
+  // Find index positions in this concurso
+  const hotIndices = [];
+  discs.forEach((d, i) => {
+    if (hotDiscIds.has(d.id)) hotIndices.push(i);
+  });
+  hotIndices.sort((a, b) => a - b);
+
+  const hot = [];
+  const warm = [];
+  const cold = [];
+  const hotSet = new Set(hotIndices);
+
+  function enrichDisc(disc, label) {
+    const subjects = disc.subjects || [];
+    let sumR = 0;
+    let dueCount = 0;
+    subjects.forEach(s => {
+      const r = computeRetrievabilityToday(s.fsrs, todayStr);
+      sumR += r;
+      const isDue = (s.fsrs?.nextReview && s.fsrs.nextReview <= todayStr) || r < reqRet;
+      if (isDue) dueCount++;
+    });
+    const avgR = subjects.length > 0 ? sumR / subjects.length : 1.0;
+
+    return {
+      id: disc.id,
+      name: disc.name,
+      order: disc.order,
+      weight: disc.weight,
+      questionCount: disc.questionCount,
+      subjects: subjects,
+      avgRetrievability: Math.round(avgR * 100),
+      dueCount,
+      totalSubjects: subjects.length,
+      label,
+    };
+  }
+
+  // Hot disciplines
+  hotIndices.forEach((idx, i) => {
+    const disc = discs[idx];
+    hot.push(enrichDisc(disc, hotIndices.length === 1 ? 'disciplina atual na teoria' : `disciplina ativa ${i + 1}`));
+  });
+
+  if (hotIndices.length >= N) {
+    return { hot, warm, cold, concurso: targetConc };
+  }
+
+  // Warm disciplines
+  const firstHot = hotIndices[0];
+  const lastHot = hotIndices[hotIndices.length - 1];
+  const nextIdx = (lastHot + 1) % N;
+  const prevIdx = (firstHot - 1 + N) % N;
+
+  if (!hotSet.has(nextIdx)) {
+    warm.push(enrichDisc(discs[nextIdx], 'próxima disciplina do ciclo'));
+  }
+  if (!hotSet.has(prevIdx) && prevIdx !== nextIdx) {
+    warm.push(enrichDisc(discs[prevIdx], 'última disciplina estudada'));
+  }
+
+  // Cold disciplines (reverse order of cycle: highest index first)
+  const occupiedSet = new Set([...hotSet]);
+  warm.forEach(w => {
+    const idx = discs.findIndex(d => d.id === w.id);
+    if (idx !== -1) occupiedSet.add(idx);
+  });
+
+  const riskLabels = [
+    'maior risco de esquecimento',
+    'risco médio de esquecimento',
+    'risco moderado a leve de esquecimento',
+  ];
+
+  for (let i = N - 1; i >= 0; i--) {
+    if (!occupiedSet.has(i)) {
+      cold.push(enrichDisc(discs[i], riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`));
+    }
+  }
+
+  return { hot, warm, cold, concurso: targetConc };
 }
 
-// ── Export / Import ──
+/**
+ * Compute Papirei Scores for all subjects in a concurso.
+ * Formula: S_score = F_i * [ w1 * R_edital + w2 * D_desempenho + w3 * U_fsrs ] * 100
+ */
+export function computePapireiScores(concursoId = null, todayStr = new Date().toISOString().slice(0, 10)) {
+  let targetConc = null;
+  if (concursoId) {
+    targetConc = getConcursoById(concursoId);
+  }
+  if (!targetConc) {
+    const activeConcs = getActiveConcursos();
+    targetConc = activeConcs[0] || (S.concursos && S.concursos[0]) || null;
+  }
+  if (!targetConc || !targetConc.disciplines || targetConc.disciplines.length === 0) {
+    return [];
+  }
+
+  const kanban = computeConcursoTemperatures(targetConc.id);
+  const tempMap = new Map(); // discId -> 'hot' | 'warm' | 'cold'
+
+  kanban.hot.forEach(d => tempMap.set(d.id, 'hot'));
+  kanban.warm.forEach(d => tempMap.set(d.id, 'warm'));
+  kanban.cold.forEach(d => tempMap.set(d.id, 'cold'));
+
+  const revisaoCfg = S.revisaoConfig || {};
+  const weights = revisaoCfg.weights || { urgency: 0.50, difficulty: 0.30, relevance: 0.20 };
+  const tempFilters = revisaoCfg.filterTemperatures || { hot: 0.0, warm: 0.1, cold: 1.0 };
+  const reqRet = revisaoCfg.requestRetention || 0.90;
+  const maxDays = revisaoCfg.maxDaysPerDiscipline || 7;
+
+  // Calculate total questions across all disciplines in the concurso for proportional weight
+  let totalQuestions = 0;
+  targetConc.disciplines.forEach(d => {
+    if (d.questionCount != null && d.questionCount > 0) totalQuestions += d.questionCount;
+  });
+
+  const candidates = [];
+
+  targetConc.disciplines.forEach(disc => {
+    const temp = tempMap.get(disc.id) || 'cold';
+    const Fi = tempFilters[temp] ?? (temp === 'hot' ? 0.0 : temp === 'warm' ? 0.1 : 1.0);
+
+    // Relevance (R_i)
+    let Ri = 0.2;
+    if (disc.weight != null && disc.weight > 0) {
+      Ri = Math.min(disc.weight / 100, 1.0);
+    } else if (disc.questionCount != null && totalQuestions > 0) {
+      Ri = Math.min(disc.questionCount / totalQuestions, 1.0);
+    } else {
+      Ri = 1.0 / (targetConc.disciplines.length || 1);
+    }
+    // Eliminatory bonus (+20%)
+    if (disc.tags?.includes('eliminatoria') || disc.metadata?.isEliminatory) {
+      Ri = Math.min(Ri * 1.2, 1.0);
+    }
+    Ri = Math.max(0.05, Ri);
+
+    const subjects = disc.subjects || [];
+    subjects.forEach((sub, subIdx) => {
+      // FSRS Retrievability
+      const Rfsrs = computeRetrievabilityToday(sub.fsrs, todayStr);
+
+      // Difficulty (D_i)
+      let Di = 0.30; // default baseline 30%
+      if (sub.metrics?.totalQuestions > 0) {
+        Di = (sub.metrics.totalQuestions - sub.metrics.correctQuestions) / sub.metrics.totalQuestions;
+      } else if (sub.fsrs?.difficulty > 0) {
+        Di = sub.fsrs.difficulty / 10;
+      }
+      Di = Math.min(Math.max(Di, 0.0), 1.0);
+
+      // Urgency (U_i)
+      let Ui = Math.pow(1 - Rfsrs, 2);
+      let deltaDays = 0;
+      let lastDateStr = sub.fsrs?.lastReview;
+      if (!lastDateStr && sub.studiedDates && sub.studiedDates.length > 0) {
+        lastDateStr = sub.studiedDates[sub.studiedDates.length - 1];
+      }
+
+      if (lastDateStr) {
+        const lastD = new Date(lastDateStr);
+        const todayD = new Date(todayStr);
+        deltaDays = Math.max(0, Math.floor((todayD - lastD) / (1000 * 60 * 60 * 24)));
+        const timeFactor = Math.pow(deltaDays / maxDays, 2);
+        Ui = Math.max(Ui, Math.min(timeFactor, 2.0));
+      } else {
+        // Never studied: moderate baseline urgency
+        Ui = Math.max(Ui, 0.15);
+      }
+
+      // Final Score
+      const w1 = weights.relevance ?? 0.20;
+      const w2 = weights.difficulty ?? 0.30;
+      const w3 = weights.urgency ?? 0.50;
+
+      const rawScore = Fi * (w1 * Ri + w2 * Di + w3 * Ui) * 100;
+      const score = Math.round(rawScore * 10) / 10;
+
+      const isDue = (sub.fsrs?.nextReview && sub.fsrs.nextReview <= todayStr) || Rfsrs < reqRet;
+
+      candidates.push({
+        concursoId: targetConc.id,
+        concursoName: targetConc.name,
+        disciplineId: disc.id,
+        disciplineName: disc.name,
+        disciplineOrder: disc.order ?? 0,
+        disciplineWeight: disc.weight,
+        disciplineTags: disc.tags || [],
+        subjectId: sub.id,
+        subjectName: sub.name,
+        subjectOrder: sub.order ?? subIdx,
+        subjectTags: sub.tags || [],
+        temperature: temp,
+        temperatureFactor: Fi,
+        relevance: Ri,
+        difficulty: Di,
+        retrievability: Rfsrs,
+        urgency: Ui,
+        score,
+        fsrs: sub.fsrs || createDefaultFSRSData(),
+        metrics: sub.metrics || { totalQuestions: 0, correctQuestions: 0, errorRate: 0.0 },
+        lastDate: lastDateStr,
+        deltaDays,
+        isDue,
+      });
+    });
+  });
+
+  // Sort descending by score. In tie-break: highest urgency first, then highest relevance
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (b.urgency !== a.urgency) return b.urgency - a.urgency;
+    return b.relevance - a.relevance;
+  });
+
+  return candidates;
+}
+
+/**
+ * Returns the top recommendations for today's review session
+ */
+export function getTodayRecommendations(concursoId = null, todayStr = new Date().toISOString().slice(0, 10)) {
+  const all = computePapireiScores(concursoId, todayStr);
+  return {
+    primary: all.length > 0 ? all[0] : null,
+    secondary: all.length > 1 ? all[1] : null,
+    all,
+  };
+}
+
+/**
+ * Record a completed subject review session with FSRS rating and question statistics
+ */
+export function recordSubjectReview(concursoId, disciplineId, subjectId, rating, questionStats = null, todayStr = new Date().toISOString().slice(0, 10)) {
+  const conc = getConcursoById(concursoId);
+  if (!conc) return { success: false, message: 'Concurso não encontrado' };
+
+  const disc = (conc.disciplines || []).find(d => d.id === disciplineId);
+  if (!disc) return { success: false, message: 'Disciplina não encontrada' };
+
+  const subject = (disc.subjects || []).find(s => s.id === subjectId);
+  if (!subject) return { success: false, message: 'Assunto não encontrado' };
+
+  const reqRet = S.revisaoConfig?.requestRetention || 0.90;
+
+  // Run FSRS scheduling
+  subject.fsrs = scheduleReview(subject.fsrs, rating, todayStr, reqRet);
+
+  // Update question metrics if provided
+  if (questionStats) {
+    if (!subject.metrics) {
+      subject.metrics = { totalQuestions: 0, correctQuestions: 0, errorRate: 0.0, lastStudiedType: 'review' };
+    }
+    const total = Number(questionStats.total) || 0;
+    const correct = Number(questionStats.correct) || 0;
+    subject.metrics.totalQuestions += total;
+    subject.metrics.correctQuestions += correct;
+    if (subject.metrics.totalQuestions > 0) {
+      subject.metrics.errorRate = (subject.metrics.totalQuestions - subject.metrics.correctQuestions) / subject.metrics.totalQuestions;
+    }
+    subject.metrics.lastStudiedType = 'review';
+
+    // If specific errors were provided, add to Caderno de Erros
+    if (questionStats.errors && Array.isArray(questionStats.errors)) {
+      if (!S.erros) S.erros = [];
+      questionStats.errors.forEach(err => {
+        if (err && (err.titulo || err.text)) {
+          S.erros.push({
+            disc: disc.name,
+            assunto: subject.name,
+            titulo: err.titulo || err.text,
+            obs: err.obs || '',
+            date: new Date().toLocaleDateString('pt-BR'),
+          });
+        }
+      });
+    }
+  }
+
+  // Ensure today's date is tracked in studiedDates
+  if (!subject.studiedDates) subject.studiedDates = [];
+  if (!subject.studiedDates.includes(todayStr)) {
+    subject.studiedDates.push(todayStr);
+  }
+
+  persist();
+  return { success: true, subject, fsrs: subject.fsrs };
+}
+
+// ══════════════════════════════════════════════
+// EXPORT / IMPORT
+// ══════════════════════════════════════════════
+
 export function exportData() {
   const data = JSON.stringify(S, null, 2);
   const blob = new Blob([data], { type: 'application/json' });
@@ -304,8 +1090,10 @@ export function importData(file) {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
-        const data = JSON.parse(e.target.result);
-        const merged = Object.assign(createDefaultState(), data);
+        let data = JSON.parse(e.target.result);
+        let merged = Object.assign(createDefaultState(), data);
+        // Run migration on imported data
+        merged = migrateToNewFormat(merged);
         replaceState(merged);
         resolve(merged);
       } catch (err) {
@@ -316,3 +1104,58 @@ export function importData(file) {
     reader.readAsText(file);
   });
 }
+
+// ══════════════════════════════════════════════
+// TAGS SYSTEM UTILITIES
+// ══════════════════════════════════════════════
+
+export function getAllTags() {
+  const tagMap = new Map();
+
+  (S.concursos || []).forEach(conc => {
+    (conc.disciplines || []).forEach(disc => {
+      (disc.tags || []).forEach(rawTag => {
+        const tag = rawTag.trim();
+        if (!tag) return;
+        const entry = tagMap.get(tag) || { name: tag, totalCount: 0, disciplineCount: 0, subjectCount: 0 };
+        entry.totalCount++;
+        entry.disciplineCount++;
+        tagMap.set(tag, entry);
+      });
+
+      (disc.subjects || []).forEach(sub => {
+        (sub.tags || []).forEach(rawTag => {
+          const tag = rawTag.trim();
+          if (!tag) return;
+          const entry = tagMap.get(tag) || { name: tag, totalCount: 0, disciplineCount: 0, subjectCount: 0 };
+          entry.totalCount++;
+          entry.subjectCount++;
+          tagMap.set(tag, entry);
+        });
+      });
+    });
+  });
+
+  return Array.from(tagMap.values()).sort((a, b) => b.totalCount - a.totalCount || a.name.localeCompare(b.name));
+}
+
+export function setDisciplineTags(concId, discId, tags = []) {
+  const conc = getConcursoById(concId);
+  if (!conc) return;
+  const disc = (conc.disciplines || []).find(d => d.id === discId);
+  if (!disc) return;
+  disc.tags = Array.from(new Set(tags.map(t => t.trim()).filter(Boolean)));
+  persist();
+}
+
+export function setSubjectTags(concId, discId, subId, tags = []) {
+  const conc = getConcursoById(concId);
+  if (!conc) return;
+  const disc = (conc.disciplines || []).find(d => d.id === discId);
+  if (!disc) return;
+  const sub = (disc.subjects || []).find(s => s.id === subId);
+  if (!sub) return;
+  sub.tags = Array.from(new Set(tags.map(t => t.trim()).filter(Boolean)));
+  persist();
+}
+

@@ -2,7 +2,7 @@
    PAPIREI — Sidebar
    ═══════════════════════════════════════════════ */
 
-import { S, getBlockColor, getDiscCompletedCount } from '../state.js';
+import { S, getDiscCompletedCount, getActiveConcursos, getBlockDisciplineCount } from '../state.js';
 import { navigate } from '../router.js';
 
 export function renderSidebar() {
@@ -18,32 +18,10 @@ export function renderSidebar() {
   let totalDisc = 0;
   let doneDisc = 0;
   S.blocks.forEach(block => {
-    totalDisc += block.disciplines.length;
+    totalDisc += getBlockDisciplineCount(block);
     doneDisc += getDiscCompletedCount(block);
   });
   const progressPct = totalDisc > 0 ? Math.round((doneDisc / totalDisc) * 100) : 0;
-
-  // Build block nav items
-  let blockNavItems = '';
-  S.blocks.forEach((block, i) => {
-    const cls = getBlockColor(i);
-    const done = getDiscCompletedCount(block);
-    const total = block.disciplines.length;
-    blockNavItems += `
-      <button class="nav-item" data-page="bloco${i}" onclick="window.__nav('bloco${i}')">
-        <span class="nav-icon">◆</span> ${block.name}
-        <span class="nav-badge ${cls}">${done}/${total}</span>
-      </button>`;
-  });
-
-  // If no blocks, show setup hint
-  if (S.blocks.length === 0) {
-    blockNavItems = `
-      <button class="nav-item" data-page="config" onclick="window.__nav('config')">
-        <span class="nav-icon">+</span>
-        <span style="font-style:italic;color:var(--text-3)">Configurar blocos</span>
-      </button>`;
-  }
 
   sidebar.innerHTML = `
     <div class="sidebar-logo">
@@ -60,25 +38,19 @@ export function renderSidebar() {
     <button class="nav-item active" data-page="dashboard" onclick="window.__nav('dashboard')">
       <span class="nav-icon">⊞</span> Dashboard
     </button>
-    <button class="nav-item" data-page="semana" onclick="window.__nav('semana')">
-      <span class="nav-icon">◫</span> Semana atual
-    </button>
-
-    <div class="sidebar-section">Blocos</div>
-    ${blockNavItems}
 
     <div class="sidebar-section">Atividades</div>
-    <button class="nav-item" data-page="revisao" onclick="window.__nav('revisao')">
-      <span class="nav-icon">🔄</span> Revisão
+    <button class="nav-item" data-page="disciplinas" onclick="window.__nav('disciplinas')">
+      <span class="nav-icon">📚</span> Disciplinas
     </button>
     <button class="nav-item" data-page="ciclo" onclick="window.__nav('ciclo')">
-      <span class="nav-icon">🔁</span> Ciclo personalizado
+      <span class="nav-icon">🔁</span> Ciclo de estudo
+    </button>
+    <button class="nav-item" data-page="revisao" onclick="window.__nav('revisao')">
+      <span class="nav-icon">🔄</span> Revisão ativa
     </button>
     <button class="nav-item" data-page="redacao" onclick="window.__nav('redacao')">
       <span class="nav-icon">✎</span> Redação
-    </button>
-    <button class="nav-item" data-page="erros" onclick="window.__nav('erros')">
-      <span class="nav-icon">✗</span> Caderno de erros
     </button>
 
     <div class="sidebar-section">Sistema</div>
@@ -101,6 +73,11 @@ export function renderSidebar() {
 
   // Setup global nav function
   window.__nav = (page) => navigate(page);
+}
+
+function escSidebar(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 export function initMobileMenu() {

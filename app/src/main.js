@@ -13,26 +13,51 @@ import { initBackup, notifyChange as backupNotify } from './backup.js';
 import { registerPage, navigate } from './router.js';
 import { renderSidebar, initMobileMenu } from './components/sidebar.js';
 import { renderDashboard } from './components/dashboard.js';
-import { renderSemana } from './components/semana.js';
 import { createBlocoRenderer } from './components/bloco.js';
+import { renderDisciplinas } from './components/disciplinas.js';
+import { renderDisciplineDetail } from './components/disciplinaDetail.js';
+import { renderSubjectDetail } from './components/assuntoDetail.js';
 import { renderRedacao } from './components/redacao.js';
 import { renderRevisao } from './components/revisao.js';
-import { renderErros } from './components/erros.js';
 import { renderCiclo } from './components/ciclo.js';
 import { renderConfig } from './components/config.js';
 import { initModal } from './components/modal.js';
+
+// Global navigation contexts
+window.__currentDisciplineContext = { concId: null, discId: null };
+window.__currentSubjectContext = { concId: null, discId: null, subId: null, fromSource: 'disciplinas' };
+
+window.__openDisciplineDetail = (concId, discId) => {
+  window.__currentDisciplineContext = { concId, discId };
+  renderDisciplineDetail(concId, discId);
+  navigate('disciplina-detail');
+};
+
+window.__openSubjectDetail = (concId, discId, subId, fromSource = 'disciplinas') => {
+  window.__currentSubjectContext = { concId, discId, subId, fromSource };
+  renderSubjectDetail(concId, discId, subId, fromSource);
+  navigate('assunto-detail');
+};
 
 // ── Build page containers ──
 function buildPageContainers() {
   const main = document.getElementById('main-content');
   
   // Core pages
-  const pages = ['dashboard', 'semana', 'revisao', 'redacao', 'ciclo', 'erros', 'config'];
+  const pages = ['dashboard', 'disciplinas', 'disciplina-detail', 'assunto-detail', 'revisao', 'redacao', 'ciclo', 'config'];
   
   // Collect existing page IDs
   const existing = new Set();
   main.querySelectorAll('.page').forEach(p => existing.add(p.id));
   
+  // Remove old pages that no longer exist (e.g. semana, erros)
+  main.querySelectorAll('.page').forEach(p => {
+    const pageName = p.id.replace('page-', '');
+    if (!pages.includes(pageName) && !pageName.startsWith('bloco')) {
+      p.remove();
+    }
+  });
+
   // Remove old bloco pages that no longer exist
   main.querySelectorAll('.page').forEach(p => {
     if (p.id.startsWith('page-bloco') && !pages.includes(p.id.replace('page-', ''))) {
@@ -70,10 +95,28 @@ function buildPageContainers() {
 // ── Register all page renderers ──
 function registerPages() {
   registerPage('dashboard', renderDashboard);
-  registerPage('semana', renderSemana);
+  registerPage('disciplinas', renderDisciplinas);
+  registerPage('disciplina-detail', () => {
+    if (window.__currentDisciplineContext?.concId && window.__currentDisciplineContext?.discId) {
+      renderDisciplineDetail(window.__currentDisciplineContext.concId, window.__currentDisciplineContext.discId);
+    } else {
+      renderDisciplinas();
+    }
+  });
+  registerPage('assunto-detail', () => {
+    if (window.__currentSubjectContext?.concId && window.__currentSubjectContext?.discId && window.__currentSubjectContext?.subId) {
+      renderSubjectDetail(
+        window.__currentSubjectContext.concId,
+        window.__currentSubjectContext.discId,
+        window.__currentSubjectContext.subId,
+        window.__currentSubjectContext.fromSource
+      );
+    } else {
+      renderDisciplinas();
+    }
+  });
   registerPage('redacao', renderRedacao);
   registerPage('revisao', renderRevisao);
-  registerPage('erros', renderErros);
   registerPage('ciclo', renderCiclo);
   registerPage('config', renderConfig);
   
