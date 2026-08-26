@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════
-   PAPIREI — Revisão Inteligente & Algoritmo FSRS
+   PAPIREI — Revisão Ativa (FSRS & Osíris)
    Recomendação estratégica diária de revisão com modelagem biológica de memória (DSR)
    ═══════════════════════════════════════════════ */
 
@@ -7,16 +7,28 @@ import {
   S, persist, getBlockColor,
   getActiveConcursos, getConcursoById, getDisciplineById,
   computePapireiScores, getTodayRecommendations,
-  recordSubjectReview, previewIntervals, RATING, STATE,
+  recordSubjectReview, undoSubjectReview, previewIntervals, RATING, STATE,
+  getQueueCounts, batchSetSubjectsPriority, setSubjectPriority,
+  isTodayLeiSeca,
 } from '../state.js';
 import { openModal, closeModal, toast, confirmDialog } from './modal.js';
 import { renderSidebar } from './sidebar.js';
 
 // Internal UI state
+let currentTab = 'normal';   // 'normal' | 'priority'
+let viewMode = 'main';       // 'main' | 'banco'
+let bancoSearchQuery = '';
+let bancoFilter = 'all';      // 'all' | 'due' | 'future'
 let activeTimer = null;
 let timerSecondsRemaining = 0;
 let timerRunning = false;
+let modalSessionStartTime = null;
+let modalTimerInitialSeconds = 40 * 60;
+let modalSavedQuestionStats = null;
 let showSecondRecommendation = false;
+let currentReviewSnapshot = null;
+
+const TEMP_LABELS = { hot: '🔥 Quente', warm: '🟡 Morna', cold: '🔵 Fria' };
 
 // ══════════════════════════════════════════════
 // MAIN RENDER
@@ -26,89 +38,210 @@ export function renderRevisao() {
   const container = document.getElementById('page-revisao');
   if (!container) return;
 
-  const concursos = getActiveConcursos();
+  try {
+    const concursos = getActiveConcursos();
 
-  // No concursos available
-  if (!concursos || concursos.length === 0) {
-    container.innerHTML = `
-      <div class="page-header">
-        <div class="page-title">Revisão Ativa</div>
-        <div class="page-sub">Sistema de recomendação com FSRS e análise multicritério</div>
-      </div>
-      <div class="card">
-        <div class="card-body" style="text-align:center;padding:48px 20px;">
-          <div style="font-size:48px;margin-bottom:16px;">📁</div>
-          <h2 style="font-size:20px;font-weight:600;margin-bottom:8px;color:var(--text);">Nenhum grupo ativo</h2>
-          <p style="font-size:14px;color:var(--text-2);margin-bottom:24px;max-width:440px;margin-left:auto;margin-right:auto;">
-            Cadastre ao menos um grupo e suas disciplinas para que o algoritmo FSRS possa calcular as recomendações de revisão.
-          </p>
-          <button class="btn btn-primary" onclick="window.__nav('disciplinas')">Gerenciar Grupos</button>
+    // No concursos available
+    if (!concursos || concursos.length === 0) {
+      container.innerHTML = `
+        <div class="page-header">
+          <div class="page-title">Revisão Ativa</div>
+          <div class="page-sub">Sistema de recomendação com FSRS e análise multicritério</div>
         </div>
+        <div class="card">
+          <div class="card-body" style="text-align:center;padding:48px 20px;">
+            <div style="font-size:48px;margin-bottom:16px;">📁</div>
+            <h2 style="font-size:20px;font-weight:600;margin-bottom:8px;color:var(--text);">Nenhum grupo ativo</h2>
+            <p style="font-size:14px;color:var(--text-2);margin-bottom:24px;max-width:440px;margin-left:auto;margin-right:auto;">
+              Cadastre ao menos um grupo e suas disciplinas para que o algoritmo FSRS possa calcular as recomendações de revisão.
+            </p>
+            <button class="btn btn-primary" onclick="window.__nav('disciplinas')">Gerenciar Grupos</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // Selected concurso
+    const selectedConcId = S.revisaoConfig?.selectedConcursoId || concursos[0].id;
+    const currentConcurso = getConcursoById(selectedConcId) || concursos[0];
+
+    // If no disciplines in selected concurso
+    if (!currentConcurso.disciplines || currentConcurso.disciplines.length === 0) {
+      container.innerHTML = `
+        <div class="page-header">
+          <div class="page-title">Revisão Ativa</div>
+          <div class="page-sub">Sistema de recomendação com FSRS e análise multicritério</div>
+        </div>
+        ${buildConcursoSelector(concursos, currentConcurso.id)}
+        <div class="card mt16">
+          <div class="card-body" style="text-align:center;padding:48px 20px;">
+            <div style="font-size:48px;margin-bottom:16px;">📖</div>
+            <h2 style="font-size:20px;font-weight:600;margin-bottom:8px;color:var(--text);">Nenhuma disciplina cadastrada</h2>
+            <p style="font-size:14px;color:var(--text-2);margin-bottom:24px;max-width:440px;margin-left:auto;margin-right:auto;">
+              Adicione disciplinas e assuntos ao grupo "${escHtml(currentConcurso.name)}" para ativar o cálculo de retenção.
+            </p>
+            <button class="btn btn-primary" onclick="window.__nav('disciplinas')">Gerenciar Disciplinas</button>
+          </div>
+        </div>
+      `;
+      registerGlobalHandlers();
+      return;
+    }
+
+    // Queue counts
+    const counts = getQueueCounts(currentConcurso.id) || { normal: 0, priority: 0, total: 0 };
+
+    // Compute recommendations for the active tab
+    const recommendations = getTodayRecommendations(currentConcurso.id, currentTab) || {};
+    const primary = recommendations.primary || null;
+    const secondary = recommendations.secondary || null;
+    const todayCandidates = recommendations.todayCandidates || [];
+    const futureCandidates = recommendations.futureCandidates || [];
+    const allCandidates = recommendations.all || [];
+    const cfg = S.revisaoConfig || { slotMinutes: 40, maxDaysPerDiscipline: 7, requestRetention: 0.90 };
+
+    // ── ROUTE VIEW MODES: BANCO DE ASSUNTOS vs. TELA PRINCIPAL ──
+    if (viewMode === 'banco') {
+      container.innerHTML = buildBancoAssuntosScreen(currentConcurso, currentTab, allCandidates, todayCandidates, futureCandidates);
+      registerGlobalHandlers();
+      return;
+    }
+
+    // Check if today is a Lei Seca day
+    const todayIsLeiSeca = isTodayLeiSeca();
+
+    // ── Build HTML sections ──
+    const selectorHTML = buildConcursoSelector(concursos, currentConcurso.id);
+
+    // Tabs navigation HTML (matching Disciplinas screen style)
+    const tabsHTML = `
+      <div class="flex items-center gap10 mb16 flex-wrap" id="revisao-tabs">
+        <button class="btn ${currentTab === 'normal' ? 'btn-primary' : 'btn-ghost'}" onclick="window.__setRevisaoTab('normal')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
+          📋 Fila Normal (${counts.normal})
+        </button>
+        <button class="btn ${currentTab === 'priority' ? 'btn-primary' : 'btn-ghost'}" onclick="window.__setRevisaoTab('priority')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
+          ⭐ Modo Prioridade (${counts.priority})
+        </button>
       </div>
     `;
-    return;
-  }
 
-  // Selected concurso
-  const selectedConcId = S.revisaoConfig?.selectedConcursoId || concursos[0].id;
-  const currentConcurso = getConcursoById(selectedConcId) || concursos[0];
+    // Lei Seca notification banner (shown on Normal Queue when active)
+    let leiSecaBannerHTML = '';
+    if (currentTab === 'normal' && todayIsLeiSeca) {
+      leiSecaBannerHTML = `
+        <div class="rev-lei-seca-banner">
+          <div class="rev-lei-seca-banner-content">
+            <span class="rev-lei-seca-banner-icon">📜</span>
+            <div>
+              <div class="rev-lei-seca-banner-title">Hoje é dia de estudo de Lei Seca no seu Ciclo</div>
+              <div class="rev-lei-seca-banner-sub">
+                Sugerimos revisar os assuntos da sua <strong>Fila Prioritária</strong> de hoje, ou continuar normalmente por aqui.
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-xs btn-primary" onclick="window.__setRevisaoTab('priority')">
+            ⭐ Ir para Modo Prioridade →
+          </button>
+        </div>
+      `;
+    }
 
-  // If no disciplines in selected concurso
-  if (!currentConcurso.disciplines || currentConcurso.disciplines.length === 0) {
+    // Priority tab management header
+    let priorityTabHeaderHTML = '';
+    if (currentTab === 'priority') {
+      priorityTabHeaderHTML = `
+        <div class="flex items-center justify-between mb16 flex-wrap gap10">
+          <div class="fs13 text-2">
+            ⭐ <strong>Fila Prioritária:</strong> Assuntos com acompanhamento destacado (${counts.priority} selecionado${counts.priority !== 1 ? 's' : ''})
+          </div>
+          <button class="btn btn-sm btn-primary" onclick="window.__openPriorityPickerModal()">
+            ⚙️ Gerenciar Assuntos Prioritários
+          </button>
+        </div>
+      `;
+    }
+
+    // Content body per tab
+    let bodyContentHTML = '';
+    if (currentTab === 'priority' && counts.priority === 0) {
+      bodyContentHTML = `
+        <div class="card mb20">
+          <div class="card-body" style="text-align:center;padding:44px 20px;">
+            <div style="font-size:44px;margin-bottom:12px;">⭐</div>
+            <h3 style="font-size:18px;font-weight:700;color:var(--text);margin-bottom:6px;">Nenhum assunto na Fila Prioritária</h3>
+            <p style="font-size:13px;color:var(--text-2);max-width:440px;margin:0 auto 20px;">
+              Selecione assuntos de qualquer disciplina deste grupo para serem acompanhados com destaque e prioridade pelo algoritmo FSRS e Osíris.
+            </p>
+            <button class="btn btn-primary" onclick="window.__openPriorityPickerModal()">
+              ⭐ Selecionar Assuntos Prioritários
+            </button>
+          </div>
+        </div>
+      `;
+    } else if (allCandidates.length === 0) {
+      bodyContentHTML = `
+        <div class="card mb20">
+          <div class="card-body" style="text-align:center;padding:40px 20px;">
+            <div style="font-size:36px;margin-bottom:10px;">✓</div>
+            <h3 style="font-size:16px;font-weight:600;color:var(--text);margin-bottom:4px;">Nenhum assunto cadastrado nesta fila</h3>
+            <p style="font-size:13px;color:var(--text-2);">Todos os assuntos estão cadastrados ou distribuídos na outra fila.</p>
+          </div>
+        </div>
+      `;
+    } else {
+      const heroHTML = buildHeroSection(primary, secondary, cfg, currentTab);
+      const queueHTML = buildTodayQueueSection(todayCandidates, currentTab, allCandidates.length);
+      bodyContentHTML = `${heroHTML}${queueHTML}`;
+    }
+
     container.innerHTML = `
-      <div class="page-header">
-        <div class="page-title">Revisão Ativa</div>
-        <div class="page-sub">Sistema de recomendação com FSRS e análise multicritério</div>
-      </div>
-      ${buildConcursoSelector(concursos, currentConcurso.id)}
-      <div class="card mt16">
-        <div class="card-body" style="text-align:center;padding:48px 20px;">
-          <div style="font-size:48px;margin-bottom:16px;">📖</div>
-          <h2 style="font-size:20px;font-weight:600;margin-bottom:8px;color:var(--text);">Nenhuma disciplina cadastrada</h2>
-          <p style="font-size:14px;color:var(--text-2);margin-bottom:24px;max-width:440px;margin-left:auto;margin-right:auto;">
-            Adicione disciplinas e assuntos ao grupo "${escHtml(currentConcurso.name)}" para ativar o cálculo de retenção.
-          </p>
-          <button class="btn btn-primary" onclick="window.__nav('disciplinas')">Gerenciar Disciplinas</button>
-        </div>
-      </div>
-    `;
-    registerGlobalHandlers();
-    return;
-  }
-
-  // Compute recommendations
-  const recommendations = getTodayRecommendations(currentConcurso.id);
-  const primary = recommendations.primary;
-  const secondary = recommendations.secondary;
-  const allCandidates = recommendations.all;
-  const cfg = S.revisaoConfig || { slotMinutes: 40, maxDaysPerDiscipline: 7, requestRetention: 0.90 };
-
-  // ── Build HTML sections ──
-  const selectorHTML = buildConcursoSelector(concursos, currentConcurso.id);
-  const heroHTML = buildHeroSection(primary, secondary, cfg);
-  const queueHTML = buildQueueSection(allCandidates);
-
-  container.innerHTML = `
-    <div class="animate-float-in">
-      <div class="flex items-center justify-between gap16 mb16 flex-wrap">
-        <div>
-          <div class="page-title" style="margin-bottom:4px;">Revisão Ativa</div>
-          <div class="page-sub">Recomendação estratégica diária guiada pelo algoritmo FSRS e análise de desempenho</div>
-        </div>
-        <div class="flex items-center gap8">
+      <div class="animate-float-in">
+        <!-- Fixed Header Structure -->
+        <div class="rev-header-top">
+          <div>
+            <div class="page-title" style="margin-bottom:0;">Revisão Ativa</div>
+          </div>
           <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()" title="Configurações do Algoritmo FSRS">
             ⚙️ Parâmetros & Pesos
           </button>
         </div>
+
+        <!-- Segmented Tabs Navigation -->
+        ${tabsHTML}
+
+        <!-- Concurso Filter Bar -->
+        ${selectorHTML}
+
+        <!-- Optional Lei Seca Notice -->
+        ${leiSecaBannerHTML}
+
+        <!-- Priority Action Bar if active -->
+        ${priorityTabHeaderHTML}
+
+        <!-- Queue Content -->
+        ${bodyContentHTML}
       </div>
+    `;
 
-      ${selectorHTML}
-      ${heroHTML}
-      ${queueHTML}
-    </div>
-  `;
-
-  registerGlobalHandlers();
+    registerGlobalHandlers();
+  } catch (err) {
+    console.error('[Papirei Revisao Error]', err);
+    container.innerHTML = `
+      <div class="page-header">
+        <div class="page-title">Revisão Ativa</div>
+        <div class="page-sub">Erro ao renderizar a tela de revisão.</div>
+      </div>
+      <div class="card">
+        <div class="card-body" style="padding:24px;">
+          <div class="fs14 font-semibold text-danger mb8">Ocorreu um erro inesperado:</div>
+          <pre style="background:var(--surface-2);padding:12px;border-radius:8px;font-size:12px;color:var(--danger);white-space:pre-wrap;">${escHtml(err?.message || String(err))}\n${escHtml(err?.stack || '')}</pre>
+          <button class="btn btn-primary mt16" onclick="window.__setRevisaoTab('normal')">Recarregar Revisão Ativa</button>
+        </div>
+      </div>
+    `;
+    registerGlobalHandlers();
+  }
 }
 
 // ══════════════════════════════════════════════
@@ -148,88 +281,91 @@ function buildConcursoSelector(concursos, selectedId) {
 // HERO SECTION (TODAY'S 40 MIN RECOMMENDATION)
 // ══════════════════════════════════════════════
 
-function buildHeroSection(primary, secondary, cfg) {
+function buildHeroSection(primary, secondary, cfg, queueType = 'normal') {
   if (!primary) {
     return `
       <div class="card mb20">
-        <div class="card-body" style="text-align:center;padding:32px 20px;">
-          <div style="font-size:36px;margin-bottom:12px;">🎉</div>
-          <h3 style="font-size:16px;font-weight:600;color:var(--text);margin-bottom:6px;">Nenhuma revisão pendente para hoje</h3>
-          <p style="font-size:13px;color:var(--text-2);">Todos os assuntos estão com a retenção FSRS em dia!</p>
+        <div class="card-body" style="text-align:center;padding:36px 20px;">
+          <div style="font-size:36px;margin-bottom:8px;">✓</div>
+          <h3 style="font-size:16px;font-weight:600;color:var(--text);margin-bottom:4px;">Nenhuma revisão pendente para hoje</h3>
+          <p style="font-size:13px;color:var(--text-2);">Seus assuntos estão com a retenção biológica em dia!</p>
         </div>
       </div>
     `;
   }
 
-  const slotMinutes = cfg.slotMinutes || 40;
-  const tempClass = primary.temperature === 'hot' ? 'hot' : primary.temperature === 'warm' ? 'warm' : 'cold';
-  const tempIcon = primary.temperature === 'hot' ? '🔥' : primary.temperature === 'warm' ? '🟡' : '🔵';
-  const tempName = primary.temperature === 'hot' ? 'Quente' : primary.temperature === 'warm' ? 'Morna' : 'Fria';
+  const slotMin = cfg.slotMinutes || 40;
+  const tempLabels = { hot: '🔥 Quente', warm: '🟡 Morna', cold: '🔵 Fria' };
+  const tempClass = primary.temperature === 'hot' ? 'temp-hot-card' : primary.temperature === 'warm' ? 'temp-warm-card' : 'temp-cold-card';
 
   const retPercent = Math.round(primary.retrievability * 100);
-  const retColor = retPercent < 80 ? 'var(--danger)' : retPercent < 90 ? 'var(--warning)' : 'var(--success)';
   const errorPercent = Math.round(primary.difficulty * 100);
-  const weightPercent = primary.disciplineWeight != null ? `${primary.disciplineWeight}%` : `${Math.round(primary.relevance * 100)}% rel.`;
+  const weightPercent = primary.disciplineWeight != null ? `${primary.disciplineWeight}%` : 'Igual';
 
-  const deltaText = primary.deltaDays === 0
-    ? 'Hoje / Recente'
-    : `${primary.deltaDays} dia${primary.deltaDays !== 1 ? 's' : ''} atrás`;
-
-  // Secondary card HTML
   let secondaryHTML = '';
-  if (secondary && showSecondRecommendation) {
-    const sTempClass = secondary.temperature === 'hot' ? 'hot' : secondary.temperature === 'warm' ? 'warm' : 'cold';
-    const sRetPercent = Math.round(secondary.retrievability * 100);
-    const sRetColor = sRetPercent < 80 ? 'var(--danger)' : sRetPercent < 90 ? 'var(--warning)' : 'var(--success)';
-
-    secondaryHTML = `
-      <div class="rev-secondary-card card mt16 animate-float-in">
-        <div class="card-header flex items-center justify-between" style="background:var(--surface-2);">
-          <span>⭐ 2º Assunto Recomendado (Extensão de Sessão)</span>
-          <button class="btn btn-xs btn-ghost" onclick="window.__toggleSecondRecommendation()">✕ Ocultar</button>
+  if (cfg.allowExtend && secondary) {
+    const secParentLabel = secondary.parentSubjectName ? ` (${secondary.parentSubjectName})` : '';
+    if (!showSecondRecommendation) {
+      secondaryHTML = `
+        <div class="mt16 pt16" style="border-top: 1px solid var(--border); display:flex; justify-content:flex-end;">
+          <button class="btn btn-sm btn-ghost" onclick="window.__toggleSecondRecommendation()">
+            ➕ Revisar 2º Assunto (${escHtml(secondary.disciplineName)} - ${escHtml(secondary.subjectName)}${escHtml(secParentLabel)})
+          </button>
         </div>
-        <div class="card-body">
-          <div class="rev-hero-header">
-            <div class="rev-hero-disc">${escHtml(secondary.disciplineName)}</div>
-            <div class="rev-hero-title">${escHtml(secondary.subjectName)}</div>
+      `;
+    } else {
+      const secRetPercent = Math.round(secondary.retrievability * 100);
+      const secErrorPercent = Math.round(secondary.difficulty * 100);
+      secondaryHTML = `
+        <div class="mt20 pt16 animate-float-in" style="border-top: 1px solid var(--border-strong);">
+          <div class="flex items-center justify-between gap12 mb12">
+            <span class="fs12 font-semibold text-1" style="display:flex;align-items:center;gap:6px;">
+              <span>⭐</span> 2º Assunto Recomendado (Extensão de Sessão)
+            </span>
+            <button class="btn btn-xs btn-ghost" onclick="window.__toggleSecondRecommendation()">Ocultar 2º Assunto</button>
           </div>
-          <div class="rev-metrics-grid">
-            <div class="rev-metric-pill temp-${sTempClass}-pill">
-              <span class="rev-metric-label">Temperatura:</span>
-              <strong>${secondary.temperature.toUpperCase()}</strong>
+          <div class="rev-secondary-card card">
+            <div class="card-body" style="padding:16px 20px;">
+              <div class="flex items-center justify-between gap16 flex-wrap mb12">
+                <div>
+                  <div class="fs11 text-3 mb2 rev-clickable-link" onclick="window.__openDisciplineDetail('${secondary.concursoId}', '${secondary.disciplineId}')" title="Clique para gerenciar a disciplina ${escHtml(secondary.disciplineName)}">${escHtml(secondary.disciplineName)}</div>
+                  <div class="fs15 font-semibold text-1 rev-clickable-link" onclick="window.__openSubjectDetail('${secondary.concursoId}', '${secondary.disciplineId}', '${secondary.subjectId}', 'revisao')" title="Clique para gerenciar o assunto ${escHtml(secondary.subjectName)}">
+                    ${escHtml(secondary.subjectName)}
+                    ${secondary.parentSubjectName ? `<span style="font-size:13px;color:var(--text-3);font-weight:400;margin-left:6px;">(${escHtml(secondary.parentSubjectName)})</span>` : ''}
+                  </div>
+                </div>
+                <div class="flex items-center gap12">
+                  <span class="rev-metric-pill fs11">🧠 Retenção: <strong>${secRetPercent}%</strong></span>
+                  <span class="rev-metric-pill fs11">📊 Erro: <strong>${secErrorPercent}%</strong></span>
+                  <span class="pill pill-active fs11">⭐ Score: ${secondary.score}</span>
+                </div>
+              </div>
+              <div class="flex justify-end gap8">
+                <button class="btn btn-sm btn-primary" onclick="window.__openExecuteReviewModal('${secondary.concursoId}', '${secondary.disciplineId}', '${secondary.subjectId}')">
+                  Revisar este 2º Assunto
+                </button>
+              </div>
             </div>
-            <div class="rev-metric-pill">
-              <span class="rev-metric-label">Retenção FSRS:</span>
-              <strong style="color:${sRetColor}">${sRetPercent}%</strong>
-            </div>
-            <div class="rev-metric-pill">
-              <span class="rev-metric-label">Taxa de Erro:</span>
-              <strong>${Math.round(secondary.difficulty * 100)}%</strong>
-            </div>
-            <div class="rev-metric-pill">
-              <span class="rev-metric-label">Score Papirei:</span>
-              <strong style="color:var(--primary-text);">${secondary.score} pts</strong>
-            </div>
-          </div>
-          <div class="flex gap10 mt16 flex-wrap">
-            <button class="btn btn-sm btn-primary" onclick="window.__openExecuteReviewModal('${secondary.concursoId}', '${secondary.disciplineId}', '${secondary.subjectId}')">
-              ✍️ Revisar 2º Assunto
-            </button>
           </div>
         </div>
-      </div>
-    `;
+      `;
+    }
   }
+
+  const queueBadge = queueType === 'priority'
+    ? `<span class="pill pill-primary" style="font-size:10.5px;">⭐ Fila Prioritária</span>`
+    : '';
 
   return `
     <div class="rev-hero-card card mb20">
       <div class="rev-hero-banner">
         <div class="rev-hero-banner-left">
-          <span class="rev-hero-tag">🎯 RECOMENDAÇÃO DO DIA</span>
-          <span class="rev-hero-slot">Sessão sugerida: ${slotMinutes} minutos</span>
+          <span class="rev-hero-tag">🎯 RECOMENDAÇÃO PRINCIPAL</span>
+          <span class="rev-hero-slot">Slot Diário: <strong>${slotMin} min</strong></span>
+          ${queueBadge}
         </div>
         <div class="rev-hero-banner-right">
-          <span class="rev-score-badge">Score: <strong>${primary.score}</strong></span>
+          <span class="rev-score-badge">Score Osíris: <strong>${primary.score} pts</strong></span>
         </div>
       </div>
 
@@ -237,21 +373,32 @@ function buildHeroSection(primary, secondary, cfg) {
         <div class="rev-hero-header">
           <div class="rev-hero-concurso">📁 ${escHtml(primary.concursoName)}</div>
           <div class="flex items-center gap8 flex-wrap">
-            <div class="rev-hero-disc">${escHtml(primary.disciplineName)}</div>
-            ${(primary.disciplineTags || []).map(t => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join('')}
+            <div class="rev-hero-disc rev-clickable-link" onclick="window.__openDisciplineDetail('${primary.concursoId}', '${primary.disciplineId}')" title="Clique para gerenciar a disciplina ${escHtml(primary.disciplineName)}">${escHtml(primary.disciplineName)}</div>
+            ${(primary.disciplineTags && primary.disciplineTags.length > 0)
+              ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                  ${primary.disciplineTags.map(t => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join('')}
+                 </div>`
+              : ''}
           </div>
-          <div class="flex items-center gap10 flex-wrap mt4">
-            <h2 class="rev-hero-title" style="margin:0;">${escHtml(primary.subjectName)}</h2>
-            ${(primary.subjectTags || []).map(t => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join('')}
+          <div class="flex items-center gap8 flex-wrap mt4">
+            <h2 class="rev-hero-title rev-clickable-link" onclick="window.__openSubjectDetail('${primary.concursoId}', '${primary.disciplineId}', '${primary.subjectId}', 'revisao')" title="Clique para gerenciar o assunto ${escHtml(primary.subjectName)}" style="margin:0;">
+              ${escHtml(primary.subjectName)}
+              ${primary.parentSubjectName ? `<span style="font-size:15px;color:var(--text-3);font-weight:400;margin-left:6px;">(${escHtml(primary.parentSubjectName)})</span>` : ''}
+            </h2>
+            ${(primary.subjectTags && primary.subjectTags.length > 0)
+              ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                  ${primary.subjectTags.map(t => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join('')}
+                 </div>`
+              : ''}
           </div>
         </div>
 
         <div class="rev-metrics-grid mb20">
-          <div class="rev-metric-card temp-${tempClass}-card">
-            <div class="rev-metric-icon">${tempIcon}</div>
+          <div class="rev-metric-card ${tempClass}">
+            <div class="rev-metric-icon">🌡️</div>
             <div class="rev-metric-info">
               <div class="rev-metric-caption">Temperatura</div>
-              <div class="rev-metric-val">${tempName}</div>
+              <div class="rev-metric-val">${TEMP_LABELS[primary.temperature] || 'Fria'}</div>
               <div class="rev-metric-sub">Fator F = ${primary.temperatureFactor}</div>
             </div>
           </div>
@@ -260,8 +407,10 @@ function buildHeroSection(primary, secondary, cfg) {
             <div class="rev-metric-icon">🧠</div>
             <div class="rev-metric-info">
               <div class="rev-metric-caption">Retenção FSRS</div>
-              <div class="rev-metric-val" style="color:${retColor}">${retPercent}%</div>
-              <div class="rev-metric-sub">${primary.isDue ? '⚠️ Vencida / Crítica' : 'Estável'}</div>
+              <div class="rev-metric-val" style="color: ${retPercent < 80 ? 'var(--danger)' : retPercent < 90 ? 'var(--warning)' : 'var(--success)'};">
+                ${retPercent}%
+              </div>
+              <div class="rev-metric-sub">${primary.isDue ? 'Vencida p/ revisão' : 'Estável'}</div>
             </div>
           </div>
 
@@ -279,23 +428,15 @@ function buildHeroSection(primary, secondary, cfg) {
             <div class="rev-metric-info">
               <div class="rev-metric-caption">Peso no Edital</div>
               <div class="rev-metric-val">${weightPercent}</div>
-              <div class="rev-metric-sub">Último: ${deltaText}</div>
+              <div class="rev-metric-sub">Próxima: ${escHtml(primary.nextReviewFormatted || 'Em dia')}</div>
             </div>
           </div>
         </div>
 
         <div class="flex items-center gap12 flex-wrap">
-          <button class="btn btn-primary" onclick="window.__startReviewTimer('${primary.concursoId}', '${primary.disciplineId}', '${primary.subjectId}', ${slotMinutes})">
-            ⏱️ Iniciar Timer (${slotMinutes} min)
+          <button class="btn btn-primary" onclick="window.__openExecuteReviewModal('${primary.concursoId}', '${primary.disciplineId}', '${primary.subjectId}')" style="padding:10px 24px;font-size:14px;font-weight:700;">
+            Revisar
           </button>
-          <button class="btn btn-success" onclick="window.__openExecuteReviewModal('${primary.concursoId}', '${primary.disciplineId}', '${primary.subjectId}')">
-            ✓ Concluir & Avaliar FSRS
-          </button>
-          ${secondary && !showSecondRecommendation ? `
-            <button class="btn btn-ghost ml-auto" onclick="window.__toggleSecondRecommendation()">
-              ➕ Revisar 2º Assunto (${escHtml(secondary.subjectName)})
-            </button>
-          ` : ''}
         </div>
 
         ${secondaryHTML}
@@ -305,38 +446,191 @@ function buildHeroSection(primary, secondary, cfg) {
 }
 
 // ══════════════════════════════════════════════
-// QUEUE SECTION (RANKING COMPLETO DOS ASSUNTOS)
+// TODAY'S QUEUE SECTION (APENAS ASSUNTOS PARA HOJE)
 // ══════════════════════════════════════════════
 
-function buildQueueSection(candidates) {
-  if (!candidates || candidates.length === 0) return '';
+function buildTodayQueueSection(todayCandidates, queueType = 'normal', totalAcervoCount = 0) {
+  const queueTitle = queueType === 'priority' ? 'Fila Prioritária de Hoje' : 'Fila Normal de Hoje';
 
-  const rows = candidates.map((item, idx) => {
+  let listContent = '';
+  if (!todayCandidates || todayCandidates.length === 0) {
+    listContent = `
+      <div style="text-align:center;padding:36px 16px;color:var(--text-2);">
+        <div style="font-size:32px;margin-bottom:8px;">🎉</div>
+        <div class="fs14 font-semibold text-1 mb4">Nenhum assunto pendente para revisão hoje!</div>
+        <div class="fs12 text-3 mb16">Todos os assuntos desta fila estão com a retenção biológica em dia e agendados para datas futuras.</div>
+        <button class="btn-banco-assuntos" onclick="window.__openBancoAssuntos()" title="Acessar acervo completo do Banco de Assuntos">
+          <span class="btn-banco-icon">📚</span> Banco de assuntos
+        </button>
+      </div>
+    `;
+  } else {
+    const rows = todayCandidates.map((item, idx) => {
+      const rank = idx + 1;
+      const tempClass = item.temperature === 'hot' ? 'hot' : item.temperature === 'warm' ? 'warm' : 'cold';
+      const retPercent = Math.round(item.retrievability * 100);
+      const retColor = retPercent < 80 ? 'var(--danger)' : retPercent < 90 ? 'var(--warning)' : 'var(--success)';
+      const errorPercent = Math.round(item.difficulty * 100);
+
+      const statusBadge = item.isDue
+        ? `<span class="pill pill-danger" style="font-size:10px;">Vencida</span>`
+        : `<span class="pill pill-active" style="font-size:10px;">Em dia</span>`;
+
+      return `
+        <div class="rev-queue-row">
+          <div class="rev-queue-rank">${rank}</div>
+          <div class="rev-queue-btn-col">
+            <button class="btn btn-xs btn-primary rev-btn-revisar" onclick="window.__openExecuteReviewModal('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}')" title="Revisar agora e recalcular FSRS">
+              Revisar
+            </button>
+          </div>
+          <div class="rev-queue-main">
+            <div class="flex items-center gap8 flex-wrap">
+              <div class="rev-queue-title rev-clickable-link" onclick="window.__openSubjectDetail('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}', 'revisao')" title="Clique para gerenciar o assunto ${escHtml(item.subjectName)}">
+                ${escHtml(item.subjectName)}
+                ${item.parentSubjectName ? `<span class="fs11 text-3" style="font-weight:400;margin-left:5px;">(${escHtml(item.parentSubjectName)})</span>` : ''}
+              </div>
+              ${(item.subjectTags && item.subjectTags.length > 0)
+                ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                    ${item.subjectTags.map(t => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join('')}
+                   </div>`
+                : ''}
+            </div>
+            <div class="rev-queue-sub flex items-center gap6 flex-wrap">
+              <span class="rev-sub-discipline rev-clickable-link" onclick="window.__openDisciplineDetail('${item.concursoId}', '${item.disciplineId}')" title="Clique para gerenciar a disciplina ${escHtml(item.disciplineName)}">
+                ${escHtml(item.disciplineName)}
+              </span>
+              <span class="rev-sub-dot">·</span>
+              <span class="rev-sub-group">📁 ${escHtml(item.concursoName)}</span>
+              ${(item.disciplineTags && item.disciplineTags.length > 0)
+                ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                    ${item.disciplineTags.map(t => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join('')}
+                   </div>`
+                : ''}
+            </div>
+          </div>
+          <div class="rev-queue-metric" title="Retenção biológica estimada">
+            <span class="fs11 text-3">Retenção</span>
+            <strong style="color:${retColor};font-size:13px;">${retPercent}%</strong>
+          </div>
+          <div class="rev-queue-metric" title="Taxa de erro nas questões">
+            <span class="fs11 text-3">Erro</span>
+            <strong style="font-size:13px;">${errorPercent}%</strong>
+          </div>
+          <div class="rev-queue-score" title="Score final do algoritmo Osíris">
+            <span class="fs11 text-3">Score</span>
+            <strong style="color:var(--primary-text);font-size:14px;">${item.score}</strong>
+          </div>
+          <div class="rev-queue-status">
+            ${statusBadge}
+          </div>
+          <div class="rev-queue-metric rev-queue-temp-metric" title="Temperatura no Ciclo de Estudos">
+            <span class="fs11 text-3">Temperatura</span>
+            <span class="rev-temp-badge temp-${tempClass}-badge">${TEMP_LABELS[item.temperature] || '🔵 Fria'}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listContent = rows;
+  }
+
+  return `
+    <div class="card mb20">
+      <div class="card-header flex items-center justify-between flex-wrap gap10">
+        <span style="display:flex;align-items:center;gap:8px;">
+          <span>${queueType === 'priority' ? '⭐' : '📋'}</span> ${queueTitle} (${todayCandidates.length} assunto${todayCandidates.length !== 1 ? 's' : ''})
+        </span>
+        <button class="btn-banco-assuntos" onclick="window.__openBancoAssuntos()" title="Acessar acervo completo do Banco de Assuntos">
+          <span class="btn-banco-icon">📚</span> Banco de assuntos
+        </button>
+      </div>
+      <div class="rev-queue-list">
+        ${listContent}
+      </div>
+    </div>
+  `;
+}
+
+// ══════════════════════════════════════════════
+// TELA: BANCO DE ASSUNTOS COMPLETO
+// ══════════════════════════════════════════════
+
+function buildBancoAssuntosScreen(concurso, currentTab, allCandidates, todayCandidates, futureCandidates) {
+  const isPriority = currentTab === 'priority';
+  const q = bancoSearchQuery.toLowerCase().trim();
+
+  let filtered = allCandidates;
+  if (bancoFilter === 'due') {
+    filtered = todayCandidates;
+  } else if (bancoFilter === 'future') {
+    filtered = futureCandidates;
+  }
+
+  if (q) {
+    filtered = filtered.filter(item =>
+      item.subjectName.toLowerCase().includes(q) ||
+      item.disciplineName.toLowerCase().includes(q) ||
+      item.concursoName.toLowerCase().includes(q) ||
+      (item.subjectTags || []).some(t => t.toLowerCase().includes(q)) ||
+      (item.disciplineTags || []).some(t => t.toLowerCase().includes(q))
+    );
+  }
+
+  const rows = filtered.map((item, idx) => {
     const rank = idx + 1;
     const tempClass = item.temperature === 'hot' ? 'hot' : item.temperature === 'warm' ? 'warm' : 'cold';
     const retPercent = Math.round(item.retrievability * 100);
     const retColor = retPercent < 80 ? 'var(--danger)' : retPercent < 90 ? 'var(--warning)' : 'var(--success)';
     const errorPercent = Math.round(item.difficulty * 100);
 
-    const statusBadge = item.isDue
-      ? `<span class="pill pill-danger" style="font-size:10px;">Vencida</span>`
-      : `<span class="pill pill-active" style="font-size:10px;">Em dia</span>`;
+    let dateBadge = '';
+    if (!item.lastDate) {
+      dateBadge = `<span class="rev-date-pill rev-date-pill-new">Novo</span>`;
+    } else if (item.daysUntilNextReview != null && item.daysUntilNextReview < 0) {
+      dateBadge = `<span class="rev-date-pill rev-date-pill-due">⚠️ ${item.nextReviewFormatted}</span>`;
+    } else if (item.daysUntilNextReview === 0) {
+      dateBadge = `<span class="rev-date-pill rev-date-pill-today">🔥 Hoje</span>`;
+    } else {
+      dateBadge = `<span class="rev-date-pill rev-date-pill-future">🗓️ ${item.nextReviewFormatted}</span>`;
+    }
 
     return `
       <div class="rev-queue-row">
         <div class="rev-queue-rank">${rank}</div>
-        <div class="rev-queue-temp">
-          <span class="pill temp-${tempClass}-pill" style="font-size:10px;">${item.temperature[0].toUpperCase()}</span>
+        <div class="rev-queue-btn-col">
+          <button class="btn btn-xs btn-primary rev-btn-revisar" onclick="window.__openExecuteReviewModal('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}')" title="Revisar agora e recalcular FSRS">
+            Revisar
+          </button>
         </div>
         <div class="rev-queue-main">
-          <div class="flex items-center gap6 flex-wrap">
-            <div class="rev-queue-title">${escHtml(item.subjectName)}</div>
-            ${(item.subjectTags || []).map(t => `<span class="papirei-tag-subject" style="font-size:9.5px;padding:0 5px;">🏷️ ${escHtml(t)}</span>`).join('')}
+          <div class="flex items-center gap8 flex-wrap">
+            <div class="rev-queue-title rev-clickable-link" onclick="window.__openSubjectDetail('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}', 'revisao')" title="Clique para gerenciar o assunto ${escHtml(item.subjectName)}">
+              ${escHtml(item.subjectName)}
+              ${item.parentSubjectName ? `<span class="fs11 text-3" style="font-weight:400;margin-left:5px;">(${escHtml(item.parentSubjectName)})</span>` : ''}
+            </div>
+            ${(item.subjectTags && item.subjectTags.length > 0)
+              ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                  ${item.subjectTags.map(t => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join('')}
+                 </div>`
+              : ''}
           </div>
           <div class="rev-queue-sub flex items-center gap6 flex-wrap">
-            <span>${escHtml(item.disciplineName)} · ${item.concursoName}</span>
-            ${(item.disciplineTags || []).map(t => `<span class="papirei-tag" style="font-size:9.5px;padding:0 5px;">🏷️ ${escHtml(t)}</span>`).join('')}
+            <span class="rev-sub-discipline rev-clickable-link" onclick="window.__openDisciplineDetail('${item.concursoId}', '${item.disciplineId}')" title="Clique para gerenciar a disciplina ${escHtml(item.disciplineName)}">
+              ${escHtml(item.disciplineName)}
+            </span>
+            <span class="rev-sub-dot">·</span>
+            <span class="rev-sub-group">📁 ${escHtml(item.concursoName)}</span>
+            ${(item.disciplineTags && item.disciplineTags.length > 0)
+              ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                  ${item.disciplineTags.map(t => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join('')}
+                 </div>`
+              : ''}
           </div>
+        </div>
+        <div class="rev-queue-metric" title="Próxima data de revisão agendada no FSRS">
+          <span class="fs11 text-3">Próxima Revisão</span>
+          ${dateBadge}
         </div>
         <div class="rev-queue-metric" title="Retenção biológica estimada">
           <span class="fs11 text-3">Retenção</span>
@@ -346,31 +640,71 @@ function buildQueueSection(candidates) {
           <span class="fs11 text-3">Erro</span>
           <strong style="font-size:13px;">${errorPercent}%</strong>
         </div>
-        <div class="rev-queue-score" title="Score final do algoritmo Papirei">
+        <div class="rev-queue-score" title="Score final do algoritmo Osíris">
           <span class="fs11 text-3">Score</span>
           <strong style="color:var(--primary-text);font-size:14px;">${item.score}</strong>
         </div>
-        <div class="rev-queue-status">
-          ${statusBadge}
-        </div>
-        <div class="rev-queue-actions">
-          <button class="btn btn-xs btn-ghost" onclick="window.__openExecuteReviewModal('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}')">
-            Revisar
-          </button>
+        <div class="rev-queue-metric rev-queue-temp-metric" title="Temperatura no Ciclo de Estudos">
+          <span class="fs11 text-3">Temperatura</span>
+          <span class="rev-temp-badge temp-${tempClass}-badge">${TEMP_LABELS[item.temperature] || '🔵 Fria'}</span>
         </div>
       </div>
     `;
   }).join('');
 
+  const titleText = isPriority ? '⭐ Banco de Assuntos — Modo Prioridade' : '📚 Banco de Assuntos — Fila Normal';
+
   return `
-    <div class="card mb20">
-      <div class="card-header flex items-center justify-between">
-        <span style="display:flex;align-items:center;gap:8px;">
-          <span>📋</span> Fila Geral de Prioridade de Revisão (${candidates.length} assuntos)
-        </span>
+    <div class="animate-float-in">
+      <div class="rev-banco-hero">
+        <div>
+          <button class="btn btn-sm btn-ghost mb8" onclick="window.__closeBancoAssuntos()" style="padding-left:0;">
+            ← Voltar para Revisão Ativa
+          </button>
+          <div class="page-title" style="margin-bottom:4px;">${titleText}</div>
+          <div class="page-sub">
+            Acervo completo de <strong>${allCandidates.length} assuntos</strong> em <strong>${escHtml(concurso.name)}</strong>. Revise qualquer assunto antecipadamente para recalcular o FSRS.
+          </div>
+        </div>
+        <div class="flex items-center gap8">
+          <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()">
+            ⚙️ Parâmetros & Pesos
+          </button>
+        </div>
       </div>
-      <div class="rev-queue-list">
-        ${rows}
+
+      <div class="card mb20">
+        <div class="card-body" style="padding:16px 20px;">
+          <div class="flex items-center justify-between gap12 flex-wrap">
+            <input type="text" class="form-input" id="banco-search-input" placeholder="🔍 Buscar assunto, disciplina ou tag..."
+              value="${escHtml(bancoSearchQuery)}" style="margin-bottom:0;flex:1;min-width:240px;"
+              oninput="window.__searchBancoAssuntos(this.value)">
+
+            <div class="flex items-center gap6 flex-wrap">
+              <button class="btn btn-xs ${bancoFilter === 'all' ? 'btn-primary' : 'btn-ghost'}" onclick="window.__setBancoFilter('all')" style="border-radius:var(--radius-full);">
+                Todos (${allCandidates.length})
+              </button>
+              <button class="btn btn-xs ${bancoFilter === 'due' ? 'btn-primary' : 'btn-ghost'}" onclick="window.__setBancoFilter('due')" style="border-radius:var(--radius-full);">
+                Pendentes/Hoje (${todayCandidates.length})
+              </button>
+              <button class="btn btn-xs ${bancoFilter === 'future' ? 'btn-primary' : 'btn-ghost'}" onclick="window.__setBancoFilter('future')" style="border-radius:var(--radius-full);">
+                Agendados Futuros (${futureCandidates.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb20">
+        <div class="card-header flex items-center justify-between">
+          <span style="display:flex;align-items:center;gap:8px;">
+            <span>📋</span> Listagem do Acervo (${filtered.length} ${filtered.length === 1 ? 'assunto' : 'assuntos'})
+          </span>
+          <span class="fs12 text-3">Clique em <strong>Revisar</strong> para atualizar a retenção a partir de hoje</span>
+        </div>
+        <div class="rev-queue-list">
+          ${rows || '<div class="empty-state">Nenhum assunto encontrado para os filtros selecionados.</div>'}
+        </div>
       </div>
     </div>
   `;
@@ -398,154 +732,339 @@ function openExecuteReviewModal(concursoId, disciplineId, subjectId) {
   const goodDays = intervals[RATING.GOOD].interval;
   const easyDays = intervals[RATING.EASY].interval;
 
+  const parentSub = subject.parentId ? (disc.subjects || []).find(s => s.id === subject.parentId) : null;
+  const discTags = (disc.tags || []).map(t => `<span class="rev-modal-tag-light">🏷️ ${escHtml(t)}</span>`).join('');
+  const subTags = (subject.tags || []).map(t => `<span class="rev-modal-tag-light">🏷️ ${escHtml(t)}</span>`).join('');
+
   openModal(`
-    <div class="modal-title" style="font-size:16px;">Sessão de Revisão & Avaliação FSRS</div>
-    <div class="modal-sub" style="margin-bottom:12px;font-size:12px;">
-      <strong style="color:var(--primary-text);">${escHtml(disc.name)}</strong> · ${escHtml(subject.name)} <span class="fs11 text-3">(${escHtml(conc.name)})</span>
-    </div>
+    <div class="modal-title" style="font-size:16px;text-align:center;margin-bottom:14px;">Sessão de Revisão Ativa</div>
 
-    <!-- Timer Widget inside Modal -->
-    <div class="rev-modal-timer-box mb12">
-      <div class="rev-modal-timer-digits" id="modal-timer-display">40:00</div>
-      <div class="flex gap6 justify-center">
-        <button class="btn btn-xs btn-primary" id="btn-timer-toggle" onclick="window.__toggleModalTimer()">▶ Iniciar Timer</button>
-        <button class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(5)">+5 min</button>
-        <button class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(10)">+10 min</button>
-        <button class="btn btn-xs btn-ghost" onclick="window.__resetModalTimer(40)">Reset</button>
+    <!-- Flashcard: Destaque Principal do Assunto com Caminho no Canto Superior Esquerdo (~50% Modal) -->
+    <div class="rev-modal-flashcard" id="rev-modal-flashcard">
+      <div class="rev-flashcard-breadcrumb">
+        <span class="rev-breadcrumb-group">📁 ${escHtml(conc.name)}</span>
+        <span class="rev-breadcrumb-slash">/</span>
+        <span class="rev-breadcrumb-disc">${escHtml(disc.name)}</span>
+        ${parentSub ? `<span class="rev-breadcrumb-slash">/</span><span class="rev-breadcrumb-disc" style="color:#64748b;font-weight:600;">${escHtml(parentSub.name)}</span>` : ''}
+        ${discTags ? `<span class="rev-breadcrumb-tags">${discTags}</span>` : ''}
+      </div>
+      <div class="rev-flashcard-center">
+        <h2 class="rev-modal-flashcard-title">${escHtml(subject.name)}</h2>
+        ${subTags ? `<div class="flex items-center justify-center gap6 flex-wrap mt8">${subTags}</div>` : ''}
       </div>
     </div>
 
-    <!-- Questions stats -->
-    <div class="card mb12" style="background:var(--surface-2);">
-      <div class="card-body" style="padding:10px 12px;">
-        <div class="fs11 font-semibold text-1 mb6">📊 Questões Resolvidas (Opcional)</div>
-        <div class="grid2 gap8 mb4">
-          <div>
+    <!-- Zona de Ação da Avaliação -->
+    <div class="rev-modal-action-zone" id="rev-modal-action-zone">
+      <!-- 1. Botão Inicial Azul: Avaliar assunto -->
+      <div id="rev-modal-initial-btn">
+        <button class="btn-avaliar-assunto" onclick="window.__revealEvaluationButtons()">
+          <span>📝</span> Avaliar assunto
+        </button>
+      </div>
+
+      <!-- 2. Botões de Avaliação FSRS (Estilo Reservado RemNote / Cores Foscas) -->
+      <div id="rev-modal-ratings-container" style="display:none;" class="animate-float-in">
+        <div class="fs11 font-bold text-3 mb8" style="text-align:center;letter-spacing:0.04em;text-transform:uppercase;">
+          Como foi sua fixação desse conteúdo?
+        </div>
+        <div class="rev-rating-grid">
+          <button class="rev-rating-btn rev-rating-again" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.AGAIN})">
+            <span class="rev-rating-icon">✕</span>
+            <div class="rev-rating-top">Errei</div>
+            <div class="rev-rating-interval">${againDays}d</div>
+          </button>
+
+          <button class="rev-rating-btn rev-rating-hard" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.HARD})">
+            <span class="rev-rating-icon">◐</span>
+            <div class="rev-rating-top">Difícil</div>
+            <div class="rev-rating-interval">${hardDays}d</div>
+          </button>
+
+          <button class="rev-rating-btn rev-rating-good" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.GOOD})">
+            <span class="rev-rating-icon">✦</span>
+            <div class="rev-rating-top">Bom</div>
+            <div class="rev-rating-interval">${goodDays}d</div>
+          </button>
+
+          <button class="rev-rating-btn rev-rating-easy" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.EASY})">
+            <span class="rev-rating-icon">◎</span>
+            <div class="rev-rating-top">Fácil</div>
+            <div class="rev-rating-interval">${easyDays}d</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. Controles Pós-Avaliação (Desfazer / Concluir) -->
+      <div id="rev-modal-concluded-actions" style="display:none;"></div>
+    </div>
+
+    <!-- Janelas Inferiores Lado a Lado (Frente do Cartão) -->
+    <div class="rev-modal-lower-panels" id="rev-modal-lower-panels">
+      <!-- Janela Esquerda: Cronômetro de Sessão Compacto -->
+      <div class="rev-modal-timer-box">
+        <div class="fs11 font-semibold text-2 flex items-center justify-center gap4">
+          ⏱️ <span>Cronômetro (Opcional)</span>
+        </div>
+        <div class="rev-modal-timer-digits" id="modal-timer-display">40:00</div>
+        <div class="flex gap4 justify-center flex-wrap">
+          <button class="btn btn-xs btn-primary" id="btn-timer-toggle" onclick="window.__toggleModalTimer()">▶ Iniciar</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(5)">+5m</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(10)">+10m</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__resetModalTimer(40)">Reset</button>
+        </div>
+      </div>
+
+      <!-- Janela Direita: Questões Resolvidas Compacta -->
+      <div class="rev-modal-question-box" id="rev-modal-question-box">
+        <div class="fs11 font-semibold text-1 mb4 flex items-center justify-between">
+          <span>📊 Questões (Opcional)</span>
+        </div>
+
+        <div id="rev-questions-form">
+          <div style="margin-bottom:4px;">
             <label class="form-label fs10" style="margin-bottom:2px;">Total Questões</label>
-            <input type="number" id="rev-stat-total" min="0" placeholder="Ex: 10" class="form-input" style="margin-bottom:0;padding:6px 10px;font-size:12px;"
-              oninput="window.__calcRevErrorRate()">
+            <input type="number" id="rev-stat-total" min="0" placeholder="Ex: 10" class="form-input" style="padding:4px 8px;font-size:12px;margin-bottom:0;" oninput="window.__calcRevErrorRate()">
           </div>
-          <div>
+          <div style="margin-bottom:6px;">
             <label class="form-label fs10" style="margin-bottom:2px;">Acertos</label>
-            <input type="number" id="rev-stat-correct" min="0" placeholder="Ex: 8" class="form-input" style="margin-bottom:0;padding:6px 10px;font-size:12px;"
-              oninput="window.__calcRevErrorRate()">
+            <input type="number" id="rev-stat-correct" min="0" placeholder="Ex: 8" class="form-input" style="padding:4px 8px;font-size:12px;margin-bottom:0;" oninput="window.__calcRevErrorRate()">
           </div>
+          <button type="button" id="btn-save-questions" class="btn btn-xs btn-secondary" onclick="window.__confirmModalQuestions()" style="width:100%;font-weight:700;padding:4px 8px;">
+            ✓ Confirmar Questões
+          </button>
         </div>
-        <div class="fs10 text-3" id="rev-stat-calc-feedback">
-          Informe para alimentar o índice de dificuldade real.
+
+        <div id="rev-questions-saved-view" style="display:none;" class="animate-float-in">
+          <div class="fs11 font-bold mb4" style="color:var(--success);display:flex;align-items:center;gap:4px;">
+            <span>✓ Informações salvas com sucesso!</span>
+          </div>
+          <div class="fs11 text-2 mb6" id="rev-questions-saved-summary">
+            0 questões
+          </div>
+          <button type="button" class="btn btn-xs btn-ghost" onclick="window.__editModalQuestions()" style="padding:2px 8px;font-size:10.5px;">
+            ✏️ Editar questões
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- FSRS Evaluation Buttons -->
-    <div class="fs12 font-semibold text-1 mb4">🧠 Como foi sua fixação desse conteúdo?</div>
-    <p class="fs10 text-3 mb8">Selecione para atualizar a estabilidade e o agendamento no FSRS:</p>
-
-    <div class="rev-rating-grid mb12">
-      <button class="rev-rating-btn rev-rating-again" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.AGAIN})">
-        <div class="rev-rating-top">🔴 Errei</div>
-        <div class="rev-rating-desc">Não lembrei</div>
-        <div class="rev-rating-interval">em ${againDays}d</div>
-      </button>
-
-      <button class="rev-rating-btn rev-rating-hard" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.HARD})">
-        <div class="rev-rating-top">🟠 Difícil</div>
-        <div class="rev-rating-desc">Com esforço</div>
-        <div class="rev-rating-interval">em ${hardDays}d</div>
-      </button>
-
-      <button class="rev-rating-btn rev-rating-good" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.GOOD})">
-        <div class="rev-rating-top">🟢 Bom</div>
-        <div class="rev-rating-desc">Com facilidade</div>
-        <div class="rev-rating-interval">em ${goodDays}d</div>
-      </button>
-
-      <button class="rev-rating-btn rev-rating-easy" onclick="window.__submitReviewRating('${concursoId}', '${disciplineId}', '${subjectId}', ${RATING.EASY})">
-        <div class="rev-rating-top">🔵 Fácil</div>
-        <div class="rev-rating-desc">Domínio total</div>
-        <div class="rev-rating-interval">em ${easyDays}d</div>
-      </button>
-    </div>
-
-    <!-- Caderno de erros quick add -->
-    <details class="rev-error-details mb12">
-      <summary class="fs11 text-2 pointer">📝 Registrar Erro no Caderno de Erros (Opcional)</summary>
-      <div class="pt8">
-        <div class="form-group mb6">
-          <input class="form-input" id="rev-error-title" placeholder="Descrição do erro (ex: Pegadinha de prazo do recurso)" style="padding:6px 10px;font-size:12px;margin-bottom:0;">
-        </div>
-        <div class="form-group mb0">
-          <input class="form-input" id="rev-error-obs" placeholder="Observação/Fundamento (ex: Art. 1.003 do CPC)" style="padding:6px 10px;font-size:12px;margin-bottom:0;">
-        </div>
-      </div>
-    </details>
+    <!-- Painel de Resumo da Sessão (Verso do Cartão - Substitui as Janelas Inferiores) -->
+    <div id="rev-modal-session-summary-panel" style="display:none;"></div>
 
     <div class="modal-actions" style="margin-top:12px;">
       <button class="btn btn-sm" data-modal-close onclick="window.__closeModal()">Fechar</button>
     </div>
-  `);
+  `, { className: 'modal-revisao' });
 
-  // Initialize timer for modal
+  // Initialize timer and session for modal
+  modalSessionStartTime = Date.now();
+  modalSavedQuestionStats = null;
+  modalTimerInitialSeconds = (S.revisaoConfig?.slotMinutes || 40) * 60;
   initModalTimer(S.revisaoConfig?.slotMinutes || 40);
 }
 
 // ══════════════════════════════════════════════
-// MODAL: CONFIGURAÇÕES DO ALGORITMO & PESOS
+// MODAL: SELETOR DE ASSUNTOS PRIORITÁRIOS
+// ══════════════════════════════════════════════
+
+function openPriorityPickerModal() {
+  const selectedConcId = S.revisaoConfig?.selectedConcursoId || (S.concursos && S.concursos[0]?.id);
+  const conc = getConcursoById(selectedConcId);
+  if (!conc) return toast('Grupo não encontrado', 'error');
+
+  const disciplines = conc.disciplines || [];
+
+  // Temporary selected set in window
+  window.__tempPrioritySet = new Set();
+  disciplines.forEach(d => {
+    (d.subjects || []).forEach(s => {
+      if (s.isPriority) window.__tempPrioritySet.add(s.id);
+    });
+  });
+
+  function renderPickerBody(searchQuery = '') {
+    const q = searchQuery.toLowerCase().trim();
+
+    const discCards = disciplines.map(disc => {
+      const subjects = disc.subjects || [];
+      const parentIds = new Set(subjects.map(s => s.parentId).filter(Boolean));
+      const subjectMap = new Map(subjects.map(s => [s.id, s]));
+
+      // Somente assuntos agendáveis (subtópicos ou assuntos simples sem subtópicos)
+      const schedulableSubjects = subjects.filter(s => !parentIds.has(s.id));
+
+      const filteredSubjects = schedulableSubjects.filter(s => {
+        if (!q) return true;
+        const parentName = s.parentId && subjectMap.get(s.parentId) ? subjectMap.get(s.parentId).name : '';
+        return s.name.toLowerCase().includes(q) || disc.name.toLowerCase().includes(q) || parentName.toLowerCase().includes(q);
+      });
+
+      if (filteredSubjects.length === 0) return '';
+
+      const allChecked = filteredSubjects.length > 0 && filteredSubjects.every(s => window.__tempPrioritySet.has(s.id));
+
+      const subRows = filteredSubjects.map(sub => {
+        const checked = window.__tempPrioritySet.has(sub.id) ? 'checked' : '';
+        const parentSub = sub.parentId ? subjectMap.get(sub.parentId) : null;
+        return `
+          <label class="rev-priority-sub-item">
+            <input type="checkbox" data-sub-id="${sub.id}" ${checked} onchange="window.__toggleTempPriority('${sub.id}', this.checked)">
+            <span style="font-size:13px;color:var(--text);flex:1;">
+              <strong>${escHtml(sub.name)}</strong>
+              ${parentSub ? `<span class="fs11 text-3" style="margin-left:5px;font-weight:400;">(${escHtml(parentSub.name)})</span>` : ''}
+            </span>
+            ${(sub.tags && sub.tags.length > 0)
+              ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                  ${sub.tags.map(t => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join('')}
+                 </div>`
+              : ''}
+          </label>
+        `;
+      }).join('');
+
+      return `
+        <div class="rev-priority-disc-box">
+          <div class="rev-priority-disc-header">
+            <span style="font-weight:600;font-size:13px;color:var(--primary-text);">${escHtml(disc.name)}</span>
+            <div class="flex items-center gap8">
+              <button type="button" class="btn btn-xs btn-ghost" onclick="window.__toggleDiscAllPriority('${disc.id}', ${!allChecked})">
+                ${allChecked ? 'Desmarcar Todos' : 'Marcar Todos'}
+              </button>
+            </div>
+          </div>
+          <div>
+            ${subRows}
+          </div>
+        </div>
+      `;
+    }).filter(Boolean).join('');
+
+    const count = window.__tempPrioritySet.size;
+    const countBadge = `<span class="pill pill-primary">${count} assunto${count !== 1 ? 's' : ''} prioritário${count !== 1 ? 's' : ''}</span>`;
+
+    return `
+      <div class="modal-title">⭐ Gerenciar Fila Prioritária</div>
+      <div class="modal-sub">
+        Selecione os assuntos de <strong>${escHtml(conc.name)}</strong> que devem compor a Fila Prioritária.
+      </div>
+
+      <div class="flex items-center justify-between gap12 mb12 flex-wrap">
+        <input type="text" id="priority-search-input" class="form-input" placeholder="🔍 Filtrar disciplinas ou assuntos..."
+          value="${escHtml(searchQuery)}" style="margin-bottom:0;flex:1;min-width:200px;"
+          oninput="window.__filterPriorityPicker(this.value)">
+        <div id="priority-picker-count-box">${countBadge}</div>
+      </div>
+
+      <div style="max-height: 48vh; overflow-y: auto; padding-right: 4px; margin-bottom: 16px;">
+        ${discCards || '<div class="empty-state">Nenhum assunto encontrado para a busca.</div>'}
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="window.__savePrioritySelection('${conc.id}')">
+          Salvar Fila Prioritária
+        </button>
+      </div>
+    `;
+  }
+
+  window.__toggleTempPriority = (subId, isChecked) => {
+    if (isChecked) window.__tempPrioritySet.add(subId);
+    else window.__tempPrioritySet.delete(subId);
+    const countBox = document.getElementById('priority-picker-count-box');
+    if (countBox) {
+      const c = window.__tempPrioritySet.size;
+      countBox.innerHTML = `<span class="pill pill-primary">${c} assunto${c !== 1 ? 's' : ''} prioritário${c !== 1 ? 's' : ''}</span>`;
+    }
+  };
+
+  window.__toggleDiscAllPriority = (discId, selectAll) => {
+    const disc = disciplines.find(d => d.id === discId);
+    if (!disc) return;
+    (disc.subjects || []).forEach(s => {
+      if (selectAll) window.__tempPrioritySet.add(s.id);
+      else window.__tempPrioritySet.delete(s.id);
+    });
+    const searchVal = document.getElementById('priority-search-input')?.value || '';
+    openModal(renderPickerBody(searchVal));
+  };
+
+  window.__filterPriorityPicker = (val) => {
+    openModal(renderPickerBody(val));
+    const input = document.getElementById('priority-search-input');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  };
+
+  window.__savePrioritySelection = (concId) => {
+    batchSetSubjectsPriority(concId, window.__tempPrioritySet);
+    closeModal();
+    renderRevisao();
+    renderSidebar();
+    toast(`Fila Prioritária atualizada com ${window.__tempPrioritySet.size} assuntos!`);
+  };
+
+  openModal(renderPickerBody(''));
+}
+
+// ══════════════════════════════════════════════
+// MODAL: CONFIGURAÇÃO DE PARÂMETROS E PESOS
 // ══════════════════════════════════════════════
 
 function openRevisaoConfigModal() {
   const cfg = S.revisaoConfig || {};
   const slotMinutes = cfg.slotMinutes || 40;
   const maxDays = cfg.maxDaysPerDiscipline || 7;
-  const retention = Math.round((cfg.requestRetention || 0.90) * 100);
+  const requestRetention = cfg.requestRetention || 0.90;
   const w = cfg.weights || { urgency: 0.50, difficulty: 0.30, relevance: 0.20 };
 
   openModal(`
-    <div class="modal-title">Configurações do Algoritmo de Revisão</div>
-    <div class="modal-sub">Calibre o tempo diário, travas de molho e pesos do Papirei Score</div>
+    <div class="modal-title">⚙️ Configurações da Revisão & FSRS</div>
+    <div class="modal-sub">Ajuste os parâmetros matemáticos do algoritmo FSRS e do ranking Osíris</div>
 
-    <div class="form-group">
-      <label class="form-label">Tempo Diário da Sessão de Revisão (minutos)</label>
-      <input type="number" class="form-input" id="cfg-slot-minutes" min="10" max="180" value="${slotMinutes}">
-      <span class="fs11 text-3">Tempo recomendado: 40 minutos diários (1 a 2 assuntos).</span>
+    <div class="form-group mb12">
+      <label class="form-label">Duração Padrão da Sessão Diária (Minutos)</label>
+      <input type="number" class="form-input" id="cfg-slot-minutes" min="10" max="180" step="5" value="${slotMinutes}">
+      <span class="form-help">Tempo padrão do cronômetro diário de revisão (ex: 40 min).</span>
     </div>
 
-    <div class="form-group">
-      <label class="form-label">Teto Máximo de Dias sem Revisar (Tempo de Molho)</label>
-      <input type="number" class="form-input" id="cfg-max-days" min="3" max="30" value="${maxDays}">
-      <span class="fs11 text-3">Limite recomendado: 7 dias (mais agressivo) a 15 dias para evitar desconexão de memória.</span>
+    <div class="form-group mb12">
+      <label class="form-label">Limite Máximo de Dias sem Revisar (Tempo de Molho)</label>
+      <input type="number" class="form-input" id="cfg-max-days" min="3" max="30" step="1" value="${maxDays}">
+      <span class="form-help">Após quantos dias sem revisar uma matéria o algoritmo deve aplicar urgência máxima (ex: 7 ou 15 dias).</span>
     </div>
 
-    <div class="form-group">
+    <div class="form-group mb16">
       <label class="form-label">Retenção Biológica Alvo FSRS</label>
       <select class="form-input" id="cfg-retention">
-        <option value="0.80" ${retention === 80 ? 'selected' : ''}>80% (Intervalos mais longos)</option>
-        <option value="0.85" ${retention === 85 ? 'selected' : ''}>85% (Moderado)</option>
-        <option value="0.90" ${retention === 90 ? 'selected' : ''}>90% (Padrão Recomendado)</option>
-        <option value="0.95" ${retention === 95 ? 'selected' : ''}>95% (Super-retenção, mais revisões)</option>
+        <option value="0.80" ${requestRetention === 0.80 ? 'selected' : ''}>80% (Menos revisões diárias)</option>
+        <option value="0.85" ${requestRetention === 0.85 ? 'selected' : ''}>85% (Equilibrado)</option>
+        <option value="0.90" ${requestRetention === 0.90 ? 'selected' : ''}>90% (Recomendado)</option>
+        <option value="0.95" ${requestRetention === 0.95 ? 'selected' : ''}>95% (Alta retenção / Mais revisões)</option>
       </select>
+      <span class="form-help">A probabilidade mínima de você se lembrar do assunto no dia do teste.</span>
     </div>
 
-    <div class="sep my16"></div>
+    <div class="fs13 font-semibold text-1 mb8">⚖️ Calibração de Pesos do Ranking Osíris</div>
 
-    <div class="fs13 font-semibold text-1 mb8">⚖️ Pesos do Algoritmo de Ranqueamento (Papirei Score)</div>
-    <p class="fs11 text-3 mb12">Ajuste o balanceamento entre os critérios estratégicos (Soma recomendada = 100%):</p>
-
-    <div class="form-group">
+    <div class="form-group mb8">
       <div class="flex justify-between fs12 mb4">
-        <span>Urgência Temporal & Esquecimento FSRS (w3):</span>
+        <span>Urgência Temporal & FSRS (w3):</span>
         <strong id="val-w3">${Math.round((w.urgency ?? 0.50) * 100)}%</strong>
       </div>
       <input type="range" class="form-range" id="cfg-w3" min="10" max="80" step="5" value="${Math.round((w.urgency ?? 0.50) * 100)}"
         oninput="document.getElementById('val-w3').innerText = this.value + '%'">
     </div>
 
-    <div class="form-group">
+    <div class="form-group mb8">
       <div class="flex justify-between fs12 mb4">
-        <span>Dificuldade & Taxa de Erros em Questões (w2):</span>
+        <span>Dificuldade & Taxa de Erro (w2):</span>
         <strong id="val-w2">${Math.round((w.difficulty ?? 0.30) * 100)}%</strong>
       </div>
-      <input type="range" class="form-range" id="cfg-w2" min="10" max="80" step="5" value="${Math.round((w.difficulty ?? 0.30) * 100)}"
+      <input type="range" class="form-range" id="cfg-w2" min="10" max="60" step="5" value="${Math.round((w.difficulty ?? 0.30) * 100)}"
         oninput="document.getElementById('val-w2').innerText = this.value + '%'">
     </div>
 
@@ -589,6 +1108,42 @@ function updateModalTimerDisplay() {
 // ══════════════════════════════════════════════
 
 function registerGlobalHandlers() {
+  window.__setRevisaoTab = (tab) => {
+    currentTab = tab;
+    renderRevisao();
+  };
+
+  window.__openBancoAssuntos = () => {
+    viewMode = 'banco';
+    bancoSearchQuery = '';
+    bancoFilter = 'all';
+    renderRevisao();
+  };
+
+  window.__closeBancoAssuntos = () => {
+    viewMode = 'main';
+    renderRevisao();
+  };
+
+  window.__setBancoFilter = (f) => {
+    bancoFilter = f;
+    renderRevisao();
+  };
+
+  window.__searchBancoAssuntos = (q) => {
+    bancoSearchQuery = q;
+    renderRevisao();
+    const input = document.getElementById('banco-search-input');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  };
+
+  window.__openPriorityPickerModal = () => {
+    openPriorityPickerModal();
+  };
+
   window.__selectRevisaoConcurso = (concId) => {
     if (!S.revisaoConfig) S.revisaoConfig = {};
     S.revisaoConfig.selectedConcursoId = concId;
@@ -674,6 +1229,43 @@ function registerGlobalHandlers() {
     updateModalTimerDisplay();
   };
 
+  window.__confirmModalQuestions = () => {
+    const total = parseInt(document.getElementById('rev-stat-total')?.value, 10) || 0;
+    let correct = parseInt(document.getElementById('rev-stat-correct')?.value, 10) || 0;
+    if (correct > total) correct = total;
+
+    if (total <= 0) {
+      toast('Informe o total de questões para confirmar.', 'error');
+      return;
+    }
+
+    modalSavedQuestionStats = {
+      total,
+      correct,
+      errors: []
+    };
+
+    const errors = total - correct;
+    const accRate = Math.round((correct / total) * 100);
+
+    const formBox = document.getElementById('rev-questions-form');
+    const savedBox = document.getElementById('rev-questions-saved-view');
+    const summaryText = document.getElementById('rev-questions-saved-summary');
+    if (formBox) formBox.style.display = 'none';
+    if (savedBox) savedBox.style.display = 'block';
+    if (summaryText) {
+      summaryText.innerHTML = `<strong>${total} questões</strong> (${correct} acertos / ${errors} erros · <strong>${accRate}%</strong>)`;
+    }
+    toast('Informações salvas com sucesso!');
+  };
+
+  window.__editModalQuestions = () => {
+    const formBox = document.getElementById('rev-questions-form');
+    const savedBox = document.getElementById('rev-questions-saved-view');
+    if (formBox) formBox.style.display = 'block';
+    if (savedBox) savedBox.style.display = 'none';
+  };
+
   window.__calcRevErrorRate = () => {
     const total = parseInt(document.getElementById('rev-stat-total')?.value, 10) || 0;
     const correct = parseInt(document.getElementById('rev-stat-correct')?.value, 10) || 0;
@@ -690,30 +1282,201 @@ function registerGlobalHandlers() {
     }
   };
 
+  window.__revealEvaluationButtons = () => {
+    const initBtn = document.getElementById('rev-modal-initial-btn');
+    const ratingsBox = document.getElementById('rev-modal-ratings-container');
+    if (initBtn) initBtn.style.display = 'none';
+    if (ratingsBox) {
+      ratingsBox.style.display = 'block';
+      ratingsBox.classList.add('animate-float-in');
+    }
+  };
+
   window.__submitReviewRating = (concId, discId, subId, rating) => {
-    const totalQ = parseInt(document.getElementById('rev-stat-total')?.value, 10) || 0;
-    const correctQ = parseInt(document.getElementById('rev-stat-correct')?.value, 10) || 0;
-    const errTitle = document.getElementById('rev-error-title')?.value?.trim();
-    const errObs = document.getElementById('rev-error-obs')?.value?.trim();
+    const conc = getConcursoById(concId);
+    const disc = (conc?.disciplines || []).find(d => d.id === discId);
+    const subject = (disc?.subjects || []).find(s => s.id === subId);
+    if (!subject) return toast('Assunto não encontrado', 'error');
+
+    // Save snapshot for Undo
+    currentReviewSnapshot = {
+      concId, discId, subId,
+      fsrs: JSON.parse(JSON.stringify(subject.fsrs || {})),
+      metrics: subject.metrics ? JSON.parse(JSON.stringify(subject.metrics)) : null,
+      studiedDates: subject.studiedDates ? [...subject.studiedDates] : [],
+      savedQuestions: modalSavedQuestionStats ? { ...modalSavedQuestionStats } : null
+    };
+
+    // If questions were entered in input fields even without clicking confirm button, capture them
+    const totalInput = parseInt(document.getElementById('rev-stat-total')?.value, 10) || 0;
+    const correctInput = parseInt(document.getElementById('rev-stat-correct')?.value, 10) || 0;
+    const totalQ = modalSavedQuestionStats ? modalSavedQuestionStats.total : totalInput;
+    const correctQ = modalSavedQuestionStats ? modalSavedQuestionStats.correct : Math.min(correctInput, totalInput);
 
     const questionStats = totalQ > 0 ? {
       total: totalQ,
-      correct: Math.min(correctQ, totalQ),
-      errors: errTitle ? [{ titulo: errTitle, obs: errObs }] : []
-    } : (errTitle ? { total: 0, correct: 0, errors: [{ titulo: errTitle, obs: errObs }] } : null);
+      correct: correctQ,
+      errors: []
+    } : null;
 
     const result = recordSubjectReview(concId, discId, subId, rating, questionStats);
 
+    // Stop timer immediately and compute time spent
     if (activeTimer) clearInterval(activeTimer);
     timerRunning = false;
 
-    closeModal();
+    const timerElapsed = Math.max(0, modalTimerInitialSeconds - timerSecondsRemaining);
+    const clockElapsed = Math.max(0, Math.floor((Date.now() - (modalSessionStartTime || Date.now())) / 1000));
+    const totalTimeSeconds = timerElapsed > 0 ? timerElapsed : clockElapsed;
+
+    let formattedTime = 'Menos de 1 min';
+    let timeSub = 'Sessão rápida';
+    if (totalTimeSeconds >= 60) {
+      const m = Math.floor(totalTimeSeconds / 60);
+      const s = totalTimeSeconds % 60;
+      formattedTime = s > 0 ? `${m} min e ${s}s` : `${m} min`;
+      timeSub = 'Foco dedicado no assunto';
+    } else if (totalTimeSeconds > 0) {
+      formattedTime = `${totalTimeSeconds} segundos`;
+      timeSub = 'Revisão relâmpago';
+    }
+
+    // Parse newly calculated next review date
+    let formattedDate = 'Em breve';
+    let weekday = '';
+    if (result.fsrs?.nextReview) {
+      const cleanDateStr = String(result.fsrs.nextReview).split('T')[0];
+      const parts = cleanDateStr.split('-');
+      if (parts.length === 3) {
+        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
+        const daysOfWeek = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+        weekday = daysOfWeek[d.getDay()];
+      }
+    }
+    const scheduledDays = result.fsrs?.scheduledDays || 1;
+    const daysLabel = scheduledDays === 1 ? 'em 1 dia' : `em ${scheduledDays} dias`;
+
+    // Transform flashcard into concluded state
+    const cardEl = document.getElementById('rev-modal-flashcard');
+    if (cardEl) {
+      cardEl.innerHTML = `
+        <div class="rev-modal-concluded-box animate-scale-in">
+          <div class="rev-modal-concluded-icon">🎉</div>
+          <div class="rev-modal-concluded-title">Assunto revisado com sucesso!</div>
+          <div class="rev-modal-concluded-desc">
+            Você irá ver este assunto novamente no dia:
+          </div>
+          <div class="rev-modal-concluded-date">
+            🗓️ ${formattedDate} ${weekday ? `(${weekday})` : ''} <span class="rev-modal-concluded-days">· ${daysLabel}</span>
+          </div>
+          <div class="rev-modal-concluded-stats">
+            Estabilidade FSRS: <strong>${(result.fsrs?.stability || 0).toFixed(1)} dias</strong> · Retenção estimada: <strong>${Math.round((result.fsrs?.retrievability ?? 1) * 100)}%</strong>
+          </div>
+        </div>
+      `;
+    }
+
+    // Hide rating buttons and show Undo / Close actions
+    const ratingsBox = document.getElementById('rev-modal-ratings-container');
+    if (ratingsBox) ratingsBox.style.display = 'none';
+
+    const initialBtn = document.getElementById('rev-modal-initial-btn');
+    if (initialBtn) initialBtn.style.display = 'none';
+
+    const concludedActions = document.getElementById('rev-modal-concluded-actions');
+    if (concludedActions) {
+      concludedActions.style.display = 'block';
+      concludedActions.innerHTML = `
+        <div class="flex items-center justify-center gap12 flex-wrap animate-float-in">
+          <button class="btn btn-sm btn-ghost rev-btn-undo" onclick="window.__undoReview('${concId}', '${discId}', '${subId}')">
+            ↩️ Desfazer revisão
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="window.__closeModal(); window.__refreshRevisao();" style="border-radius:var(--radius-pill);padding:8px 24px;font-weight:700;">
+            Concluir & Fechar ✓
+          </button>
+        </div>
+      `;
+    }
+
+    // HIDE lower timer & question panels and SHOW session summary panel
+    const lowerPanels = document.getElementById('rev-modal-lower-panels');
+    if (lowerPanels) lowerPanels.style.display = 'none';
+
+    const summaryPanel = document.getElementById('rev-modal-session-summary-panel');
+    if (summaryPanel) {
+      summaryPanel.style.display = 'block';
+      const errQ = Math.max(0, totalQ - correctQ);
+      const accRate = totalQ > 0 ? Math.round((correctQ / totalQ) * 100) : 0;
+
+      const questionsCardHtml = totalQ > 0 ? `
+        <div class="rev-summary-card-value mb4" style="font-size:14px;">${totalQ} questões feitas</div>
+        <div class="rev-summary-metrics-stack mb6">
+          <div>🟢 Acertos: <strong style="color:var(--success);font-size:14px;">${correctQ}</strong></div>
+          <div>🔴 Erros: <strong style="color:var(--danger);font-size:14px;">${errQ}</strong></div>
+          <div>Aproveitamento: <strong style="color:var(--primary-text);font-size:14px;">${accRate}%</strong></div>
+        </div>
+        <div class="rev-summary-card-note mt4">
+          Os dados de resolução foram incorporados aos agendamentos futuros.
+        </div>
+      ` : `
+        <div class="rev-summary-card-value" style="font-size:13px;color:var(--text-3);">Sem questões registradas</div>
+        <div class="rev-summary-card-sub" style="font-size:11.5px;margin-bottom:6px;">Revisão teórica / flashcard puro</div>
+        <div class="rev-summary-card-note mt4">
+          Os agendamentos futuros serão calculados com base na fixação.
+        </div>
+      `;
+
+      summaryPanel.innerHTML = `
+        <div class="rev-modal-summary-panel animate-scale-in">
+          <div class="rev-summary-header">
+            <span>📋 Resumo de Desempenho da Sessão</span>
+          </div>
+          <div class="rev-summary-grid">
+            <div class="rev-summary-card">
+              <div class="rev-summary-card-icon">⏱️</div>
+              <div class="rev-summary-card-label">Tempo de Revisão</div>
+              <div class="rev-summary-card-value" style="font-size:16px;margin:4px 0;">${formattedTime}</div>
+              <div class="rev-summary-card-sub" style="font-size:12px;margin-bottom:6px;">Você levou ${formattedTime} para revisar esse assunto.</div>
+              <div class="rev-summary-card-note mt4">
+                Sessão registrada no seu histórico de estudos.
+              </div>
+            </div>
+            <div class="rev-summary-card">
+              <div class="rev-summary-card-icon">📊</div>
+              <div class="rev-summary-card-label">Questões Resolvidas</div>
+              ${questionsCardHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // Update background data
     renderRevisao();
     renderSidebar();
 
     const ratingNames = { [RATING.AGAIN]: 'Errei', [RATING.HARD]: 'Difícil', [RATING.GOOD]: 'Bom', [RATING.EASY]: 'Fácil' };
-    const nextDays = result.fsrs?.scheduledDays || 1;
-    toast(`Revisão salva (${ratingNames[rating]}) · Próxima em ${nextDays} dia${nextDays !== 1 ? 's' : ''}!`);
+    toast(`Revisão registrada (${ratingNames[rating]}) · Agendado para ${formattedDate}!`);
+  };
+
+  window.__undoReview = (concId, discId, subId) => {
+    if (currentReviewSnapshot) {
+      undoSubjectReview(concId, discId, subId, currentReviewSnapshot);
+      currentReviewSnapshot = null;
+      toast('Avaliação desfeita! Escolha uma nova nota.');
+      openExecuteReviewModal(concId, discId, subId);
+      setTimeout(() => {
+        window.__revealEvaluationButtons();
+      }, 80);
+      renderRevisao();
+      renderSidebar();
+    }
+  };
+
+  window.__refreshRevisao = () => {
+    renderRevisao();
+    renderSidebar();
   };
 }
 

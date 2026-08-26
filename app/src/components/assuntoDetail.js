@@ -15,6 +15,7 @@ import { openModal, closeModal, toast } from './modal.js';
 import { renderDisciplineDetail } from './disciplinaDetail.js';
 
 let currentContext = { concId: null, discId: null, subId: null, fromSource: 'disciplinas' };
+let activeSubjectTab = 'params'; // 'params' | 'metrics'
 let activeSlideIndex = 0; // 0: DSR Overview, 1: Forgetting Curve, 2: Stability Growth, 3: History Table
 
 export function renderSubjectDetail(concId, discId, subId, fromSource = 'disciplinas') {
@@ -119,8 +120,12 @@ export function renderSubjectDetail(concId, discId, subId, fromSource = 'discipl
     `;
   }).join('');
 
+  const isSubtopic = Boolean(sub.parentId || (sub.depth && sub.depth > 0));
+  const parentSubject = isSubtopic ? disc.subjects?.find(s => s.id === sub.parentId) : null;
+  const entityName = isSubtopic ? 'Subtópico' : 'Assunto';
+
   const slideTitles = [
-    '📊 1. Visão Geral & Métricas FSRS',
+    '📊 1. Visão Geral & Métricas',
     '📈 2. Curva de Retenção',
     '⏳ 3. Evolução da Memória',
     '📋 4. Histórico de Sessões',
@@ -130,37 +135,47 @@ export function renderSubjectDetail(concId, discId, subId, fromSource = 'discipl
     ? disc.tags.map(t => `<span class="papirei-tag" title="Tag da disciplina">📖 ${escHtml(t)}</span>`).join('')
     : '';
 
+  // Breadcrumb HTML
+  const breadcrumbPathHTML = isSubtopic
+    ? `<span>📁 ${escHtml(conc.name)}</span> <span style="opacity:0.4;">›</span> <span>📖 ${escHtml(disc.name)}</span> <span style="opacity:0.4;">›</span> <span>📑 ${escHtml(parentSubject?.name || 'Assunto Principal')}</span> <span style="opacity:0.4;">›</span> <span>📄 <strong>${escHtml(sub.name)}</strong> <span class="pill pill-pending" style="font-size:10px;margin-left:4px;padding:2px 6px;">Subtópico</span></span>`
+    : `<span>📁 ${escHtml(conc.name)}</span> <span style="opacity:0.4;">›</span> <span>📖 ${escHtml(disc.name)}</span> <span style="opacity:0.4;">›</span> <span>📑 <strong>${escHtml(sub.name)}</strong></span>`;
+
+  const lastReviewDateValue = sub.fsrs?.lastReview
+    ? String(sub.fsrs.lastReview).split('T')[0]
+    : (sub.studiedDates && sub.studiedDates.length > 0 ? String(sub.studiedDates[sub.studiedDates.length - 1]).split('T')[0] : '');
+
   container.innerHTML = `
-    <div class="animate-float-in" style="width:100%;">
-      <!-- Breadcrumb & Top Action -->
-      <div class="flex items-center justify-between mb24 flex-wrap gap16">
-        <button class="btn btn-sm btn-ghost" onclick="window.__goBackFromSubject()" style="font-weight:600;padding:8px 16px;">
-          ← Voltar
+    <div class="detail-view-wrapper">
+      <!-- Top Nav Bar -->
+      <div class="detail-nav-bar">
+        <button class="detail-back-btn" onclick="window.__goBackFromSubject()">
+          <span style="font-size:14px;">←</span> Voltar
         </button>
-        <div class="fs13 text-3" style="background:rgba(255,255,255,0.03);padding:8px 18px;border-radius:var(--radius-full);border:1px solid var(--border);">
-          📁 ${escHtml(conc.name)} &nbsp;›&nbsp; 📖 ${escHtml(disc.name)} &nbsp;›&nbsp; 📑 <strong style="color:var(--text);">${escHtml(sub.name)}</strong>
+        <div class="detail-breadcrumb-pill">
+          ${breadcrumbPathHTML}
         </div>
       </div>
 
-      <!-- Main Subject Card -->
-      <div class="card mb28 p28" style="border-left: 5px solid var(--b1);">
-        <div class="flex items-center justify-between gap20 flex-wrap">
-          <div style="flex:1;min-width:320px;">
-            <div class="flex items-center gap12 mb8 flex-wrap">
-              <span class="fs12 text-3 fw600 uppercase" style="letter-spacing:0.06em;">Nome do Assunto</span>
-              <span class="pill ${isFinished ? 'pill-done' : 'pill-pending'}" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:4px 10px;">
-                ${isFinished ? '✓ Finalizado no Edital' : 'Em Aberto'}
+      <!-- Hero Identity Card (Bento Master) -->
+      <div class="detail-hero-card ${isSubtopic ? 'is-subtopic' : ''}">
+        <div class="detail-hero-layout">
+          <div class="detail-hero-content">
+            <div class="detail-bento-label mb14">
+              <div class="flex items-center gap12 flex-wrap">
+                <span>${isSubtopic ? 'Identificação do Subtópico' : 'Identificação do Assunto'}</span>
+                ${isSubtopic ? `<span class="pill pill-pending" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:4px 12px;background:rgba(212,148,60,0.18);color:var(--primary-text);border:1px solid rgba(212,148,60,0.35);">📄 Subtópico</span>` : `<span class="pill pill-b1" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:4px 12px;">📑 Assunto Principal</span>`}
+              </div>
+              <span class="pill ${isFinished ? 'pill-done' : 'pill-pending'}" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:4px 12px;">
+                ${isFinished ? '✓ Concluído no Edital' : 'Em Aberto'}
               </span>
-              ${discTagsHTML}
             </div>
-            <input class="form-input" id="subject-detail-name" value="${escHtml(sub.name)}"
-              placeholder="Nome do assunto"
-              style="font-size:22px;font-weight:700;font-family:var(--font-heading);background:rgba(255,255,255,0.04);padding:12px 18px;width:100%;"
+            <input class="detail-title-input" id="subject-detail-name" value="${escHtml(sub.name)}"
+              placeholder="Nome do ${entityName.toLowerCase()}"
               onchange="window.__saveSubjectName(this.value)">
 
-            <!-- Tags do Assunto (Edição Rápida) -->
-            <div class="mt16">
-              <div class="fs12 text-3 fw600 uppercase mb6" style="letter-spacing:0.05em;">🏷️ Tags do Assunto</div>
+            <!-- Tags do Assunto / Subtópico -->
+            <div class="mt24">
+              <div class="fs11 text-3 fw700 uppercase mb8" style="letter-spacing:0.09em;">🏷️ Tags do ${entityName}</div>
               <div class="tag-chips-container" id="sub-tag-chips-box" onclick="document.getElementById('sub-param-tags-input')?.focus()">
                 ${(sub.tags || []).map((t, ti) => `
                   <span class="tag-chip tag-chip-subject">
@@ -169,201 +184,374 @@ export function renderSubjectDetail(concId, discId, subId, fromSource = 'discipl
                   </span>
                 `).join('')}
                 <input class="tag-chip-input" id="sub-param-tags-input"
-                  placeholder="${(sub.tags || []).length === 0 ? 'Adicionar tag (ex: Art. 5º, Doutrina, Súmulas - tecle Enter)' : 'Adicionar tag...'}"
+                  placeholder="${(sub.tags || []).length === 0 ? `Adicionar tags ao ${entityName.toLowerCase()} (ex: Art. 5º, Doutrina, Jurisprudência - Enter)` : 'Adicionar tag...'}"
                   onkeydown="window.__handleSubjectTagInputKey(event)">
               </div>
             </div>
           </div>
 
-          <div class="flex items-center gap14 flex-wrap">
-            <button class="btn ${isFinished ? 'btn-ghost' : 'btn-success'}" onclick="window.__toggleSubjectFinishedInDetail()" style="padding:12px 22px;font-size:14px;font-weight:700;">
-              ${isFinished ? 'Desmarcar Finalização' : '✓ Marcar como Finalizado'}
+          <div class="detail-hero-actions">
+            <button class="btn btn-primary" onclick="window.__saveSubjectAllParams()" style="padding:14px 28px;font-size:14px;font-weight:700;border-radius:var(--radius-pill);box-shadow:0 6px 20px rgba(212,148,60,0.35);white-space:nowrap;">
+              💾 Salvar Parâmetros
             </button>
-            <button class="btn btn-primary" onclick="window.__openExecuteReviewModalFromDetail()" style="padding:12px 24px;font-size:14px;font-weight:700;">
-              ✍️ Registrar Revisão / Questões
+            <button class="btn ${isFinished ? 'btn-ghost' : 'btn-success'}" onclick="window.__toggleSubjectFinishedInDetail()" style="padding:14px 24px;font-size:14px;font-weight:700;border-radius:var(--radius-pill);white-space:nowrap;">
+              ${isFinished ? 'Desmarcar Conclusão' : '✓ Marcar Finalizado'}
+            </button>
+            <button class="btn btn-ghost" onclick="window.__openExecuteReviewModalFromDetail()" style="padding:14px 24px;font-size:14px;font-weight:700;border-radius:var(--radius-pill);white-space:nowrap;border:1px solid var(--border-strong);">
+              ✍️ Revisar Agora
             </button>
           </div>
         </div>
       </div>
 
-      <!-- GALLERY CONTROLS & SLIDE SELECTOR -->
-      <div class="card p16 mb28" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);">
-        <div class="flex items-center justify-between flex-wrap gap16">
-          <!-- Gallery Pills -->
-          <div class="flex items-center gap10 flex-wrap">
+      <!-- Main Segmented Tabs Navigation -->
+      <div class="flex items-center justify-between gap20 mb36 flex-wrap">
+        <div class="detail-segmented-nav">
+          <button class="detail-segmented-btn ${activeSubjectTab === 'params' ? 'active' : ''}"
+            onclick="window.__setSubjectTab('params')">
+            ⚙️ Parâmetros Estratégicos
+          </button>
+          <button class="detail-segmented-btn ${activeSubjectTab === 'metrics' ? 'active' : ''}"
+            onclick="window.__setSubjectTab('metrics')">
+            📊 Análise de Métricas
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 1: PARÂMETROS ESTRATÉGICOS -->
+      <div id="sub-tab-params" style="display:${activeSubjectTab === 'params' ? 'block' : 'none'};">
+        <div class="detail-section-card">
+          <div class="detail-section-title">
+            <span>⚙️ Parâmetros Estratégicos do ${entityName}</span>
+          </div>
+          <p class="detail-section-sub">
+            Calibre a data da última revisão prévia, relevância no edital e domínio deste ${entityName.toLowerCase()} para que o algoritmo Osíris e o FSRS ajustem as prioridades e intervalos com máxima precisão.
+          </p>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(340px, 1fr));gap:36px 32px;">
+            <!-- 1. Data da Última Revisão / Estudo -->
+            <div class="form-group mb0">
+              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <span>🗓️ Última Revisão / Estudo Realizado</span>
+                <span class="text-3 fw500 font-mono fs12">Data FSRS</span>
+              </label>
+              <input class="detail-input-field" type="date" id="sub-param-last-review"
+                value="${lastReviewDateValue}" style="color-scheme:dark;">
+              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">
+                Informe a data em que revisou pela última vez. Datas mais antigas aumentam o tempo sem contato e elevam a urgência no algoritmo.
+              </span>
+            </div>
+
+            <!-- 2. Relevância / Incidência do Assunto no Edital (%) -->
+            <div class="form-group mb0">
+              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <span>⚖️ Relevância no Edital / Banca (%)</span>
+                <span class="text-3 fw500 font-mono fs12">0 a 100%</span>
+              </label>
+              <input class="detail-input-field" type="number" id="sub-param-weight" min="0" max="100" step="1"
+                value="${sub.weight != null ? sub.weight : ''}" placeholder="Ex: 20 (alta relevância / cobrança frequente)">
+              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">
+                Proporção ou peso estimado deste tópico na prova. Tópicos de maior relevância ganham prioridade nas recomendações.
+              </span>
+            </div>
+
+            <!-- 3. Afinidade Inicial / Domínio Prévio -->
+            <div class="form-group mb0">
+              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <span>🎯 Afinidade Inicial / Domínio Prévio</span>
+                <span class="text-3 fw500 font-mono fs12">Dificuldade D₀</span>
+              </label>
+              <select class="detail-input-field" id="sub-param-difficulty">
+                <option value="easy" ${sub.difficultyBaseline === 'easy' ? 'selected' : ''}>🟢 Alta Afinidade (Conteúdo Dominado / Fácil)</option>
+                <option value="medium" ${(!sub.difficultyBaseline || sub.difficultyBaseline === 'medium') ? 'selected' : ''}>🟡 Média Afinidade (Domínio Intermediário / Padrão)</option>
+                <option value="hard" ${sub.difficultyBaseline === 'hard' ? 'selected' : ''}>🔴 Baixa Afinidade (Tópico Complexo / Difícil)</option>
+              </select>
+              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">
+                Ponto de partida da dificuldade no algoritmo antes de acumular histórico de questões.
+              </span>
+            </div>
+
+            <!-- 4. Fila Prioritária de Revisão -->
+            <div class="form-group mb0">
+              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <span>⭐ Fila Prioritária de Revisão</span>
+                <span class="pill ${sub.isPriority ? 'pill-primary' : 'pill-pending'}" style="font-size:10.5px;font-weight:700;">
+                  ${sub.isPriority ? 'Prioritário' : 'Normal'}
+                </span>
+              </label>
+              <div style="display:flex;align-items:center;gap:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px 18px;">
+                <input type="checkbox" id="sub-param-is-priority" ${sub.isPriority ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--primary);cursor:pointer;">
+                <label for="sub-param-is-priority" style="font-size:13px;color:var(--text);cursor:pointer;flex:1;">
+                  Fixar este ${entityName.toLowerCase()} na <strong>Fila Prioritária</strong> de revisões diárias
+                </label>
+              </div>
+              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">
+                Assuntos prioritários recebem atenção prioritária independente da temperatura global da matéria.
+              </span>
+            </div>
+
+            <!-- 5. Histórico Prévio de Questões -->
+            <div class="form-group mb0" style="grid-column:1 / -1;">
+              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <span>📊 Histórico de Questões Externas (Opcional)</span>
+                <span class="text-3 fw500 font-mono fs12">Bancos de Questões</span>
+              </label>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;">
+                <div>
+                  <div class="fs12 text-2 mb6">Total de Questões Feitas:</div>
+                  <input class="detail-input-field" type="number" id="sub-param-total-q" min="0" step="1"
+                    value="${metrics.totalQuestions || ''}" placeholder="Ex: 40">
+                </div>
+                <div>
+                  <div class="fs12 text-2 mb6">Quantidade de Acertos:</div>
+                  <input class="detail-input-field" type="number" id="sub-param-correct-q" min="0" step="1"
+                    value="${metrics.correctQuestions || ''}" placeholder="Ex: 32">
+                </div>
+              </div>
+              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">
+                Preencha caso já tenha resolvido questões deste assunto em bancos externos. O Osíris calculará a taxa de erro real imediatamente.
+              </span>
+            </div>
+          </div>
+
+          <div class="mt36 pt24 flex items-center justify-end gap14 flex-wrap" style="border-top:1px solid rgba(255,255,255,0.06);">
+            <button class="btn btn-primary" onclick="window.__saveSubjectAllParams()" style="padding:14px 32px;font-size:14.5px;font-weight:700;border-radius:var(--radius-pill);box-shadow:0 6px 20px rgba(212,148,60,0.35);">
+              💾 Salvar Parâmetros do ${entityName}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: ANÁLISE DE MÉTRICAS (GALLERY 4 SLIDES) -->
+      <div id="sub-tab-metrics" style="display:${activeSubjectTab === 'metrics' ? 'block' : 'none'};">
+        <!-- Floating Segmented Gallery Navigation -->
+        <div class="flex items-center justify-between gap20 mb36 flex-wrap">
+          <div class="detail-segmented-nav">
             ${slideTitles.map((title, idx) => `
-              <button class="btn ${activeSlideIndex === idx ? 'btn-primary' : 'btn-ghost'}"
-                onclick="window.__setSubjectGallerySlide(${idx})"
-                style="border-radius:var(--radius-full);padding:8px 20px;font-size:13px;font-weight:600;">
+              <button class="detail-segmented-btn ${activeSlideIndex === idx ? 'active' : ''}"
+                onclick="window.__setSubjectGallerySlide(${idx})">
                 ${title}
               </button>
             `).join('')}
           </div>
 
-          <!-- Carousel Controls -->
-          <div class="flex items-center gap14 flex-shrink-0">
-            <span class="fs13 text-3 fw700">Slide ${activeSlideIndex + 1} de 4</span>
+          <div class="flex items-center gap16 flex-shrink-0">
+            <span class="fs12 text-3 fw700 font-mono">Slide ${activeSlideIndex + 1} / 4</span>
             <div class="flex items-center gap8">
-              <button class="btn btn-sm btn-ghost" onclick="window.__prevSubjectGallerySlide()" title="Slide Anterior" style="padding:6px 14px;" ${activeSlideIndex === 0 ? 'disabled style="opacity:0.3"' : ''}>
-                ◀ Anterior
+              <button class="detail-back-btn" onclick="window.__prevSubjectGallerySlide()" title="Slide Anterior" style="padding:8px 14px;border-radius:var(--radius-pill);" ${activeSlideIndex === 0 ? 'disabled style="opacity:0.3"' : ''}>
+                ◀
               </button>
-              <button class="btn btn-sm btn-ghost" onclick="window.__nextSubjectGallerySlide()" title="Próximo Slide" style="padding:6px 14px;" ${activeSlideIndex === 3 ? 'disabled style="opacity:0.3"' : ''}>
-                Próximo ▶
+              <button class="detail-back-btn" onclick="window.__nextSubjectGallerySlide()" title="Próximo Slide" style="padding:8px 14px;border-radius:var(--radius-pill);" ${activeSlideIndex === 3 ? 'disabled style="opacity:0.3"' : ''}>
+                ▶
               </button>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- GALLERY SLIDES CONTAINER -->
-
-      <!-- SLIDE 0: VISÃO GERAL & MÉTRICAS DSR -->
-      <div id="gallery-slide-0" style="display:${activeSlideIndex === 0 ? 'block' : 'none'};">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:20px;margin-bottom:28px;">
-          <!-- Retrievability -->
-          <div class="card p24" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);">
-            <div class="flex items-center justify-between mb8">
-              <span class="fs12 text-3 fw600 uppercase">🧠 Retenção Hoje</span>
-              <span class="pill" style="font-size:12px;background:rgba(255,255,255,0.06);color:${retStatusColor};font-weight:700;padding:3px 8px;">${rPct}%</span>
+        <!-- SLIDE 0: VISÃO GERAL & MÉTRICAS FSRS -->
+        <div id="gallery-slide-0" style="display:${activeSlideIndex === 0 ? 'block' : 'none'};">
+          <!-- Bento 4-Quadrant Matrix -->
+          <div class="detail-bento-grid">
+            <!-- 1. Retenção Hoje -->
+            <div class="detail-bento-card">
+              <div class="detail-bento-label">
+                <span>🧠 Retenção Hoje</span>
+                <span class="pill" style="font-size:11px;background:rgba(255,255,255,0.06);color:${retStatusColor};font-weight:700;">${rPct}%</span>
+              </div>
+              <div>
+                <div class="detail-bento-value" style="color:${retStatusColor};">${rPct}%</div>
+                <div class="detail-bento-sub">${retStatusText}</div>
+              </div>
+              <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
+                <div style="width:${Math.min(rPct, 100)}%;height:100%;background:${retStatusColor};transition:width 0.3s var(--ease);"></div>
+              </div>
             </div>
-            <div class="fs32 fw700 mt4" style="color:${retStatusColor};">${rPct}%</div>
-            <div class="fs13 mt6" style="color:var(--text-2);">${retStatusText}</div>
-            <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:3px;overflow:hidden;">
-              <div style="width:${Math.min(rPct, 100)}%;height:100%;background:${retStatusColor};transition:width 0.3s var(--ease);"></div>
+
+            <!-- 2. Estabilidade da Memória -->
+            <div class="detail-bento-card">
+              <div class="detail-bento-label">
+                <span>⏳ Estabilidade da Memória</span>
+                <span class="fs11 text-3 fw700 font-mono">FSRS</span>
+              </div>
+              <div>
+                <div class="detail-bento-value" style="color:var(--primary-text);">${fsrs.stability > 0 ? `${fsrs.stability} dias` : '—'}</div>
+                <div class="detail-bento-sub">Tempo estimado para a retenção permanecer acima de 90%</div>
+              </div>
+              <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
+                <div style="width:${Math.min((fsrs.stability || 0) * 3, 100)}%;height:100%;background:var(--primary);transition:width 0.3s var(--ease);"></div>
+              </div>
+            </div>
+
+            <!-- 3. Dificuldade Estimada -->
+            <div class="detail-bento-card">
+              <div class="detail-bento-label">
+                <span>⚡ Dificuldade Estimada</span>
+                <span class="fs11 text-3 fw700 font-mono">1 a 10</span>
+              </div>
+              <div>
+                <div class="detail-bento-value" style="color:var(--text);">${fsrs.difficulty > 0 ? `${fsrs.difficulty.toFixed(1)} <span style="font-size:18px;color:var(--text-3);font-weight:500;">/ 10</span>` : '—'}</div>
+                <div class="detail-bento-sub">Ajustada a cada revisão de acordo com seus acertos</div>
+              </div>
+              <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
+                <div style="width:${(fsrs.difficulty || 0) * 10}%;height:100%;background:var(--amber);transition:width 0.3s var(--ease);"></div>
+              </div>
+            </div>
+
+            <!-- 4. Próxima Revisão -->
+            <div class="detail-bento-card">
+              <div class="detail-bento-label">
+                <span>📅 Próxima Revisão</span>
+                <span class="fs11 text-3 fw700 font-mono">${fsrs.reps || 0} revs</span>
+              </div>
+              <div>
+                <div class="detail-bento-value" style="color:var(--text);font-size:24px;">
+                  ${fsrs.nextReview ? new Date(fsrs.nextReview + 'T12:00:00').toLocaleDateString('pt-BR') : 'Não agendada'}
+                </div>
+                <div class="detail-bento-sub">
+                  ${fsrs.reps > 0 ? `${fsrs.reps} revisões realizadas · ${fsrs.lapses} erros registrados` : 'Aguardando primeira sessão de revisão'}
+                </div>
+              </div>
+              <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
+                <div style="width:${fsrs.reps > 0 ? 100 : 0}%;height:100%;background:var(--b1);transition:width 0.3s var(--ease);"></div>
+              </div>
             </div>
           </div>
 
-          <!-- Stability -->
-          <div class="card p24" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);">
-            <div class="fs12 text-3 fw600 uppercase mb8">⏳ Estabilidade Biológica</div>
-            <div class="fs32 fw700 mt4" style="color:var(--primary-text);">${fsrs.stability > 0 ? `${fsrs.stability} dias` : '—'}</div>
-            <div class="fs13 mt6 text-2">Tempo que a retenção permanece acima de 90%</div>
-          </div>
-
-          <!-- Difficulty -->
-          <div class="card p24" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);">
-            <div class="fs12 text-3 fw600 uppercase mb8">⚡ Dificuldade FSRS</div>
-            <div class="fs32 fw700 mt4" style="color:var(--text);">${fsrs.difficulty > 0 ? `${fsrs.difficulty.toFixed(1)} / 10` : '—'}</div>
-            <div class="fs13 mt6 text-2">Calibrada a cada resposta no algoritmo</div>
-          </div>
-
-          <!-- Next Review -->
-          <div class="card p24" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);">
-            <div class="fs12 text-3 fw600 uppercase mb8">📅 Próxima Revisão</div>
-            <div class="fs26 fw700 mt4" style="color:var(--text);">
-              ${fsrs.nextReview ? new Date(fsrs.nextReview + 'T12:00:00').toLocaleDateString('pt-BR') : 'Não agendada'}
+          <!-- Question Performance Bento Card -->
+          <div class="detail-section-card">
+            <div class="detail-section-title">
+              <span>📊 Desempenho em Questões Deste ${entityName}</span>
             </div>
-            <div class="fs13 mt6 text-2">
-              ${fsrs.reps > 0 ? `${fsrs.reps} revisões · ${fsrs.lapses} falhas` : 'Aguardando primeira sessão'}
+            <p class="detail-section-sub">
+              Histórico consolidado de exercícios resolvidos especificamente neste tópico.
+            </p>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:28px;">
+              <!-- Total Resolvidas -->
+              <div class="detail-bento-card" style="min-height:140px;padding:24px 28px;">
+                <div class="detail-bento-label">
+                  <span>Total de Questões</span>
+                  <span class="fs12 text-3 font-mono fw600">Exercícios</span>
+                </div>
+                <div>
+                  <div class="detail-bento-value">${totalQ} <span style="font-size:16px;color:var(--text-3);font-weight:500;">questões</span></div>
+                  <div class="detail-bento-sub">Volume total praticado neste tópico</div>
+                </div>
+              </div>
+
+              <!-- Taxa de Acertos -->
+              <div class="detail-bento-card" style="min-height:140px;padding:24px 28px;">
+                <div class="detail-bento-label">
+                  <span>Taxa de Acertos</span>
+                  <span class="pill ${accPct >= 80 ? 'pill-done' : 'pill-pending'}" style="font-size:11px;font-weight:700;">${accPct}%</span>
+                </div>
+                <div>
+                  <div class="detail-bento-value" style="color:${accPct >= 80 ? 'var(--green-text)' : (totalQ === 0 ? 'var(--text)' : 'var(--amber-text)')};">${correctQ} <span style="font-size:16px;color:var(--text-3);font-weight:500;">acerto${correctQ !== 1 ? 's' : ''}</span></div>
+                  <div class="detail-bento-sub">${totalQ > 0 ? `${accPct}% de aproveitamento geral` : 'Nenhuma questão resolvida ainda'}</div>
+                </div>
+              </div>
+
+              <!-- Taxa de Erro -->
+              <div class="detail-bento-card" style="min-height:140px;padding:24px 28px;">
+                <div class="detail-bento-label">
+                  <span>Taxa de Erro Real</span>
+                  <span class="fs12 ${errPct > 20 ? 'text-red' : 'text-3'} font-mono fw600">${errPct}%</span>
+                </div>
+                <div>
+                  <div class="detail-bento-value" style="color:${errPct > 20 ? 'var(--red-text)' : 'var(--text)'};">${errPct}%</div>
+                  <div class="detail-bento-sub">${errPct > 20 ? 'Índice alto de erros — revisar teoria' : 'Índice de erro controlado'}</div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Question Stats Card in Slide 0 -->
-        <div class="card p28 mb32">
-          <h3 class="fs18 fw700 mb20" style="color:var(--text);">Desempenho em Questões Deste Assunto</h3>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:20px;">
-            <div class="p20" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);">
-              <div class="fs13 text-3">Total Resolvidas</div>
-              <div class="fs26 fw700 mt6" style="color:var(--text);">${totalQ}</div>
+        <!-- SLIDE 1: CURVA DE RETENÇÃO -->
+        <div id="gallery-slide-1" style="display:${activeSlideIndex === 1 ? 'block' : 'none'};">
+          <div class="detail-section-card">
+            <div class="flex items-center justify-between mb28 flex-wrap gap16">
+              <div>
+                <div class="detail-section-title">📈 Curva de Retenção da Memória</div>
+                <p class="detail-section-sub mb0">Probabilidade estimada de você lembrar deste conteúdo ao longo dos dias sem revisão.</p>
+              </div>
+              <span class="pill pill-b1" style="font-size:12px;font-weight:700;padding:6px 16px;border-radius:var(--radius-pill);">Algoritmo FSRS</span>
             </div>
-            <div class="p20" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);">
-              <div class="fs13 text-3">Acertos</div>
-              <div class="fs26 fw700 mt6" style="color:var(--green-text);">${correctQ} (${accPct}%)</div>
+
+            <div style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.07);border-radius:var(--radius-xl);padding:36px 28px;margin-bottom:32px;box-shadow:inset 0 2px 12px rgba(0,0,0,0.5);">
+              ${curveSVG}
             </div>
-            <div class="p20" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius);">
-              <div class="fs13 text-3">Taxa de Erro Real</div>
-              <div class="fs26 fw700 mt6" style="color:${errPct > 20 ? 'var(--red-text)' : 'var(--text-3)'};">${errPct}%</div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:24px;">
+              <div class="p24" style="background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:var(--radius-xl);">
+                <div class="fs14 fw700" style="color:var(--green-text);">🎯 Limiar Ideal de 90% (Linha Tracejada)</div>
+                <div class="fs13 text-2 mt8 leading-relaxed">O algoritmo recomenda a revisão no momento exato em que a probabilidade de acerto atinge 90%, garantindo máxima consolidação com o mínimo de esforço.</div>
+              </div>
+              <div class="p24" style="background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:var(--radius-xl);">
+                <div class="fs14 fw700" style="color:var(--primary-text);">📍 Probabilidade Estimada Hoje: ${rPct}%</div>
+                <div class="fs13 text-2 mt8 leading-relaxed">Representa sua probabilidade estimada de responder corretamente a uma questão deste tópico hoje sem consultar anotações.</div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- SLIDE 1: CURVA DE RETENÇÃO FSRS -->
-      <div id="gallery-slide-1" style="display:${activeSlideIndex === 1 ? 'block' : 'none'};">
-        <div class="card p32 mb32">
-          <div class="flex items-center justify-between mb20 flex-wrap gap16">
-            <div>
-              <h3 class="fs18 fw700" style="color:var(--text);">Curva de Retenção Biológica da Memória</h3>
-              <p class="fs14 text-2 mt4">Decaimento da probabilidade de lembrança ao longo dos dias desde a última revisão</p>
+        <!-- SLIDE 2: EVOLUÇÃO DA MEMÓRIA -->
+        <div id="gallery-slide-2" style="display:${activeSlideIndex === 2 ? 'block' : 'none'};">
+          <div class="detail-section-card">
+            <div class="flex items-center justify-between mb28 flex-wrap gap16">
+              <div>
+                <div class="detail-section-title">⏳ Evolução da Memória ao Longo do Tempo</div>
+                <p class="detail-section-sub mb0">Crescimento da durabilidade da memória a cada revisão concluída com sucesso.</p>
+              </div>
+              <span class="pill pill-active" style="font-size:12px;font-weight:700;padding:6px 16px;border-radius:var(--radius-pill);">${fsrs.history.length} Sessões</span>
             </div>
-            <span class="pill pill-b1" style="font-size:13px;font-weight:700;padding:6px 14px;">Modelo FSRS 5.0</span>
-          </div>
 
-          <div style="background:rgba(0,0,0,0.25);border:1px solid var(--border);border-radius:var(--radius);padding:28px 20px;margin-bottom:20px;">
-            ${curveSVG}
-          </div>
-
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));gap:20px;margin-top:20px;">
-            <div class="p18" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-sm);">
-              <div class="fs13 fw700" style="color:var(--green-text);">🎯 Limiar de 90% (Linha Tracejada)</div>
-              <div class="fs13 text-3 mt6 leading-relaxed">O algoritmo recomenda a revisão quando a retenção atinge 90%, momento ideal para reforçar a memória sem desperdício de tempo.</div>
+            <div style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.07);border-radius:var(--radius-xl);padding:36px 28px;margin-bottom:32px;box-shadow:inset 0 2px 12px rgba(0,0,0,0.5);">
+              ${stabilityChartSVG}
             </div>
-            <div class="p18" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-sm);">
-              <div class="fs13 fw700" style="color:var(--primary-text);">📍 Ponto Hoje: ${rPct}%</div>
-              <div class="fs13 text-3 mt6 leading-relaxed">Representa sua probabilidade estimada de responder corretamente a uma questão deste assunto hoje.</div>
+
+            <div class="p24" style="background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:var(--radius-xl);">
+              <div class="fs13 text-2 leading-relaxed">
+                A cada revisão bem-sucedida (🟢 Bom ou 🔵 Fácil), a estabilidade se multiplica e o intervalo até a próxima revisão aumenta. O conteúdo se consolida na memória de longo prazo.
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- SLIDE 2: EVOLUÇÃO DA ESTABILIDADE -->
-      <div id="gallery-slide-2" style="display:${activeSlideIndex === 2 ? 'block' : 'none'};">
-        <div class="card p32 mb32">
-          <div class="flex items-center justify-between mb20 flex-wrap gap16">
-            <div>
-              <h3 class="fs18 fw700" style="color:var(--text);">Evolução da Estabilidade ($S$)</h3>
-              <p class="fs14 text-2 mt4">Crescimento do intervalo de retenção a cada sessão de revisão realizada</p>
+        <!-- SLIDE 3: HISTÓRICO DE REVISÕES -->
+        <div id="gallery-slide-3" style="display:${activeSlideIndex === 3 ? 'block' : 'none'};">
+          <div class="detail-section-card">
+            <div class="flex items-center justify-between mb28 flex-wrap gap16">
+              <div>
+                <div class="detail-section-title">📋 Histórico Completo de Sessões</div>
+                <p class="detail-section-sub mb0">Registro de todas as repetições e notas registradas para este ${entityName.toLowerCase()}</p>
+              </div>
+              <span class="fs12 text-3 fw700 font-mono">${(fsrs.history || []).length} registros</span>
             </div>
-            <span class="pill pill-active" style="font-size:13px;font-weight:700;padding:6px 14px;">${fsrs.history.length} Sessões</span>
-          </div>
 
-          <div style="background:rgba(0,0,0,0.25);border:1px solid var(--border);border-radius:var(--radius);padding:28px 20px;margin-bottom:20px;">
-            ${stabilityChartSVG}
-          </div>
-
-          <div class="p18" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-sm);">
-            <div class="fs14 text-2 leading-relaxed">
-              A cada revisão bem-sucedida (🟢 Bom / 🔵 Fácil), a estabilidade se multiplica e o intervalo até a próxima revisão aumenta exponencialmente.
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- SLIDE 3: HISTÓRICO DE REVISÕES -->
-      <div id="gallery-slide-3" style="display:${activeSlideIndex === 3 ? 'block' : 'none'};">
-        <div class="card p32 mb32">
-          <div class="flex items-center justify-between mb20 flex-wrap gap16">
-            <div>
-              <h3 class="fs18 fw700" style="color:var(--text);">Histórico Completo de Sessões</h3>
-              <p class="fs14 text-2 mt4">Todas as repetições e notas registradas para este assunto</p>
-            </div>
-            <span class="fs13 text-3">${(fsrs.history || []).length} registros</span>
-          </div>
-
-          <div style="overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius);">
-            <table class="table" style="width:100%;font-size:14px;border-collapse:collapse;">
-              <thead>
-                <tr style="background:rgba(255,255,255,0.03);border-bottom:1px solid var(--border);text-align:left;color:var(--text-3);font-size:12px;text-transform:uppercase;">
-                  <th style="padding:14px 18px;">#</th>
-                  <th style="padding:14px 18px;">Data</th>
-                  <th style="padding:14px 18px;">Avaliação</th>
-                  <th style="padding:14px 18px;">Estabilidade</th>
-                  <th style="padding:14px 18px;">Dificuldade</th>
-                  <th style="padding:14px 18px;">Intervalo</th>
-                  <th style="padding:14px 18px;">Próxima</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${historyRowsHTML || `
-                  <tr>
-                    <td colspan="7" class="text-center text-3 p48 fs14">
-                      Nenhuma sessão de revisão registrada ainda para este assunto.
-                    </td>
+            <div style="overflow-x:auto;border:1px solid rgba(255,255,255,0.07);border-radius:var(--radius-xl);">
+              <table class="table" style="width:100%;font-size:13.5px;border-collapse:collapse;">
+                <thead>
+                  <tr style="background:rgba(255,255,255,0.03);border-bottom:1px solid var(--border);text-align:left;color:var(--text-3);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;">
+                    <th style="padding:16px 20px;">#</th>
+                    <th style="padding:16px 20px;">Data</th>
+                    <th style="padding:16px 20px;">Avaliação</th>
+                    <th style="padding:16px 20px;">Estabilidade</th>
+                    <th style="padding:16px 20px;">Dificuldade</th>
+                    <th style="padding:16px 20px;">Intervalo</th>
+                    <th style="padding:16px 20px;">Próxima</th>
                   </tr>
-                `}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  ${historyRowsHTML || `
+                    <tr>
+                      <td colspan="7" class="text-center text-3 p48 fs14">
+                        Nenhuma sessão de revisão registrada ainda para este ${entityName.toLowerCase()}.
+                      </td>
+                    </tr>
+                  `}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
@@ -374,6 +562,11 @@ export function renderSubjectDetail(concId, discId, subId, fromSource = 'discipl
 }
 
 function registerSubjectDetailHandlers() {
+  window.__setSubjectTab = (tab) => {
+    activeSubjectTab = tab;
+    renderSubjectDetail(currentContext.concId, currentContext.discId, currentContext.subId, currentContext.fromSource);
+  };
+
   window.__setSubjectGallerySlide = (idx) => {
     activeSlideIndex = idx;
     renderSubjectDetail(currentContext.concId, currentContext.discId, currentContext.subId, currentContext.fromSource);
@@ -391,6 +584,71 @@ function registerSubjectDetailHandlers() {
       activeSlideIndex++;
       renderSubjectDetail(currentContext.concId, currentContext.discId, currentContext.subId, currentContext.fromSource);
     }
+  };
+
+  window.__saveSubjectAllParams = () => {
+    const conc = getConcursoById(currentContext.concId);
+    if (!conc) return;
+    const disc = (conc.disciplines || []).find(d => d.id === currentContext.discId);
+    if (!disc) return;
+    const sub = (disc.subjects || []).find(s => s.id === currentContext.subId);
+    if (!sub) return;
+
+    const isSubtopic = Boolean(sub.parentId || (sub.depth && sub.depth > 0));
+    const entityName = isSubtopic ? 'Subtópico' : 'Assunto';
+
+    // 1. Last review date
+    const dateInput = document.getElementById('sub-param-last-review')?.value;
+    if (dateInput) {
+      if (!sub.fsrs) sub.fsrs = {};
+      sub.fsrs.lastReview = dateInput;
+      // If was new or has no stability, set initial stability so forgetting curve works
+      if (!sub.fsrs.stability || sub.fsrs.stability === 0) {
+        sub.fsrs.stability = 2.3; // Baseline Good stability
+        sub.fsrs.difficulty = 4.0;
+        sub.fsrs.state = STATE.REVIEW;
+        sub.fsrs.reps = Math.max(sub.fsrs.reps || 0, 1);
+      }
+      if (!sub.studiedDates) sub.studiedDates = [];
+      if (!sub.studiedDates.includes(dateInput)) {
+        sub.studiedDates.push(dateInput);
+        sub.studiedDates.sort();
+      }
+      // Recompute next review based on stability
+      const nextDate = new Date(dateInput + 'T12:00:00');
+      nextDate.setDate(nextDate.getDate() + Math.round(sub.fsrs.stability || 1));
+      sub.fsrs.nextReview = nextDate.toISOString().slice(0, 10);
+    }
+
+    // 2. Weight / Relevance
+    const weightVal = document.getElementById('sub-param-weight')?.value;
+    sub.weight = weightVal !== '' ? Math.max(0, Math.min(100, parseFloat(weightVal))) : null;
+
+    // 3. Difficulty baseline
+    const diffVal = document.getElementById('sub-param-difficulty')?.value;
+    if (diffVal) {
+      sub.difficultyBaseline = diffVal;
+      if (diffVal === 'easy') sub.fsrs.difficulty = Math.min(sub.fsrs.difficulty || 4, 3.0);
+      else if (diffVal === 'hard') sub.fsrs.difficulty = Math.max(sub.fsrs.difficulty || 5, 7.0);
+      else sub.fsrs.difficulty = sub.fsrs.difficulty || 4.5;
+    }
+
+    // 4. Priority
+    const isPriority = Boolean(document.getElementById('sub-param-is-priority')?.checked);
+    sub.isPriority = isPriority;
+
+    // 5. Questions history
+    const totalQ = parseInt(document.getElementById('sub-param-total-q')?.value, 10) || 0;
+    const correctQ = parseInt(document.getElementById('sub-param-correct-q')?.value, 10) || 0;
+    if (!sub.metrics) sub.metrics = {};
+    sub.metrics.totalQuestions = totalQ;
+    sub.metrics.correctQuestions = Math.min(correctQ, totalQ);
+    sub.metrics.errorRate = totalQ > 0 ? (totalQ - sub.metrics.correctQuestions) / totalQ : 0;
+
+    persist();
+    renderSubjectDetail(currentContext.concId, currentContext.discId, currentContext.subId, currentContext.fromSource);
+    renderSidebar();
+    toast(`Parâmetros do ${entityName.toLowerCase()} salvos! Score Osíris e FSRS recalculados.`);
   };
 
   window.__goBackFromSubject = () => {
@@ -455,10 +713,11 @@ function registerSubjectDetailHandlers() {
     const sub = (disc.subjects || []).find(s => s.id === currentContext.subId);
     if (!sub) return;
 
+    const isSubtopic = Boolean(sub.parentId || (sub.depth && sub.depth > 0));
     sub.name = newName.trim() || sub.name;
     persist();
     renderSidebar();
-    toast('Nome do assunto atualizado');
+    toast(`Nome do ${isSubtopic ? 'subtópico' : 'assunto'} atualizado`);
   };
 
   window.__toggleSubjectFinishedInDetail = () => {
@@ -469,10 +728,11 @@ function registerSubjectDetailHandlers() {
     const sub = (disc.subjects || []).find(s => s.id === currentContext.subId);
     if (!sub) return;
 
+    const isSubtopic = Boolean(sub.parentId || (sub.depth && sub.depth > 0));
     sub.finished = !sub.finished;
     if (sub.finished) {
       sub.finishedAt = new Date().toISOString();
-      toast(`Assunto "${sub.name}" marcado como finalizado!`);
+      toast(`"${sub.name}" marcado como finalizado!`);
     } else {
       delete sub.finishedAt;
       toast('Finalização desmarcada');

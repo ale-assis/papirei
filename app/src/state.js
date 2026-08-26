@@ -220,6 +220,7 @@ function normalizeState(state) {
       if (!Array.isArray(disc.tags)) disc.tags = [];
       (disc.subjects || []).forEach(sub => {
         if (!Array.isArray(sub.tags)) sub.tags = [];
+        if (typeof sub.isPriority !== 'boolean') sub.isPriority = false;
         if (!sub.fsrs) {
           sub.fsrs = createDefaultFSRSData();
         }
@@ -860,10 +861,11 @@ export function computeConcursoTemperatures(concursoId = null) {
 }
 
 /**
- * Compute Papirei Scores for all subjects in a concurso.
+ * Compute Papirei Scores for subjects in a concurso.
+ * queueType: 'normal' (non-priority only) | 'priority' (priority only) | 'all' (all subjects)
  * Formula: S_score = F_i * [ w1 * R_edital + w2 * D_desempenho + w3 * U_fsrs ] * 100
  */
-export function computePapireiScores(concursoId = null, todayStr = new Date().toISOString().slice(0, 10)) {
+export function computePapireiScores(concursoId = null, todayStr = new Date().toISOString().slice(0, 10), queueType = 'normal') {
   let targetConc = null;
   if (concursoId) {
     targetConc = getConcursoById(concursoId);
@@ -878,10 +880,21 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
 
   const kanban = computeConcursoTemperatures(targetConc.id);
   const tempMap = new Map(); // discId -> 'hot' | 'warm' | 'cold'
+  const tempPriorityMap = new Map(); // discId -> priority index (lower = higher priority in review)
 
-  kanban.hot.forEach(d => tempMap.set(d.id, 'hot'));
-  kanban.warm.forEach(d => tempMap.set(d.id, 'warm'));
-  kanban.cold.forEach(d => tempMap.set(d.id, 'cold'));
+  // Kanban cold priority: cold disciplines first in reverse cycle order, then warm, then hot
+  kanban.cold.forEach((d, idx) => {
+    tempMap.set(d.id, 'cold');
+    tempPriorityMap.set(d.id, idx);
+  });
+  kanban.warm.forEach((d, idx) => {
+    tempMap.set(d.id, 'warm');
+    tempPriorityMap.set(d.id, 100 + idx);
+  });
+  kanban.hot.forEach((d, idx) => {
+    tempMap.set(d.id, 'hot');
+    tempPriorityMap.set(d.id, 200 + idx);
+  });
 
   const revisaoCfg = S.revisaoConfig || {};
   const weights = revisaoCfg.weights || { urgency: 0.50, difficulty: 0.30, relevance: 0.20 };
@@ -900,6 +913,7 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
   targetConc.disciplines.forEach(disc => {
     const temp = tempMap.get(disc.id) || 'cold';
     const Fi = tempFilters[temp] ?? (temp === 'hot' ? 0.0 : temp === 'warm' ? 0.1 : 1.0);
+    const coldPriority = tempPriorityMap.get(disc.id) ?? 999;
 
     // Relevance (R_i)
     let Ri = 0.2;
@@ -917,14 +931,40 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
     Ri = Math.max(0.05, Ri);
 
     const subjects = disc.subjects || [];
+    // Mapeamento de hierarquia: identifica quais assuntos possuem subtópicos
+    const parentSubjectIds = new Set(
+      subjects.map(s => s.parentId).filter(Boolean)
+    );
+    const subjectMap = new Map(subjects.map(s => [s.id, s]));
+
     subjects.forEach((sub, subIdx) => {
+      // REGRA DE HIERARQUIA:
+      // Se um assunto tem subtópicos, o sistema de revisão agenda cada subtópico individualmente
+      // e NÃO o assunto pai por inteiro. Somente se o assunto NÃO tiver subtópicos ele é agendado diretamente.
+      if (parentSubjectIds.has(sub.id)) return;
+
+      const isPriority = Boolean(sub.isPriority);
+      if (queueType === 'normal' && isPriority) return;
+      if (queueType === 'priority' && !isPriority) return;
+
       // FSRS Retrievability
       const Rfsrs = computeRetrievabilityToday(sub.fsrs, todayStr);
+
+      // Subject specific weight modifier
+      let subRi = Ri;
+      if (sub.weight != null && sub.weight > 0) {
+        const subWeightFactor = sub.weight / 100;
+        subRi = Math.min(Math.max(Ri * (0.5 + subWeightFactor), 0.05), 1.0);
+      }
 
       // Difficulty (D_i)
       let Di = 0.30; // default baseline 30%
       if (sub.metrics?.totalQuestions > 0) {
         Di = (sub.metrics.totalQuestions - sub.metrics.correctQuestions) / sub.metrics.totalQuestions;
+      } else if (sub.difficultyBaseline === 'easy') {
+        Di = 0.15;
+      } else if (sub.difficultyBaseline === 'hard') {
+        Di = 0.70;
       } else if (sub.fsrs?.difficulty > 0) {
         Di = sub.fsrs.difficulty / 10;
       }
@@ -949,15 +989,52 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
         Ui = Math.max(Ui, 0.15);
       }
 
-      // Final Score
+      // Final Score with Temperature Factor Fi applied
       const w1 = weights.relevance ?? 0.20;
       const w2 = weights.difficulty ?? 0.30;
       const w3 = weights.urgency ?? 0.50;
+      const score = parseFloat((Fi * (w1 * subRi + w2 * Di + w3 * Ui)).toFixed(4));
 
-      const rawScore = Fi * (w1 * Ri + w2 * Di + w3 * Ui) * 100;
-      const score = Math.round(rawScore * 10) / 10;
+      // Next Review formatting and delta with complete resilience
+      let daysUntilNextReview = null;
+      let nextReviewFormatted = 'Novo / Não revisado';
 
-      const isDue = (sub.fsrs?.nextReview && sub.fsrs.nextReview <= todayStr) || Rfsrs < reqRet;
+      if (sub.fsrs?.nextReview) {
+        try {
+          const cleanDateStr = String(sub.fsrs.nextReview).split('T')[0];
+          const nextD = new Date(cleanDateStr + 'T00:00:00');
+          const todayD = new Date(todayStr + 'T00:00:00');
+          const diff = Math.round((nextD.getTime() - todayD.getTime()) / (1000 * 60 * 60 * 24));
+          daysUntilNextReview = isNaN(diff) ? null : diff;
+
+          const parts = cleanDateStr.split('-');
+          const brDate = parts.length === 3 ? `${parts[2]}/${parts[1]}` : cleanDateStr;
+
+          if (daysUntilNextReview !== null) {
+            if (daysUntilNextReview < 0) {
+              nextReviewFormatted = `Atrasado (${Math.abs(daysUntilNextReview)}d · ${brDate})`;
+            } else if (daysUntilNextReview === 0) {
+              nextReviewFormatted = `Hoje (${brDate})`;
+            } else if (daysUntilNextReview === 1) {
+              nextReviewFormatted = `Amanhã (${brDate})`;
+            } else {
+              nextReviewFormatted = `Em ${daysUntilNextReview}d (${brDate})`;
+            }
+          }
+        } catch (e) {
+          nextReviewFormatted = 'Agendado';
+        }
+      } else if (sub.studiedDates && sub.studiedDates.length > 0) {
+        nextReviewFormatted = 'Pendente de agendamento';
+      }
+
+      const isDue = Boolean(
+        !sub.fsrs?.lastReview ||
+        (daysUntilNextReview !== null && daysUntilNextReview <= 0) ||
+        (Rfsrs < reqRet)
+      );
+
+      const parentSub = sub.parentId ? subjectMap.get(sub.parentId) : null;
 
       candidates.push({
         concursoId: targetConc.id,
@@ -971,27 +1048,34 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
         subjectName: sub.name,
         subjectOrder: sub.order ?? subIdx,
         subjectTags: sub.tags || [],
+        parentId: sub.parentId || null,
+        parentSubjectName: parentSub ? parentSub.name : null,
+        isPriority,
         temperature: temp,
         temperatureFactor: Fi,
+        coldPriority,
         relevance: Ri,
-        difficulty: Di,
-        retrievability: Rfsrs,
-        urgency: Ui,
-        score,
+        difficulty: isNaN(Di) ? 0.30 : Di,
+        retrievability: isNaN(Rfsrs) ? 1.0 : Rfsrs,
+        urgency: isNaN(Ui) ? 0.5 : Ui,
+        score: isNaN(score) ? 0 : score,
         fsrs: sub.fsrs || createDefaultFSRSData(),
         metrics: sub.metrics || { totalQuestions: 0, correctQuestions: 0, errorRate: 0.0 },
         lastDate: lastDateStr,
         deltaDays,
+        daysUntilNextReview,
+        nextReviewFormatted,
         isDue,
       });
     });
   });
 
-  // Sort descending by score. In tie-break: highest urgency first, then highest relevance
+  // Sort descending by score. In tie-break: highest urgency first, highest relevance, then cold Kanban priority
   candidates.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     if (b.urgency !== a.urgency) return b.urgency - a.urgency;
-    return b.relevance - a.relevance;
+    if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+    return a.coldPriority - b.coldPriority;
   });
 
   return candidates;
@@ -1000,13 +1084,104 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
 /**
  * Returns the top recommendations for today's review session
  */
-export function getTodayRecommendations(concursoId = null, todayStr = new Date().toISOString().slice(0, 10)) {
-  const all = computePapireiScores(concursoId, todayStr);
+export function getTodayRecommendations(concursoId = null, queueType = 'normal', todayStr = new Date().toISOString().slice(0, 10)) {
+  const all = computePapireiScores(concursoId, todayStr, queueType) || [];
+  const todayCandidates = all.filter(c => c && c.isDue);
+  const futureCandidates = all.filter(c => c && !c.isDue);
+
   return {
-    primary: all.length > 0 ? all[0] : null,
-    secondary: all.length > 1 ? all[1] : null,
+    primary: todayCandidates.length > 0 ? todayCandidates[0] : (all.length > 0 ? all[0] : null),
+    secondary: todayCandidates.length > 1 ? todayCandidates[1] : (todayCandidates.length === 0 && all.length > 1 ? all[1] : null),
+    todayCandidates,
+    futureCandidates,
     all,
+    totalCount: all.length,
+    dueCount: todayCandidates.length,
   };
+}
+
+/**
+ * Get count of normal and priority subjects for a concurso
+ */
+export function getQueueCounts(concursoId = null) {
+  let targetConc = null;
+  if (concursoId) targetConc = getConcursoById(concursoId);
+  if (!targetConc) {
+    const activeConcs = getActiveConcursos();
+    targetConc = activeConcs[0] || (S.concursos && S.concursos[0]) || null;
+  }
+  if (!targetConc || !targetConc.disciplines) return { normal: 0, priority: 0, total: 0 };
+  let normal = 0;
+  let priority = 0;
+  targetConc.disciplines.forEach(d => {
+    const subjects = d.subjects || [];
+    const parentIds = new Set(subjects.map(s => s.parentId).filter(Boolean));
+    subjects.forEach(s => {
+      // Ignora assuntos pais que foram subdivididos em subtópicos
+      if (parentIds.has(s.id)) return;
+      if (s.isPriority) priority++;
+      else normal++;
+    });
+  });
+  return { normal, priority, total: normal + priority };
+}
+
+/**
+ * Set priority flag for a single subject
+ */
+export function setSubjectPriority(concursoId, disciplineId, subjectId, isPriority) {
+  const conc = getConcursoById(concursoId);
+  if (!conc) return false;
+  const disc = (conc.disciplines || []).find(d => d.id === disciplineId);
+  if (!disc) return false;
+  const sub = (disc.subjects || []).find(s => s.id === subjectId);
+  if (!sub) return false;
+  sub.isPriority = Boolean(isPriority);
+  persist();
+  return true;
+}
+
+/**
+ * Batch update priority subjects for a concurso
+ */
+export function batchSetSubjectsPriority(concursoId, prioritySubjectIdsSet) {
+  const conc = getConcursoById(concursoId);
+  if (!conc) return false;
+  (conc.disciplines || []).forEach(disc => {
+    (disc.subjects || []).forEach(sub => {
+      sub.isPriority = prioritySubjectIdsSet.has(sub.id);
+    });
+  });
+  persist();
+  return true;
+}
+
+/**
+ * Checks if today is an active Lei Seca day in the current study cycle
+ */
+export function isTodayLeiSeca(todayStr = new Date().toISOString().slice(0, 10)) {
+  const cc = S.customCycle;
+  if (!cc || !cc.active || !cc.leiSeca) return false;
+  let segments = cc.leiSecaSegments;
+  if (!segments || segments.length === 0) {
+    if (!cc.leiSecaStartDate) return false;
+    segments = [{ startDate: cc.leiSecaStartDate, startsWithStudy: cc.leiSecaStartsWithStudy !== false }];
+  }
+  let currentSegment = null;
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i].startDate <= todayStr) {
+      currentSegment = segments[i];
+    } else {
+      break;
+    }
+  }
+  if (!currentSegment) return false;
+  const ref = new Date(currentSegment.startDate + 'T00:00:00');
+  const target = new Date(todayStr + 'T00:00:00');
+  const diffDays = Math.round((target - ref) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) return false;
+  const isEvenDay = diffDays % 2 === 0;
+  return currentSegment.startsWithStudy ? !isEvenDay : isEvenDay;
 }
 
 /**
@@ -1063,6 +1238,29 @@ export function recordSubjectReview(concursoId, disciplineId, subjectId, rating,
   if (!subject.studiedDates.includes(todayStr)) {
     subject.studiedDates.push(todayStr);
   }
+
+  persist();
+  return { success: true, subject, fsrs: subject.fsrs };
+}
+
+/**
+ * Revert a subject review using a previously captured snapshot
+ */
+export function undoSubjectReview(concursoId, disciplineId, subjectId, snapshot) {
+  if (!snapshot) return { success: false, message: 'Nenhum snapshot de revisão disponível' };
+
+  const conc = getConcursoById(concursoId);
+  if (!conc) return { success: false, message: 'Concurso não encontrado' };
+
+  const disc = (conc.disciplines || []).find(d => d.id === disciplineId);
+  if (!disc) return { success: false, message: 'Disciplina não encontrada' };
+
+  const subject = (disc.subjects || []).find(s => s.id === subjectId);
+  if (!subject) return { success: false, message: 'Assunto não encontrado' };
+
+  subject.fsrs = JSON.parse(JSON.stringify(snapshot.fsrs || {}));
+  subject.metrics = snapshot.metrics ? JSON.parse(JSON.stringify(snapshot.metrics)) : null;
+  subject.studiedDates = snapshot.studiedDates ? [...snapshot.studiedDates] : [];
 
   persist();
   return { success: true, subject, fsrs: subject.fsrs };

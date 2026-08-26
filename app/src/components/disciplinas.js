@@ -21,6 +21,7 @@ let activeTagFilter = null;
 let openAccordions = new Set();
 let closedConcursos = new Set();
 let closedBlocos = new Set();
+let closedSubjects = new Set();
 
 // ══════════════════════════════════════════════
 // MAIN RENDER
@@ -242,15 +243,59 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
   const arrowClass = isOpen ? 'disc-accordion-arrow open' : 'disc-accordion-arrow';
   const bodyClass = isOpen ? 'disc-accordion-body open' : 'disc-accordion-body';
 
-  // Sort subjects by order
-  let sortedSubjects = [...(disc.subjects || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  // Build hierarchical subjects list
+  const allSubjects = disc.subjects || [];
+  const rootSubjects = [];
+  const childrenMap = new Map();
 
-  if (activeTagFilter && !isDiscMatchingTag) {
-    sortedSubjects = sortedSubjects.filter(s => (s.tags || []).includes(activeTagFilter));
-  }
+  allSubjects.forEach(sub => {
+    if (sub.parentId && allSubjects.some(s => s.id === sub.parentId)) {
+      if (!childrenMap.has(sub.parentId)) {
+        childrenMap.set(sub.parentId, []);
+      }
+      childrenMap.get(sub.parentId).push(sub);
+    } else {
+      rootSubjects.push(sub);
+    }
+  });
 
-  // Build subjects list
-  const subjectsHTML = sortedSubjects.map((sub, si) => buildSubjectItem(conc, disc, sub, si, sortedSubjects.length)).join('');
+  // Sort root subjects by order
+  rootSubjects.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  // Sort children of each root
+  childrenMap.forEach(children => {
+    children.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  });
+
+  // Render hierarchical items
+  const subjectsHTMLList = [];
+  rootSubjects.forEach((rootSub, rootIdx) => {
+    const rawChildren = childrenMap.get(rootSub.id) || [];
+
+    // Tag filter handling
+    const isRootMatch = !activeTagFilter || (rootSub.tags || []).includes(activeTagFilter) || isDiscMatchingTag;
+    let filteredChildren = rawChildren;
+    if (activeTagFilter && !isDiscMatchingTag) {
+      filteredChildren = rawChildren.filter(c => (c.tags || []).includes(activeTagFilter));
+      if (!isRootMatch && filteredChildren.length === 0) {
+        return; // skip root if neither it nor children match
+      }
+    }
+
+    const hasChildren = rawChildren.length > 0;
+    const isChildrenClosed = closedSubjects.has(rootSub.id) && !activeTagFilter;
+
+    // Render root subject
+    subjectsHTMLList.push(buildRootSubjectItem(conc, disc, rootSub, rootIdx, rootSubjects.length, hasChildren, isChildrenClosed));
+
+    // Render children subtopics if not closed
+    if (hasChildren && !isChildrenClosed) {
+      filteredChildren.forEach((childSub, childIdx) => {
+        subjectsHTMLList.push(buildSubtopicItem(conc, disc, rootSub, childSub, rootIdx, childIdx, filteredChildren.length));
+      });
+    }
+  });
+
+  const subjectsHTML = subjectsHTMLList.join('');
 
   // Weight badge
   const weightBadge = disc.weight != null
@@ -259,7 +304,7 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
 
   // Tags pill list for discipline
   const discTagsHTML = (disc.tags && disc.tags.length > 0)
-    ? `<div class="papirei-tag-list" style="margin-right:10px;" onclick="event.stopPropagation()">
+    ? `<div class="papirei-tag-list" onclick="event.stopPropagation()">
         ${disc.tags.map(t => `<span class="papirei-tag ${activeTagFilter === t ? 'active' : ''}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join('')}
        </div>`
     : '';
@@ -267,24 +312,33 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
   return `
     <div class="disc-accordion" id="disc-accordion-${disc.id}">
       <div class="disc-accordion-header" onclick="window.__discToggleAccordion('${disc.id}')">
-        <span class="${arrowClass}">▶</span>
-        <span class="disc-accordion-icon">📖</span>
-        <span class="disc-accordion-name"
-          onclick="event.stopPropagation(); window.__openDisciplineDetail('${conc.id}', '${disc.id}')"
-          title="Clique para gerenciar a disciplina ${escHtml(disc.name)}">
-          ${escHtml(disc.name)}
-        </span>
+        <div class="disc-accordion-left">
+          <span class="${arrowClass}">▶</span>
+          <span class="disc-accordion-icon">📖</span>
+          <span class="disc-accordion-name"
+            onclick="event.stopPropagation(); window.__openDisciplineDetail('${conc.id}', '${disc.id}')"
+            title="Clique para gerenciar a disciplina ${escHtml(disc.name)}">
+            ${escHtml(disc.name)}
+          </span>
+          <button class="btn-disc-add-subject"
+            onclick="event.stopPropagation(); window.__discAddSubject('${conc.id}', '${disc.id}', null)"
+            title="Adicionar assunto à disciplina ${escHtml(disc.name)}">
+            + Adicionar assunto
+          </button>
+          ${discTagsHTML}
+        </div>
         <div class="disc-accordion-spacer" style="flex:1;min-width:12px;"></div>
-        ${discTagsHTML}
-        <button class="btn btn-xs btn-ghost disc-manage-btn" onclick="event.stopPropagation(); window.__openDisciplineDetail('${conc.id}', '${disc.id}')" title="Gerenciar disciplina e parâmetros FSRS" style="font-size:11px;padding:3px 8px;font-weight:600;color:var(--primary-text);border:1px solid var(--border);border-radius:var(--radius-sm);margin-right:4px;">
-          ⚙️ Gerenciar
-        </button>
-        <span class="disc-accordion-count">${subjectCount} assunto${subjectCount !== 1 ? 's' : ''}</span>
-        ${weightBadge}
-        <div class="disc-accordion-actions" onclick="event.stopPropagation()">
-          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', -1)" title="Mover para cima" ${displayIndex === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', 1)" title="Mover para baixo" ${displayIndex === totalDiscs - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
-          <button class="errata-delete" onclick="window.__discRemoveDiscipline('${conc.id}', '${disc.id}')" title="Remover disciplina">✕</button>
+        <div class="disc-accordion-right" onclick="event.stopPropagation()">
+          <button class="btn btn-xs btn-ghost disc-manage-btn" onclick="window.__openDisciplineDetail('${conc.id}', '${disc.id}')" title="Gerenciar disciplina e parâmetros FSRS" style="font-size:11px;padding:3px 8px;font-weight:600;color:var(--primary-text);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            ⚙️ Gerenciar
+          </button>
+          <span class="disc-accordion-count">${subjectCount} assunto${subjectCount !== 1 ? 's' : ''}</span>
+          ${weightBadge}
+          <div class="disc-accordion-actions">
+            <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', -1)" title="Mover para cima" ${displayIndex === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
+            <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', 1)" title="Mover para baixo" ${displayIndex === totalDiscs - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+            <button class="errata-delete" onclick="window.__discRemoveDiscipline('${conc.id}', '${disc.id}')" title="Remover disciplina">✕</button>
+          </div>
         </div>
       </div>
       <div class="${bodyClass}" id="disc-body-${disc.id}">
@@ -299,30 +353,45 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
   `;
 }
 
-function buildSubjectItem(conc, disc, sub, displayIndex, totalSubs) {
-  const depth = sub.depth || 0;
-  const indentPx = depth * 24;
+function buildRootSubjectItem(conc, disc, sub, displayIndex, totalRoots, hasChildren, isChildrenClosed) {
   const isFinished = Boolean(sub.finished);
 
   const subTagsHTML = (sub.tags && sub.tags.length > 0)
-    ? `<div class="papirei-tag-list" style="margin-left:6px;" onclick="event.stopPropagation()">
+    ? `<div class="papirei-tag-list" style="margin-left:4px;" onclick="event.stopPropagation()">
         ${sub.tags.map(t => `<span class="papirei-tag-subject ${activeTagFilter === t ? 'active' : ''}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join('')}
        </div>`
     : '';
 
+  const toggleArrowHTML = hasChildren
+    ? `<span class="subject-toggle-arrow ${isChildrenClosed ? '' : 'open'}"
+         onclick="event.stopPropagation(); window.__discToggleSubjectCollapse('${sub.id}')"
+         title="${isChildrenClosed ? 'Expandir subtópicos' : 'Recolher subtópicos'}">▶</span>`
+    : `<span class="subject-toggle-placeholder"></span>`;
+
+  const rowClickHandler = hasChildren
+    ? `onclick="window.__discToggleSubjectCollapse('${sub.id}')"`
+    : '';
+
   return `
-    <div class="subject-item ${isFinished ? 'is-finished' : ''}" data-depth="${depth}" style="padding-left:${16 + indentPx}px;">
-      <span class="subject-number">${displayIndex + 1}.</span>
-      <div class="flex items-center gap8 flex-wrap" style="flex:1;min-width:0;">
+    <div class="subject-item is-parent-row ${isFinished ? 'is-finished' : ''}" id="subject-row-${sub.id}" ${rowClickHandler}
+      title="${hasChildren ? (isChildrenClosed ? 'Clique na linha para expandir subtópicos' : 'Clique na linha para recolher subtópicos') : ''}">
+      <div class="subject-item-left">
+        ${toggleArrowHTML}
+        <span class="subject-number">${displayIndex + 1}.</span>
         <span class="subject-name-text"
-          onclick="window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'disciplinas')"
-          title="Clique para abrir o Dashboard de Revisão FSRS de ${escHtml(sub.name || 'Assunto')}">
+          onclick="event.stopPropagation(); window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'disciplinas')"
+          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || 'Assunto')}">
           ${escHtml(sub.name || 'Assunto sem nome')}
         </span>
+        <button class="btn-add-subtopic"
+          onclick="event.stopPropagation(); window.__discAddSubject('${conc.id}', '${disc.id}', '${sub.id}')"
+          title="Adicionar subtópico a '${escHtml(sub.name || 'Assunto')}">
+          + Subtópico
+        </button>
         ${subTagsHTML}
       </div>
       <div style="flex:1;min-width:12px;"></div>
-      <div class="subject-actions">
+      <div class="subject-actions" onclick="event.stopPropagation()">
         <button class="btn btn-xs ${isFinished ? 'btn-success' : 'btn-ghost'} btn-finish-subject"
           onclick="window.__discToggleSubjectFinished('${conc.id}', '${disc.id}', '${sub.id}')"
           title="${isFinished ? 'Assunto finalizado (clique para reabrir)' : 'Marcar assunto como finalizado'}"
@@ -330,10 +399,49 @@ function buildSubjectItem(conc, disc, sub, displayIndex, totalSubs) {
           ${isFinished ? '✓ Finalizado' : 'Finalizar'}
         </button>
         <div class="subject-edit-btns">
-          ${depth === 0 ? `<button class="btn btn-xs btn-ghost" onclick="window.__discAddSubject('${conc.id}', '${disc.id}', '${sub.id}')" title="Adicionar sub-assunto" style="font-size:10px;">+sub</button>` : ''}
           <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', -1)" title="Mover para cima" ${displayIndex === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', 1)" title="Mover para baixo" ${displayIndex === totalSubs - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', 1)" title="Mover para baixo" ${displayIndex === totalRoots - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
           <button class="errata-delete" onclick="window.__discRemoveSubject('${conc.id}', '${disc.id}', '${sub.id}')" title="Remover assunto">✕</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function buildSubtopicItem(conc, disc, parentSub, sub, rootIdx, childIdx, totalChildren) {
+  const isFinished = Boolean(sub.finished);
+
+  const subTagsHTML = (sub.tags && sub.tags.length > 0)
+    ? `<div class="papirei-tag-list" style="margin-left:4px;" onclick="event.stopPropagation()">
+        ${sub.tags.map(t => `<span class="papirei-tag-subject ${activeTagFilter === t ? 'active' : ''}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join('')}
+       </div>`
+    : '';
+
+  return `
+    <div class="subject-item is-subtopic-row ${isFinished ? 'is-finished' : ''}" id="subject-row-${sub.id}"
+      onclick="event.stopPropagation()">
+      <div class="subject-item-left" style="padding-left:32px;">
+        <span class="subtopic-branch-icon">↳</span>
+        <span class="subtopic-number">${rootIdx + 1}.${childIdx + 1}</span>
+        <span class="subject-name-text subtopic-name"
+          onclick="event.stopPropagation(); window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'disciplinas')"
+          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || 'Subtópico')}">
+          ${escHtml(sub.name || 'Subtópico sem nome')}
+        </span>
+        ${subTagsHTML}
+      </div>
+      <div style="flex:1;min-width:12px;"></div>
+      <div class="subject-actions" onclick="event.stopPropagation()">
+        <button class="btn btn-xs ${isFinished ? 'btn-success' : 'btn-ghost'} btn-finish-subject"
+          onclick="window.__discToggleSubjectFinished('${conc.id}', '${disc.id}', '${sub.id}')"
+          title="${isFinished ? 'Subtópico finalizado (clique para reabrir)' : 'Marcar subtópico como finalizado'}"
+          style="font-size:11px;padding:3px 10px;font-weight:600;letter-spacing:0.02em;border-radius:var(--radius-sm);${isFinished ? '' : 'border:1px solid var(--border);color:var(--text-2);'}">
+          ${isFinished ? '✓ Finalizado' : 'Finalizar'}
+        </button>
+        <div class="subject-edit-btns">
+          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', -1)" title="Mover para cima" ${childIdx === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', 1)" title="Mover para baixo" ${childIdx === totalChildren - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+          <button class="errata-delete" onclick="window.__discRemoveSubject('${conc.id}', '${disc.id}', '${sub.id}')" title="Remover subtópico">✕</button>
         </div>
       </div>
     </div>
@@ -723,36 +831,89 @@ function registerDisciplineHandlers() {
 }
 
 function registerSubjectHandlers() {
-  window.__discAddSubject = (concId, discId, parentId) => {
+  window.__discToggleSubjectCollapse = (subId) => {
+    if (closedSubjects.has(subId)) {
+      closedSubjects.delete(subId);
+    } else {
+      closedSubjects.add(subId);
+    }
+    renderDisciplinas();
+  };
+
+  window.__discAddSubject = (concId, discId, parentId = null) => {
+    const conc = getConcursoById(concId);
+    if (!conc) return;
+    const disc = conc.disciplines.find(d => d.id === discId);
+    if (!disc) return;
+
+    const parentSubject = parentId ? disc.subjects?.find(s => s.id === parentId) : null;
+    const isSubtopic = Boolean(parentSubject);
+
+    openModal(`
+      <div class="modal-title">${isSubtopic ? '➕ Novo Subtópico' : '➕ Novo Assunto'}</div>
+      <div class="modal-sub">
+        ${isSubtopic
+          ? `Adicionar subtópico ao assunto "<strong>${escHtml(parentSubject.name || 'Assunto')}</strong>" (${escHtml(disc.name)})`
+          : `Adicionar novo assunto à disciplina "<strong>${escHtml(disc.name)}</strong>"`}
+      </div>
+      <div class="form-group mt16">
+        <label class="form-label">${isSubtopic ? 'Nome do Subtópico' : 'Nome do Assunto'}</label>
+        <input class="form-input" id="new-subject-modal-name"
+          placeholder="${isSubtopic ? 'Ex: Art. 5º, incisos I a X' : 'Ex: Direitos e Garantias Fundamentais'}"
+          autofocus
+          onkeydown="if(event.key === 'Enter') window.__discConfirmAddSubject('${conc.id}', '${disc.id}', ${parentId ? `'${parentId}'` : 'null'})">
+      </div>
+      <div class="modal-actions">
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="window.__discConfirmAddSubject('${conc.id}', '${disc.id}', ${parentId ? `'${parentId}'` : 'null'})">
+          ${isSubtopic ? 'Adicionar Subtópico' : 'Adicionar Assunto'}
+        </button>
+      </div>
+    `);
+
+    setTimeout(() => {
+      document.getElementById('new-subject-modal-name')?.focus();
+    }, 80);
+  };
+
+  window.__discConfirmAddSubject = (concId, discId, parentId = null) => {
+    const name = document.getElementById('new-subject-modal-name')?.value?.trim();
+    if (!name) {
+      toast('Informe o nome do ' + (parentId ? 'subtópico' : 'assunto'));
+      return;
+    }
+
     const conc = getConcursoById(concId);
     if (!conc) return;
     const disc = conc.disciplines.find(d => d.id === discId);
     if (!disc) return;
     if (!disc.subjects) disc.subjects = [];
 
-    const depth = parentId ? ((disc.subjects.find(s => s.id === parentId)?.depth ?? 0) + 1) : 0;
+    const depth = parentId ? 1 : 0;
     const order = disc.subjects.length;
 
-    disc.subjects.push({
+    const newSub = {
       id: 'sub_' + genId(),
-      name: '',
+      name,
       order,
       studiedDates: [],
       depth,
       parentId: parentId || null,
+      tags: [],
       editalRef: null,
       metadata: {},
-    });
+    };
 
+    disc.subjects.push(newSub);
     openAccordions.add(discId);
+    if (parentId) {
+      closedSubjects.delete(parentId); // auto-expand parent to show new subtopic
+    }
     persist();
+    closeModal();
     renderDisciplinas();
-
-    setTimeout(() => {
-      const inputs = document.querySelectorAll(`#disc-accordion-${discId} .subject-name-input`);
-      const lastInput = inputs[inputs.length - 1];
-      if (lastInput) lastInput.focus();
-    }, 50);
+    renderSidebar();
+    toast(`${parentId ? 'Subtópico' : 'Assunto'} "${name}" adicionado!`);
   };
 
   window.__discRenameSubject = (concId, discId, subId, newName) => {
@@ -777,7 +938,7 @@ function registerSubjectHandlers() {
     sub.finished = !sub.finished;
     if (sub.finished) {
       sub.finishedAt = new Date().toISOString();
-      toast(`Assunto "${sub.name || 'Assunto'}" finalizado!`);
+      toast(`"${sub.name || 'Assunto'}" finalizado!`);
     } else {
       delete sub.finishedAt;
       toast('Finalização desmarcada');
@@ -793,14 +954,21 @@ function registerSubjectHandlers() {
     const disc = conc.disciplines.find(d => d.id === discId);
     if (!disc || !disc.subjects) return;
 
-    const sorted = [...disc.subjects].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    const idx = sorted.findIndex(s => s.id === subId);
-    const newIdx = idx + direction;
-    if (newIdx < 0 || newIdx >= sorted.length) return;
+    const targetSub = disc.subjects.find(s => s.id === subId);
+    if (!targetSub) return;
 
-    const tempOrder = sorted[idx].order;
-    sorted[idx].order = sorted[newIdx].order;
-    sorted[newIdx].order = tempOrder;
+    // Sibling items under the same parent (or all root items)
+    const siblings = disc.subjects
+      .filter(s => (s.parentId || null) === (targetSub.parentId || null))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+    const idx = siblings.findIndex(s => s.id === subId);
+    const newIdx = idx + direction;
+    if (newIdx < 0 || newIdx >= siblings.length) return;
+
+    const tempOrder = siblings[idx].order;
+    siblings[idx].order = siblings[newIdx].order;
+    siblings[newIdx].order = tempOrder;
 
     persist();
     renderDisciplinas();
@@ -811,6 +979,15 @@ function registerSubjectHandlers() {
     if (!conc) return;
     const disc = conc.disciplines.find(d => d.id === discId);
     if (!disc) return;
+
+    const targetSub = disc.subjects?.find(s => s.id === subId);
+    const isSubtopic = Boolean(targetSub?.parentId);
+
+    const ok = await confirmDialog(
+      `Remover "${targetSub?.name || (isSubtopic ? 'subtópico' : 'assunto')}"?`,
+      isSubtopic ? 'O subtópico será removido.' : 'O assunto e todos os seus subtópicos vinculados serão removidos permanentemente.'
+    );
+    if (!ok) return;
 
     const toRemove = new Set([subId]);
     let changed = true;
@@ -825,8 +1002,11 @@ function registerSubjectHandlers() {
     }
 
     disc.subjects = disc.subjects.filter(s => !toRemove.has(s.id));
+    toRemove.forEach(id => closedSubjects.delete(id));
     persist();
     renderDisciplinas();
+    renderSidebar();
+    toast(`"${targetSub?.name || 'Item'}" removido`);
   };
 }
 

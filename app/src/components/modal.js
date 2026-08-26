@@ -12,6 +12,7 @@ export function openModal(html, options = {}) {
     ? '<button type="button" class="modal-close-x" data-modal-close aria-label="Fechar modal" title="Fechar (Esc)">✕</button>'
     : '';
 
+  modalBody.className = 'modal' + (options.className ? ' ' + options.className : '');
   modalBody.innerHTML = `${closeXHtml}${html}`;
   modalEl.classList.add('open');
   document.body.classList.add('modal-open');
