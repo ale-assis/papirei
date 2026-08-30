@@ -612,6 +612,7 @@ export function resolveBlockDisciplines(block) {
 
   // New format: disciplineRefs
   if (block.disciplineRefs) {
+    const allDiscs = getAllDisciplinesIncludingInactive();
     return block.disciplineRefs.map((ref, i) => {
       let disc = getDisciplineInConcurso(ref.concursoId, ref.disciplineId);
 
@@ -624,11 +625,21 @@ export function resolveBlockDisciplines(block) {
         }
       }
 
-      // Auto-heal 2: If block has single concurso or order-based match fallback
-      if (!disc && S.concursos && S.concursos.length > 0) {
-        const allDiscs = getAllDisciplinesIncludingInactive();
-        if (allDiscs[i] && allDiscs.length === block.disciplineRefs.length) {
-          disc = allDiscs[i];
+      // Auto-heal 2: Match by name if ref has a name or title
+      if (!disc && ref.name) {
+        const foundByName = allDiscs.find((d) => d.name && d.name.trim().toLowerCase() === ref.name.trim().toLowerCase());
+        if (foundByName) {
+          disc = foundByName;
+          ref.disciplineId = disc.id;
+          ref.concursoId = disc.concursoId;
+        }
+      }
+
+      // Auto-heal 3: Positional / Index fallback across all available disciplines
+      if (!disc && allDiscs.length > 0) {
+        const fallbackDisc = allDiscs[i] || allDiscs[i % allDiscs.length] || allDiscs[0];
+        if (fallbackDisc) {
+          disc = fallbackDisc;
           ref.disciplineId = disc.id;
           ref.concursoId = disc.concursoId;
         }
@@ -651,7 +662,7 @@ export function resolveBlockDisciplines(block) {
       return {
         ...disc,
         concursoId: ref.concursoId,
-        concursoName: getConcursoById(ref.concursoId)?.name || "?",
+        concursoName: getConcursoById(ref.concursoId)?.name || disc.concursoName || "?",
         cycleDone: ref.cycleDone || [],
         refIndex: i,
       };
