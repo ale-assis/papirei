@@ -2,7 +2,7 @@
    CRONOS — Router (SPA Navigation)
    ═══════════════════════════════════════════════ */
 
-let currentPage = 'dashboard';
+let currentPage = "dashboard";
 let pageRenderers = {};
 let onNavigate = null;
 
@@ -18,18 +18,22 @@ export function navigate(page) {
   currentPage = page;
 
   // Hide all pages
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document
+    .querySelectorAll(".page")
+    .forEach((p) => p.classList.remove("active"));
 
   // Show target page
-  const target = document.getElementById('page-' + page);
+  const target = document.getElementById("page-" + page);
   if (target) {
-    target.classList.add('active');
+    target.classList.add("active");
   }
 
   // Update nav active states
-  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document
+    .querySelectorAll(".nav-item")
+    .forEach((n) => n.classList.remove("active"));
   const navBtn = document.querySelector(`[data-page="${page}"]`);
-  if (navBtn) navBtn.classList.add('active');
+  if (navBtn) navBtn.classList.add("active");
 
   // Render page content
   if (pageRenderers[page]) {
@@ -37,8 +41,8 @@ export function navigate(page) {
   }
 
   // Close mobile sidebar
-  document.getElementById('sidebar')?.classList.remove('open');
-  document.getElementById('sidebar-overlay')?.classList.remove('open');
+  document.getElementById("sidebar")?.classList.remove("open");
+  document.getElementById("sidebar-overlay")?.classList.remove("open");
 
   // Callback
   if (onNavigate) onNavigate(page);

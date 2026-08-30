@@ -3,16 +3,25 @@
    ═══════════════════════════════════════════════ */
 
 import {
-  S, persist, genId, getBlockColor,
-  getActiveConcursos, getConcursoById, getDisciplineById,
-  resolveBlockDisciplines, getBlockDisciplineCount, getDiscCompletedCount,
-  markSubjectStudied, unmarkSubjectStudied, getAllTags,
-} from '../state.js';
-import { renderSidebar } from './sidebar.js';
-import { openModal, closeModal, toast, confirmDialog } from './modal.js';
+  S,
+  persist,
+  genId,
+  getBlockColor,
+  getActiveConcursos,
+  getConcursoById,
+  getDisciplineById,
+  resolveBlockDisciplines,
+  getBlockDisciplineCount,
+  getDiscCompletedCount,
+  markSubjectStudied,
+  unmarkSubjectStudied,
+  getAllTags,
+} from "../state.js";
+import { renderSidebar } from "./sidebar.js";
+import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 
 // Active tab in Disciplinas ('concursos' | 'blocos')
-let activeDisciplinasTab = 'concursos';
+let activeDisciplinasTab = "concursos";
 
 // Active Tag Filter
 let activeTagFilter = null;
@@ -28,7 +37,7 @@ let closedSubjects = new Set();
 // ══════════════════════════════════════════════
 
 export function renderDisciplinas() {
-  const container = document.getElementById('page-disciplinas');
+  const container = document.getElementById("page-disciplinas");
   if (!container) return;
 
   const concursos = S.concursos || [];
@@ -36,46 +45,67 @@ export function renderDisciplinas() {
   const allTags = getAllTags();
 
   // Content for Grupos Tab
-  const concursosHTML = concursos.map((conc, ci) => buildConcursoCard(conc, ci)).filter(Boolean).join('');
+  const concursosHTML = concursos
+    .map((conc, ci) => buildConcursoCard(conc, ci))
+    .filter(Boolean)
+    .join("");
 
   // Content for Blocos Tab
   const blocosHTML = buildBlocosSection();
 
   // Tag filter bar
-  const tagFilterBarHTML = allTags.length > 0 ? `
+  const tagFilterBarHTML =
+    allTags.length > 0
+      ? `
     <div class="tag-filter-bar">
       <span class="fs12 text-3 fw600 uppercase flex items-center gap4" style="margin-right:4px;white-space:nowrap;">
         🏷️ Filtro por Tag:
       </span>
-      <button class="tag-filter-pill ${activeTagFilter === null ? 'active' : ''}" onclick="window.__filterByTag(null)">
+      <button class="tag-filter-pill ${activeTagFilter === null ? "active" : ""}" onclick="window.__filterByTag(null)">
         Todas as tags <span class="tag-filter-count">${allTags.length}</span>
       </button>
-      ${allTags.map(tagObj => `
-        <button class="tag-filter-pill ${activeTagFilter === tagObj.name ? 'active' : ''}" onclick="window.__filterByTag('${escHtml(tagObj.name)}')">
+      ${allTags
+        .map(
+          (tagObj) => `
+        <button class="tag-filter-pill ${activeTagFilter === tagObj.name ? "active" : ""}" onclick="window.__filterByTag('${escHtml(tagObj.name)}')">
           🏷️ ${escHtml(tagObj.name)} <span class="tag-filter-count">${tagObj.totalCount}</span>
         </button>
-      `).join('')}
-      ${activeTagFilter ? `
+      `,
+        )
+        .join("")}
+      ${
+        activeTagFilter
+          ? `
         <button class="btn btn-xs btn-ghost text-3" onclick="window.__filterByTag(null)" title="Limpar filtro" style="padding:4px 10px;margin-left:auto;">
           ✕ Limpar filtro
         </button>
-      ` : ''}
+      `
+          : ""
+      }
     </div>
-  ` : '';
+  `
+      : "";
 
-  let bodyContent = '';
-  if (activeDisciplinasTab === 'concursos') {
+  let bodyContent = "";
+  if (activeDisciplinasTab === "concursos") {
     bodyContent = `
       <div class="flex items-center justify-between mb16 flex-wrap gap10">
         <button class="btn btn-primary" onclick="window.__discAddConcurso()">+ Novo Grupo</button>
-        ${activeTagFilter ? `
+        ${
+          activeTagFilter
+            ? `
           <div class="fs13 text-2">
             Filtrando por tag: <span class="papirei-tag">🏷️ ${escHtml(activeTagFilter)}</span>
           </div>
-        ` : ''}
+        `
+            : ""
+        }
       </div>
 
-      ${concursosHTML || (activeTagFilter ? `
+      ${
+        concursosHTML ||
+        (activeTagFilter
+          ? `
         <div class="card">
           <div class="card-body" style="text-align:center;padding:48px 20px;">
             <div style="font-size:48px;margin-bottom:16px;">🏷️</div>
@@ -86,7 +116,8 @@ export function renderDisciplinas() {
             <button class="btn btn-sm btn-ghost" onclick="window.__filterByTag(null)">Limpar filtro</button>
           </div>
         </div>
-      ` : `
+      `
+          : `
         <div class="card">
           <div class="card-body" style="text-align:center;padding:48px 20px;">
             <div style="font-size:48px;margin-bottom:16px;">📁</div>
@@ -97,7 +128,8 @@ export function renderDisciplinas() {
             <button class="btn btn-primary" onclick="window.__discAddConcurso()">+ Criar primeiro grupo</button>
           </div>
         </div>
-      `)}
+      `)
+      }
     `;
   } else {
     bodyContent = `
@@ -118,10 +150,10 @@ export function renderDisciplinas() {
 
     <!-- Abas Desacopladas de Navegação (Grupos / Blocos de estudo) -->
     <div class="flex items-center gap10 mb16 flex-wrap" id="disciplinas-tabs">
-      <button class="btn ${activeDisciplinasTab === 'concursos' ? 'btn-primary' : 'btn-ghost'}" onclick="window.__setDisciplinasTab('concursos')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
+      <button class="btn ${activeDisciplinasTab === "concursos" ? "btn-primary" : "btn-ghost"}" onclick="window.__setDisciplinasTab('concursos')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
         📁 Grupos (${concursos.length})
       </button>
-      <button class="btn ${activeDisciplinasTab === 'blocos' ? 'btn-primary' : 'btn-ghost'}" onclick="window.__setDisciplinasTab('blocos')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
+      <button class="btn ${activeDisciplinasTab === "blocos" ? "btn-primary" : "btn-ghost"}" onclick="window.__setDisciplinasTab('blocos')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
         ◆ Blocos de estudo (${blocks.length})
       </button>
     </div>
@@ -148,7 +180,7 @@ export function renderDisciplinas() {
 window.__openDisciplinasTab = (tab) => {
   activeDisciplinasTab = tab;
   if (window.__nav) {
-    window.__nav('disciplinas');
+    window.__nav("disciplinas");
   }
 };
 
@@ -160,11 +192,11 @@ function registerTabHandlers() {
   window.__openDisciplinasTab = (tab) => {
     activeDisciplinasTab = tab;
     if (window.__nav) {
-      window.__nav('disciplinas');
+      window.__nav("disciplinas");
     }
   };
   window.__filterByTag = (tag) => {
-    activeTagFilter = (activeTagFilter === tag) ? null : tag;
+    activeTagFilter = activeTagFilter === tag ? null : tag;
     renderDisciplinas();
   };
 }
@@ -176,28 +208,38 @@ function registerTabHandlers() {
 function buildConcursoCard(conc, ci) {
   const isOpen = activeTagFilter ? true : !closedConcursos.has(conc.id);
   const discCount = conc.disciplines.length;
-  const sourceBadge = conc.source === 'pdf'
-    ? '<span class="pill pill-active" style="font-size:10px;">importado do PDF</span>'
-    : '';
+  const sourceBadge =
+    conc.source === "pdf"
+      ? '<span class="pill pill-active" style="font-size:10px;">importado do PDF</span>'
+      : "";
 
   // Disciplines accordion list
-  let sortedDiscs = [...conc.disciplines].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  let sortedDiscs = [...conc.disciplines].sort(
+    (a, b) => (a.order ?? 0) - (b.order ?? 0),
+  );
 
   if (activeTagFilter) {
-    sortedDiscs = sortedDiscs.filter(d =>
-      (d.tags || []).includes(activeTagFilter) ||
-      (d.subjects || []).some(s => (s.tags || []).includes(activeTagFilter))
+    sortedDiscs = sortedDiscs.filter(
+      (d) =>
+        (d.tags || []).includes(activeTagFilter) ||
+        (d.subjects || []).some((s) =>
+          (s.tags || []).includes(activeTagFilter),
+        ),
     );
-    if (sortedDiscs.length === 0) return '';
+    if (sortedDiscs.length === 0) return "";
   }
 
-  const discsHTML = sortedDiscs.map((disc, di) => buildDisciplineAccordion(conc, disc, di, sortedDiscs.length)).join('');
+  const discsHTML = sortedDiscs
+    .map((disc, di) =>
+      buildDisciplineAccordion(conc, disc, di, sortedDiscs.length),
+    )
+    .join("");
 
   return `
     <div class="concurso-card card mb16" id="concurso-${conc.id}">
       <div class="concurso-header" onclick="window.__discToggleConcursoCard('${conc.id}')" style="cursor:pointer;">
         <div class="concurso-header-left">
-          <span class="concurso-arrow ${isOpen ? 'open' : ''}">▶</span>
+          <span class="concurso-arrow ${isOpen ? "open" : ""}">▶</span>
           <span class="concurso-icon">📁</span>
           <input class="concurso-name-input" value="${escHtml(conc.name)}"
             onclick="event.stopPropagation()"
@@ -206,9 +248,14 @@ function buildConcursoCard(conc, ci) {
             title="Editar nome do grupo">
         </div>
         <div class="concurso-header-right" onclick="event.stopPropagation()">
-          <button class="btn btn-xs ${conc.active ? 'btn-success' : 'btn-ghost'}"
+          ${
+            conc.mode === "general"
+              ? `<button class="btn btn-xs btn-ghost" onclick="window.__discOpenEditModeModal('${conc.id}')" title="Modo Geral / Livre — Clique para alterar" style="border:1px solid rgba(130,170,255,0.35);color:var(--b1-text);padding:3px 9px;border-radius:var(--radius-pill);font-size:11px;font-weight:700;">📚 Geral</button>`
+              : `<button class="btn btn-xs btn-ghost" onclick="window.__discOpenEditModeModal('${conc.id}')" title="Modo Concurso / Vestibular — Clique para alterar" style="border:1px solid rgba(212,148,60,0.35);color:var(--primary-text);padding:3px 9px;border-radius:var(--radius-pill);font-size:11px;font-weight:700;">🎯 Concurso</button>`
+          }
+          <button class="btn btn-xs ${conc.active ? "btn-success" : "btn-ghost"}"
             onclick="window.__discToggleConcurso('${conc.id}')"
-            title="${conc.active ? 'Desativar grupo' : 'Ativar grupo'}">${conc.active ? '● Ativo' : '○ Inativo'}</button>
+            title="${conc.active ? "Desativar grupo" : "Ativar grupo"}">${conc.active ? "● Ativo" : "○ Inativo"}</button>
           <button class="errata-delete" onclick="window.__discRemoveConcurso('${conc.id}')" title="Remover grupo">✕</button>
         </div>
       </div>
@@ -220,11 +267,14 @@ function buildConcursoCard(conc, ci) {
           <button class="btn btn-xs btn-secondary" onclick="event.stopPropagation(); window.__discCreateBlockFromGroup('${conc.id}')" style="padding:4px 10px;font-size:12px;" title="Criar bloco de estudos com todas as disciplinas deste grupo">
             ◆ Criar bloco
           </button>
-          <span style="margin-left:4px;">${discCount} disciplina${discCount !== 1 ? 's' : ''} ${sourceBadge}</span>
+          <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation(); window.__discOpenEditModeModal('${conc.id}')" style="padding:4px 10px;font-size:12px;border:1px solid var(--border);" title="Configurar se este grupo é Concurso ou Geral">
+            ⚙️ Modo: ${conc.mode === "general" ? "Geral / Livre" : "Concurso / Vestibular"}
+          </button>
+          <span style="margin-left:4px;">${discCount} disciplina${discCount !== 1 ? "s" : ""} ${sourceBadge}</span>
         </div>
-        <span class="fs11 text-3">${isOpen ? 'clique para recolher' : 'clique para expandir'}</span>
+        <span class="fs11 text-3">${isOpen ? "clique para recolher" : "clique para expandir"}</span>
       </div>
-      <div class="concurso-body ${isOpen ? 'open' : ''}" id="concurso-body-${conc.id}">
+      <div class="concurso-body ${isOpen ? "open" : ""}" id="concurso-body-${conc.id}">
         ${discsHTML}
       </div>
     </div>
@@ -236,20 +286,27 @@ function buildConcursoCard(conc, ci) {
 // ══════════════════════════════════════════════
 
 function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
-  const isDiscMatchingTag = activeTagFilter && (disc.tags || []).includes(activeTagFilter);
-  const isSubjectMatchingTag = activeTagFilter && (disc.subjects || []).some(s => (s.tags || []).includes(activeTagFilter));
-  const isOpen = (activeTagFilter && (isDiscMatchingTag || isSubjectMatchingTag)) || openAccordions.has(disc.id);
+  const isDiscMatchingTag =
+    activeTagFilter && (disc.tags || []).includes(activeTagFilter);
+  const isSubjectMatchingTag =
+    activeTagFilter &&
+    (disc.subjects || []).some((s) => (s.tags || []).includes(activeTagFilter));
+  const isOpen =
+    (activeTagFilter && (isDiscMatchingTag || isSubjectMatchingTag)) ||
+    openAccordions.has(disc.id);
   const subjectCount = (disc.subjects || []).length;
-  const arrowClass = isOpen ? 'disc-accordion-arrow open' : 'disc-accordion-arrow';
-  const bodyClass = isOpen ? 'disc-accordion-body open' : 'disc-accordion-body';
+  const arrowClass = isOpen
+    ? "disc-accordion-arrow open"
+    : "disc-accordion-arrow";
+  const bodyClass = isOpen ? "disc-accordion-body open" : "disc-accordion-body";
 
   // Build hierarchical subjects list
   const allSubjects = disc.subjects || [];
   const rootSubjects = [];
   const childrenMap = new Map();
 
-  allSubjects.forEach(sub => {
-    if (sub.parentId && allSubjects.some(s => s.id === sub.parentId)) {
+  allSubjects.forEach((sub) => {
+    if (sub.parentId && allSubjects.some((s) => s.id === sub.parentId)) {
       if (!childrenMap.has(sub.parentId)) {
         childrenMap.set(sub.parentId, []);
       }
@@ -262,7 +319,7 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
   // Sort root subjects by order
   rootSubjects.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   // Sort children of each root
-  childrenMap.forEach(children => {
+  childrenMap.forEach((children) => {
     children.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   });
 
@@ -272,10 +329,15 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
     const rawChildren = childrenMap.get(rootSub.id) || [];
 
     // Tag filter handling
-    const isRootMatch = !activeTagFilter || (rootSub.tags || []).includes(activeTagFilter) || isDiscMatchingTag;
+    const isRootMatch =
+      !activeTagFilter ||
+      (rootSub.tags || []).includes(activeTagFilter) ||
+      isDiscMatchingTag;
     let filteredChildren = rawChildren;
     if (activeTagFilter && !isDiscMatchingTag) {
-      filteredChildren = rawChildren.filter(c => (c.tags || []).includes(activeTagFilter));
+      filteredChildren = rawChildren.filter((c) =>
+        (c.tags || []).includes(activeTagFilter),
+      );
       if (!isRootMatch && filteredChildren.length === 0) {
         return; // skip root if neither it nor children match
       }
@@ -285,29 +347,51 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
     const isChildrenClosed = closedSubjects.has(rootSub.id) && !activeTagFilter;
 
     // Render root subject
-    subjectsHTMLList.push(buildRootSubjectItem(conc, disc, rootSub, rootIdx, rootSubjects.length, hasChildren, isChildrenClosed));
+    subjectsHTMLList.push(
+      buildRootSubjectItem(
+        conc,
+        disc,
+        rootSub,
+        rootIdx,
+        rootSubjects.length,
+        hasChildren,
+        isChildrenClosed,
+      ),
+    );
 
     // Render children subtopics if not closed
     if (hasChildren && !isChildrenClosed) {
       filteredChildren.forEach((childSub, childIdx) => {
-        subjectsHTMLList.push(buildSubtopicItem(conc, disc, rootSub, childSub, rootIdx, childIdx, filteredChildren.length));
+        subjectsHTMLList.push(
+          buildSubtopicItem(
+            conc,
+            disc,
+            rootSub,
+            childSub,
+            rootIdx,
+            childIdx,
+            filteredChildren.length,
+          ),
+        );
       });
     }
   });
 
-  const subjectsHTML = subjectsHTMLList.join('');
+  const subjectsHTML = subjectsHTMLList.join("");
 
   // Weight badge
-  const weightBadge = disc.weight != null
-    ? `<span class="pill pill-pending" style="font-size:10px;">${disc.weight}%</span>`
-    : '';
+  const weightBadge =
+    disc.weight != null
+      ? `<span class="pill pill-pending" style="font-size:10px;">${disc.weight}%</span>`
+      : "";
 
   // Tags pill list for discipline
-  const discTagsHTML = (disc.tags && disc.tags.length > 0)
-    ? `<div class="papirei-tag-list" onclick="event.stopPropagation()">
-        ${disc.tags.map(t => `<span class="papirei-tag ${activeTagFilter === t ? 'active' : ''}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join('')}
+  const discTagsHTML =
+    disc.tags && disc.tags.length > 0
+      ? `<div class="papirei-tag-list" onclick="event.stopPropagation()">
+        ${disc.tags.map((t) => `<span class="papirei-tag ${activeTagFilter === t ? "active" : ""}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join("")}
        </div>`
-    : '';
+      : "";
 
   return `
     <div class="disc-accordion" id="disc-accordion-${disc.id}">
@@ -332,11 +416,11 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
           <button class="btn btn-xs btn-ghost disc-manage-btn" onclick="window.__openDisciplineDetail('${conc.id}', '${disc.id}')" title="Gerenciar disciplina e parâmetros FSRS" style="font-size:11px;padding:3px 8px;font-weight:600;color:var(--primary-text);border:1px solid var(--border);border-radius:var(--radius-sm);">
             ⚙️ Gerenciar
           </button>
-          <span class="disc-accordion-count">${subjectCount} assunto${subjectCount !== 1 ? 's' : ''}</span>
+          <span class="disc-accordion-count">${subjectCount} assunto${subjectCount !== 1 ? "s" : ""}</span>
           ${weightBadge}
           <div class="disc-accordion-actions">
-            <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', -1)" title="Mover para cima" ${displayIndex === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
-            <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', 1)" title="Mover para baixo" ${displayIndex === totalDiscs - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+            <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', -1)" title="Mover para cima" ${displayIndex === 0 ? 'disabled style="opacity:0.3"' : ""}>↑</button>
+            <button class="btn btn-xs btn-ghost" onclick="window.__discMoveDiscipline('${conc.id}', '${disc.id}', 1)" title="Mover para baixo" ${displayIndex === totalDiscs - 1 ? 'disabled style="opacity:0.3"' : ""}>↓</button>
             <button class="errata-delete" onclick="window.__discRemoveDiscipline('${conc.id}', '${disc.id}')" title="Remover disciplina">✕</button>
           </div>
         </div>
@@ -353,54 +437,63 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
   `;
 }
 
-function buildRootSubjectItem(conc, disc, sub, displayIndex, totalRoots, hasChildren, isChildrenClosed) {
+function buildRootSubjectItem(
+  conc,
+  disc,
+  sub,
+  displayIndex,
+  totalRoots,
+  hasChildren,
+  isChildrenClosed,
+) {
   const isFinished = Boolean(sub.finished);
 
-  const subTagsHTML = (sub.tags && sub.tags.length > 0)
-    ? `<div class="papirei-tag-list" style="margin-left:4px;" onclick="event.stopPropagation()">
-        ${sub.tags.map(t => `<span class="papirei-tag-subject ${activeTagFilter === t ? 'active' : ''}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join('')}
+  const subTagsHTML =
+    sub.tags && sub.tags.length > 0
+      ? `<div class="papirei-tag-list" style="margin-left:4px;" onclick="event.stopPropagation()">
+        ${sub.tags.map((t) => `<span class="papirei-tag-subject ${activeTagFilter === t ? "active" : ""}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join("")}
        </div>`
-    : '';
+      : "";
 
   const toggleArrowHTML = hasChildren
-    ? `<span class="subject-toggle-arrow ${isChildrenClosed ? '' : 'open'}"
+    ? `<span class="subject-toggle-arrow ${isChildrenClosed ? "" : "open"}"
          onclick="event.stopPropagation(); window.__discToggleSubjectCollapse('${sub.id}')"
-         title="${isChildrenClosed ? 'Expandir subtópicos' : 'Recolher subtópicos'}">▶</span>`
+         title="${isChildrenClosed ? "Expandir subtópicos" : "Recolher subtópicos"}">▶</span>`
     : `<span class="subject-toggle-placeholder"></span>`;
 
   const rowClickHandler = hasChildren
     ? `onclick="window.__discToggleSubjectCollapse('${sub.id}')"`
-    : '';
+    : "";
 
   return `
-    <div class="subject-item is-parent-row ${isFinished ? 'is-finished' : ''}" id="subject-row-${sub.id}" ${rowClickHandler}
-      title="${hasChildren ? (isChildrenClosed ? 'Clique na linha para expandir subtópicos' : 'Clique na linha para recolher subtópicos') : ''}">
+    <div class="subject-item is-parent-row ${isFinished ? "is-finished" : ""}" id="subject-row-${sub.id}" ${rowClickHandler}
+      title="${hasChildren ? (isChildrenClosed ? "Clique na linha para expandir subtópicos" : "Clique na linha para recolher subtópicos") : ""}">
       <div class="subject-item-left">
         ${toggleArrowHTML}
         <span class="subject-number">${displayIndex + 1}.</span>
         <span class="subject-name-text"
           onclick="event.stopPropagation(); window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'disciplinas')"
-          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || 'Assunto')}">
-          ${escHtml(sub.name || 'Assunto sem nome')}
+          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || "Assunto")}">
+          ${escHtml(sub.name || "Assunto sem nome")}
         </span>
         <button class="btn-add-subtopic"
           onclick="event.stopPropagation(); window.__discAddSubject('${conc.id}', '${disc.id}', '${sub.id}')"
-          title="Adicionar subtópico a '${escHtml(sub.name || 'Assunto')}">
+          title="Adicionar subtópico a '${escHtml(sub.name || "Assunto")}">
           + Subtópico
         </button>
         ${subTagsHTML}
       </div>
       <div style="flex:1;min-width:12px;"></div>
       <div class="subject-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-xs ${isFinished ? 'btn-success' : 'btn-ghost'} btn-finish-subject"
+        <button class="btn btn-xs ${isFinished ? "btn-success" : "btn-ghost"} btn-finish-subject"
           onclick="window.__discToggleSubjectFinished('${conc.id}', '${disc.id}', '${sub.id}')"
-          title="${isFinished ? 'Assunto finalizado (clique para reabrir)' : 'Marcar assunto como finalizado'}"
-          style="font-size:11px;padding:3px 10px;font-weight:600;letter-spacing:0.02em;border-radius:var(--radius-sm);${isFinished ? '' : 'border:1px solid var(--border);color:var(--text-2);'}">
-          ${isFinished ? '✓ Finalizado' : 'Finalizar'}
+          title="${isFinished ? "Assunto finalizado (clique para reabrir)" : "Marcar assunto como finalizado"}"
+          style="font-size:11px;padding:3px 10px;font-weight:600;letter-spacing:0.02em;border-radius:var(--radius-sm);${isFinished ? "" : "border:1px solid var(--border);color:var(--text-2);"}">
+          ${isFinished ? "✓ Finalizado" : "Finalizar"}
         </button>
         <div class="subject-edit-btns">
-          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', -1)" title="Mover para cima" ${displayIndex === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', 1)" title="Mover para baixo" ${displayIndex === totalRoots - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', -1)" title="Mover para cima" ${displayIndex === 0 ? 'disabled style="opacity:0.3"' : ""}>↑</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', 1)" title="Mover para baixo" ${displayIndex === totalRoots - 1 ? 'disabled style="opacity:0.3"' : ""}>↓</button>
           <button class="errata-delete" onclick="window.__discRemoveSubject('${conc.id}', '${disc.id}', '${sub.id}')" title="Remover assunto">✕</button>
         </div>
       </div>
@@ -408,39 +501,48 @@ function buildRootSubjectItem(conc, disc, sub, displayIndex, totalRoots, hasChil
   `;
 }
 
-function buildSubtopicItem(conc, disc, parentSub, sub, rootIdx, childIdx, totalChildren) {
+function buildSubtopicItem(
+  conc,
+  disc,
+  parentSub,
+  sub,
+  rootIdx,
+  childIdx,
+  totalChildren,
+) {
   const isFinished = Boolean(sub.finished);
 
-  const subTagsHTML = (sub.tags && sub.tags.length > 0)
-    ? `<div class="papirei-tag-list" style="margin-left:4px;" onclick="event.stopPropagation()">
-        ${sub.tags.map(t => `<span class="papirei-tag-subject ${activeTagFilter === t ? 'active' : ''}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join('')}
+  const subTagsHTML =
+    sub.tags && sub.tags.length > 0
+      ? `<div class="papirei-tag-list" style="margin-left:4px;" onclick="event.stopPropagation()">
+        ${sub.tags.map((t) => `<span class="papirei-tag-subject ${activeTagFilter === t ? "active" : ""}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join("")}
        </div>`
-    : '';
+      : "";
 
   return `
-    <div class="subject-item is-subtopic-row ${isFinished ? 'is-finished' : ''}" id="subject-row-${sub.id}"
+    <div class="subject-item is-subtopic-row ${isFinished ? "is-finished" : ""}" id="subject-row-${sub.id}"
       onclick="event.stopPropagation()">
       <div class="subject-item-left" style="padding-left:32px;">
         <span class="subtopic-branch-icon">↳</span>
         <span class="subtopic-number">${rootIdx + 1}.${childIdx + 1}</span>
         <span class="subject-name-text subtopic-name"
           onclick="event.stopPropagation(); window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'disciplinas')"
-          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || 'Subtópico')}">
-          ${escHtml(sub.name || 'Subtópico sem nome')}
+          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || "Subtópico")}">
+          ${escHtml(sub.name || "Subtópico sem nome")}
         </span>
         ${subTagsHTML}
       </div>
       <div style="flex:1;min-width:12px;"></div>
       <div class="subject-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-xs ${isFinished ? 'btn-success' : 'btn-ghost'} btn-finish-subject"
+        <button class="btn btn-xs ${isFinished ? "btn-success" : "btn-ghost"} btn-finish-subject"
           onclick="window.__discToggleSubjectFinished('${conc.id}', '${disc.id}', '${sub.id}')"
-          title="${isFinished ? 'Subtópico finalizado (clique para reabrir)' : 'Marcar subtópico como finalizado'}"
-          style="font-size:11px;padding:3px 10px;font-weight:600;letter-spacing:0.02em;border-radius:var(--radius-sm);${isFinished ? '' : 'border:1px solid var(--border);color:var(--text-2);'}">
-          ${isFinished ? '✓ Finalizado' : 'Finalizar'}
+          title="${isFinished ? "Subtópico finalizado (clique para reabrir)" : "Marcar subtópico como finalizado"}"
+          style="font-size:11px;padding:3px 10px;font-weight:600;letter-spacing:0.02em;border-radius:var(--radius-sm);${isFinished ? "" : "border:1px solid var(--border);color:var(--text-2);"}">
+          ${isFinished ? "✓ Finalizado" : "Finalizar"}
         </button>
         <div class="subject-edit-btns">
-          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', -1)" title="Mover para cima" ${childIdx === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', 1)" title="Mover para baixo" ${childIdx === totalChildren - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', -1)" title="Mover para cima" ${childIdx === 0 ? 'disabled style="opacity:0.3"' : ""}>↑</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__discMoveSubject('${conc.id}', '${disc.id}', '${sub.id}', 1)" title="Mover para baixo" ${childIdx === totalChildren - 1 ? 'disabled style="opacity:0.3"' : ""}>↓</button>
           <button class="errata-delete" onclick="window.__discRemoveSubject('${conc.id}', '${disc.id}', '${sub.id}')" title="Remover subtópico">✕</button>
         </div>
       </div>
@@ -470,65 +572,76 @@ function buildBlocosSection() {
 
   const studiedDiscIds = new Set();
   if (S.customCycle?.log) {
-    Object.values(S.customCycle.log).forEach(entry => {
-      if (entry && entry.status === 'completed' && entry.disciplineId) {
+    Object.values(S.customCycle.log).forEach((entry) => {
+      if (entry && entry.status === "completed" && entry.disciplineId) {
         studiedDiscIds.add(entry.disciplineId);
       }
     });
   }
 
-  return S.blocks.map((block, bi) => {
-    const isBlockOpen = !closedBlocos.has(bi);
-    const cls = getBlockColor(bi);
-    const resolved = resolveBlockDisciplines(block);
-    const total = resolved.length;
+  return S.blocks
+    .map((block, bi) => {
+      const isBlockOpen = !closedBlocos.has(bi);
+      const cls = getBlockColor(bi);
+      const resolved = resolveBlockDisciplines(block);
+      const total = resolved.length;
 
-    let studiedCount = 0;
-    resolved.forEach(d => {
-      const hasSubjectStudied = (d.subjects || []).some(s => s.studiedDates && s.studiedDates.length > 0);
-      const isLogged = studiedDiscIds.has(d.id);
-      const isCycleDone = (d.cycleDone && d.cycleDone.some(Boolean));
-      if (hasSubjectStudied || isLogged || isCycleDone) {
-        studiedCount++;
-      }
-    });
+      let studiedCount = 0;
+      resolved.forEach((d) => {
+        const hasSubjectStudied = (d.subjects || []).some(
+          (s) => s.studiedDates && s.studiedDates.length > 0,
+        );
+        const isLogged = studiedDiscIds.has(d.id);
+        const isCycleDone = d.cycleDone && d.cycleDone.some(Boolean);
+        if (hasSubjectStudied || isLogged || isCycleDone) {
+          studiedCount++;
+        }
+      });
 
-    const pct = total > 0 ? Math.round((studiedCount / total) * 100) : 0;
+      const pct = total > 0 ? Math.round((studiedCount / total) * 100) : 0;
 
-    const discRows = resolved.map((disc, di) => {
-      const concName = disc.concursoName || '?';
-      const isMixed = hasMixedConcursos(block);
-      const concLabel = isMixed ? ` <span class="fs11 text-3">(${concName})</span>` : '';
-      const discTagsHTML = (disc.tags && disc.tags.length > 0)
-        ? `<div class="papirei-tag-list" style="margin:0 6px;">${disc.tags.map(t => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join('')}</div>`
-        : '';
+      const discRows = resolved
+        .map((disc, di) => {
+          const concName = disc.concursoName || "?";
+          const isMixed = hasMixedConcursos(block);
+          const concLabel = isMixed
+            ? ` <span class="fs11 text-3">(${concName})</span>`
+            : "";
+          const discTagsHTML =
+            disc.tags && disc.tags.length > 0
+              ? `<div class="papirei-tag-list" style="margin:0 6px;">${disc.tags.map((t) => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join("")}</div>`
+              : "";
 
-      const isStudied = studiedDiscIds.has(disc.id) ||
-        (disc.subjects || []).some(s => s.studiedDates && s.studiedDates.length > 0) ||
-        (disc.cycleDone && disc.cycleDone.some(Boolean));
+          const isStudied =
+            studiedDiscIds.has(disc.id) ||
+            (disc.subjects || []).some(
+              (s) => s.studiedDates && s.studiedDates.length > 0,
+            ) ||
+            (disc.cycleDone && disc.cycleDone.some(Boolean));
 
-      return `
+          return `
         <div class="disc-block-card-item">
           <div class="disc-badge ${cls}">D${di + 1}</div>
           <div class="disc-name fw600" style="flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span>${escHtml(disc.name)}${concLabel}</span>
             ${discTagsHTML}
           </div>
-          <span class="pill ${isStudied ? 'pill-done' : 'pill-pending'}" style="text-transform:uppercase;font-size:10px;font-weight:700;letter-spacing:0.04em;">
-            ${isStudied ? 'concluída' : 'em andamento'}
+          <span class="pill ${isStudied ? "pill-done" : "pill-pending"}" style="text-transform:uppercase;font-size:10px;font-weight:700;letter-spacing:0.04em;">
+            ${isStudied ? "concluída" : "em andamento"}
           </span>
           <button class="errata-delete" onclick="window.__discRemoveFromBlock(${bi}, ${di})" title="Remover do bloco">✕</button>
         </div>
       `;
-    }).join('');
+        })
+        .join("");
 
-    const isActive = (S.activeBlock === bi) || (block.active === true);
+      const isActive = S.activeBlock === bi || block.active === true;
 
-    return `
+      return `
       <div class="card mb16" id="block-card-${bi}">
         <div class="card-header" style="background:var(--${cls}-bg);color:var(--${cls}-text);border-bottom-color:var(--${cls}-border);cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px;"
           onclick="window.__discToggleBlockCard(${bi})">
-          <span class="concurso-arrow ${isBlockOpen ? 'open' : ''}" style="color:inherit;">▶</span>
+          <span class="concurso-arrow ${isBlockOpen ? "open" : ""}" style="color:inherit;">▶</span>
           <span class="fs12" style="color:var(--text-3);white-space:nowrap;font-weight:500;">Nome do bloco:</span>
           <input class="assunto-input" value="${escHtml(block.name)}"
             onclick="event.stopPropagation()"
@@ -536,16 +649,16 @@ function buildBlocosSection() {
             placeholder="Nome do bloco"
             style="background:transparent;border:none;color:inherit;font-weight:600;font-size:13px;padding:0;flex:1;">
           <span class="nav-badge ${cls}" style="margin-right:4px;">${studiedCount}/${total}</span>
-          <button class="btn btn-xs ${isActive ? 'btn-success' : 'btn-ghost'}"
+          <button class="btn btn-xs ${isActive ? "btn-success" : "btn-ghost"}"
             onclick="event.stopPropagation(); window.__discToggleBlockActive(${bi})"
-            title="${isActive ? 'Bloco ativo no ciclo' : 'Definir como bloco ativo'}"
+            title="${isActive ? "Bloco ativo no ciclo" : "Definir como bloco ativo"}"
             style="margin-right:4px;">
-            ${isActive ? '● Ativo' : '○ Inativo'}
+            ${isActive ? "● Ativo" : "○ Inativo"}
           </button>
           <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation(); window.__openBlockCycle(${bi})" title="Acessar calendário do ciclo deste bloco" style="color:inherit;margin-right:4px;font-weight:600;">Ver Ciclo ↗</button>
           <button class="errata-delete" onclick="event.stopPropagation(); window.__discRemoveBlock(${bi})" title="Remover bloco" style="color:inherit;">✕</button>
         </div>
-        <div class="block-body ${isBlockOpen ? 'open' : ''}" id="block-body-${bi}">
+        <div class="block-body ${isBlockOpen ? "open" : ""}" id="block-body-${bi}">
           <!-- Barra de Progresso do Bloco -->
           <div style="padding:14px 20px 10px;border-bottom:1px solid var(--border);">
             <div class="progress-label" style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--text-2);">
@@ -567,7 +680,8 @@ function buildBlocosSection() {
         </div>
       </div>
     `;
-  }).join('');
+    })
+    .join("");
 }
 
 // ══════════════════════════════════════════════
@@ -583,42 +697,120 @@ function registerConcursoHandlers() {
     }
     const card = document.getElementById(`concurso-${concId}`);
     const body = document.getElementById(`concurso-body-${concId}`);
-    const arrow = card?.querySelector('.concurso-arrow');
-    const metaHint = card?.querySelector('.concurso-meta span:last-child');
-    if (body) body.classList.toggle('open');
-    if (arrow) arrow.classList.toggle('open');
+    const arrow = card?.querySelector(".concurso-arrow");
+    const metaHint = card?.querySelector(".concurso-meta span:last-child");
+    if (body) body.classList.toggle("open");
+    if (arrow) arrow.classList.toggle("open");
     if (metaHint) {
-      metaHint.innerText = closedConcursos.has(concId) ? 'clique para expandir' : 'clique para recolher';
+      metaHint.innerText = closedConcursos.has(concId)
+        ? "clique para expandir"
+        : "clique para recolher";
     }
   };
 
   window.__discAddConcurso = () => {
+    let selectedMode = "exam";
     openModal(`
-      <div class="modal-title">Novo Grupo</div>
-      <div class="modal-sub">Adicione um grupo para organizar suas disciplinas (concurso, vestibular, tech, idiomas, etc.)</div>
-      <div class="form-group">
-        <label class="form-label">Nome do grupo</label>
-        <input class="form-input" id="new-concurso-name" placeholder="Ex: TJ SP - Escrevente, Vestibular Medicina, Frontend Dev..." autofocus>
+      <div class="modal-title">Novo Grupo de Estudo</div>
+      <div class="modal-sub">Adicione um grupo para organizar suas matérias. Escolha a finalidade para calibrar o template de pesos e agendamentos.</div>
+
+      <div class="form-group mb16">
+        <label class="form-label" style="font-weight:700;">Nome do Grupo</label>
+        <input class="form-input" id="new-concurso-name" placeholder="Ex: TJ SP - Escrevente, Medicina ENEM, Desenvolvimento Web, Inglês..." autofocus>
       </div>
+
+      <div class="form-group mb20">
+        <label class="form-label" style="font-weight:700;margin-bottom:10px;display:block;">Finalidade & Modo de Agendamento</label>
+        
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <!-- Opção 1: Concurso / Vestibular -->
+          <label class="mode-select-card active" id="mode-card-exam" onclick="window.__selectGroupMode('exam')" style="cursor:pointer;background:rgba(212,148,60,0.08);border:2px solid var(--primary);border-radius:var(--radius-lg);padding:14px 16px;display:block;transition:all 0.2s;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="font-weight:700;font-size:13.5px;color:var(--primary-text);display:flex;align-items:center;gap:6px;">
+                🎯 Concurso / Vestibular
+              </span>
+              <input type="radio" name="new-group-mode" value="exam" checked style="accent-color:var(--primary);">
+            </div>
+            <div style="font-size:11.5px;color:var(--text-2);line-height:1.4;">
+              Aplica pesos de edital (%), questões de prova, matérias eliminatórias e ciclo de interleaving anti-horário.
+            </div>
+          </label>
+
+          <!-- Opção 2: Geral / Livre -->
+          <label class="mode-select-card" id="mode-card-general" onclick="window.__selectGroupMode('general')" style="cursor:pointer;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px 16px;display:block;transition:all 0.2s;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;gap:6px;">
+                📚 Geral / Livre
+              </span>
+              <input type="radio" name="new-group-mode" value="general" style="accent-color:var(--primary);">
+            </div>
+            <div style="font-size:11.5px;color:var(--text-2);line-height:1.4;">
+              Foco 100% no FSRS biológico (urgência e dificuldade), ideal para faculdade, idiomas, livros e habilidades.
+            </div>
+          </label>
+        </div>
+      </div>
+
       <div class="modal-actions">
         <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
-        <button class="btn btn-primary" onclick="window.__discSaveConcurso()">Criar</button>
+        <button class="btn btn-primary" onclick="window.__discSaveConcurso()">Criar Grupo</button>
       </div>
     `);
-    setTimeout(() => document.getElementById('new-concurso-name')?.focus(), 100);
+
+    window.__selectGroupMode = (mode) => {
+      selectedMode = mode;
+      const cardExam = document.getElementById("mode-card-exam");
+      const cardGen = document.getElementById("mode-card-general");
+      const radioExam = cardExam?.querySelector("input");
+      const radioGen = cardGen?.querySelector("input");
+      if (mode === "exam") {
+        if (cardExam) {
+          cardExam.style.border = "2px solid var(--primary)";
+          cardExam.style.background = "rgba(212,148,60,0.08)";
+        }
+        if (cardGen) {
+          cardGen.style.border = "1px solid var(--border)";
+          cardGen.style.background = "rgba(255,255,255,0.03)";
+        }
+        if (radioExam) radioExam.checked = true;
+        if (radioGen) radioGen.checked = false;
+      } else {
+        if (cardGen) {
+          cardGen.style.border = "2px solid var(--primary)";
+          cardGen.style.background = "rgba(212,148,60,0.08)";
+        }
+        if (cardExam) {
+          cardExam.style.border = "1px solid var(--border)";
+          cardExam.style.background = "rgba(255,255,255,0.03)";
+        }
+        if (radioGen) radioGen.checked = true;
+        if (radioExam) radioExam.checked = false;
+      }
+      window.__selectedNewGroupMode = mode;
+    };
+    window.__selectedNewGroupMode = "exam";
+    setTimeout(
+      () => document.getElementById("new-concurso-name")?.focus(),
+      100,
+    );
   };
 
   window.__discSaveConcurso = () => {
-    const name = document.getElementById('new-concurso-name')?.value?.trim();
-    if (!name) { toast('Informe o nome do grupo'); return; }
+    const name = document.getElementById("new-concurso-name")?.value?.trim();
+    if (!name) {
+      toast("Informe o nome do grupo");
+      return;
+    }
+    const mode = window.__selectedNewGroupMode || "exam";
 
     if (!S.concursos) S.concursos = [];
     S.concursos.push({
-      id: 'conc_' + genId(),
+      id: "conc_" + genId(),
       name,
+      mode,
       active: true,
       createdAt: new Date().toISOString().slice(0, 10),
-      source: 'manual',
+      source: "manual",
       editalPdf: null,
       metadata: {},
       disciplines: [],
@@ -627,7 +819,114 @@ function registerConcursoHandlers() {
     closeModal();
     renderDisciplinas();
     renderSidebar();
-    toast(`Grupo "${name}" criado!`);
+    toast(
+      `Grupo "${name}" (${mode === "general" ? "Modo Geral" : "Modo Concurso"}) criado!`,
+    );
+  };
+
+  window.__discOpenEditModeModal = (concId) => {
+    const conc = getConcursoById(concId);
+    if (!conc) return;
+    let selectedMode = conc.mode || "exam";
+
+    openModal(`
+      <div class="modal-title">⚙️ Configurar Modo do Grupo: ${escHtml(conc.name)}</div>
+      <div class="modal-sub">Alterne o modo do grupo para calibrar como o algoritmo Osíris e o FSRS calculam as prioridades das matérias e assuntos.</div>
+
+      <div class="form-group mb20">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <!-- Opção 1: Concurso / Vestibular -->
+          <label class="mode-select-card" id="edit-mode-card-exam" onclick="window.__selectEditGroupMode('exam')"
+            style="cursor:pointer;background:${selectedMode === "exam" ? "rgba(212,148,60,0.08)" : "rgba(255,255,255,0.03)"};border:${selectedMode === "exam" ? "2px solid var(--primary)" : "1px solid var(--border)"};border-radius:var(--radius-lg);padding:14px 16px;display:block;transition:all 0.2s;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="font-weight:700;font-size:13.5px;color:${selectedMode === "exam" ? "var(--primary-text)" : "var(--text)"};display:flex;align-items:center;gap:6px;">
+                🎯 Concurso / Vestibular
+              </span>
+              <input type="radio" name="edit-group-mode" value="exam" ${selectedMode === "exam" ? "checked" : ""} style="accent-color:var(--primary);">
+            </div>
+            <div style="font-size:11.5px;color:var(--text-2);line-height:1.4;">
+              Template estratégico com pesos de edital (%), questões estimadas na prova, critérios eliminatórios e ciclo de interleaving.
+            </div>
+          </label>
+
+          <!-- Opção 2: Geral / Livre -->
+          <label class="mode-select-card" id="edit-mode-card-general" onclick="window.__selectEditGroupMode('general')"
+            style="cursor:pointer;background:${selectedMode === "general" ? "rgba(212,148,60,0.08)" : "rgba(255,255,255,0.03)"};border:${selectedMode === "general" ? "2px solid var(--primary)" : "1px solid var(--border)"};border-radius:var(--radius-lg);padding:14px 16px;display:block;transition:all 0.2s;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="font-weight:700;font-size:13.5px;color:${selectedMode === "general" ? "var(--primary-text)" : "var(--text)"};display:flex;align-items:center;gap:6px;">
+                📚 Geral / Livre
+              </span>
+              <input type="radio" name="edit-group-mode" value="general" ${selectedMode === "general" ? "checked" : ""} style="accent-color:var(--primary);">
+            </div>
+            <div style="font-size:11.5px;color:var(--text-2);line-height:1.4;">
+              Template focado 100% na biologia da memória FSRS (urgência e dificuldade), ideal para faculdade, idiomas, leituras e habilidades.
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Aviso Explicativo da Mudança -->
+      <div style="background:rgba(212,148,60,0.08);border:1px solid rgba(212,148,60,0.25);border-radius:var(--radius-lg);padding:14px 18px;margin-bottom:20px;">
+        <div style="font-size:12.5px;font-weight:700;color:var(--primary-text);margin-bottom:4px;display:flex;align-items:center;gap:6px;">
+          ℹ️ Impacto da alteração nos assuntos:
+        </div>
+        <div style="font-size:12px;color:var(--text-2);line-height:1.5;">
+          Ao alternar o modo, todos os assuntos e subtópicos vinculados a este grupo terão seu algoritmo de recomendação recalculado imediatamente. Os parâmetros específicos do modo anterior permanecerão preservados no banco de dados.
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="window.__discSaveConcursoMode('${concId}')">Salvar Alteração</button>
+      </div>
+    `);
+
+    window.__selectEditGroupMode = (mode) => {
+      selectedMode = mode;
+      const cardExam = document.getElementById("edit-mode-card-exam");
+      const cardGen = document.getElementById("edit-mode-card-general");
+      const radioExam = cardExam?.querySelector("input");
+      const radioGen = cardGen?.querySelector("input");
+      if (mode === "exam") {
+        if (cardExam) {
+          cardExam.style.border = "2px solid var(--primary)";
+          cardExam.style.background = "rgba(212,148,60,0.08)";
+        }
+        if (cardGen) {
+          cardGen.style.border = "1px solid var(--border)";
+          cardGen.style.background = "rgba(255,255,255,0.03)";
+        }
+        if (radioExam) radioExam.checked = true;
+        if (radioGen) radioGen.checked = false;
+      } else {
+        if (cardGen) {
+          cardGen.style.border = "2px solid var(--primary)";
+          cardGen.style.background = "rgba(212,148,60,0.08)";
+        }
+        if (cardExam) {
+          cardExam.style.border = "1px solid var(--border)";
+          cardExam.style.background = "rgba(255,255,255,0.03)";
+        }
+        if (radioGen) radioGen.checked = true;
+        if (radioExam) radioExam.checked = false;
+      }
+      window.__selectedEditGroupMode = mode;
+    };
+    window.__selectedEditGroupMode = selectedMode;
+  };
+
+  window.__discSaveConcursoMode = (concId) => {
+    const conc = getConcursoById(concId);
+    if (!conc) return;
+    const newMode = window.__selectedEditGroupMode || "exam";
+    conc.mode = newMode;
+    persist();
+    closeModal();
+    renderDisciplinas();
+    renderSidebar();
+    toast(
+      `Modo do grupo "${conc.name}" alterado para ${newMode === "general" ? "Geral / Livre" : "Concurso / Vestibular"}!`,
+    );
   };
 
   window.__discRenameConcurso = (concId, newName) => {
@@ -653,18 +952,20 @@ function registerConcursoHandlers() {
     if (!conc) return;
     const ok = await confirmDialog(
       `Remover "${conc.name}"?`,
-      'Todas as disciplinas e assuntos deste grupo serão perdidos. Blocos que usam essas disciplinas serão afetados.'
+      "Todas as disciplinas e assuntos deste grupo serão perdidos. Blocos que usam essas disciplinas serão afetados.",
     );
     if (!ok) return;
 
     // Remove refs to this concurso's disciplines from blocks
-    S.blocks.forEach(block => {
+    S.blocks.forEach((block) => {
       if (block.disciplineRefs) {
-        block.disciplineRefs = block.disciplineRefs.filter(r => r.concursoId !== concId);
+        block.disciplineRefs = block.disciplineRefs.filter(
+          (r) => r.concursoId !== concId,
+        );
       }
     });
 
-    S.concursos = S.concursos.filter(c => c.id !== concId);
+    S.concursos = S.concursos.filter((c) => c.id !== concId);
     persist();
     renderDisciplinas();
     renderSidebar();
@@ -676,7 +977,7 @@ function registerConcursoHandlers() {
     const conc = getConcursoById(concId);
     if (!conc) return;
     if (!conc.disciplines || conc.disciplines.length === 0) {
-      toast('Adicione disciplinas ao grupo antes de criar um bloco.');
+      toast("Adicione disciplinas ao grupo antes de criar um bloco.");
       return;
     }
 
@@ -695,7 +996,7 @@ function registerConcursoHandlers() {
       </div>
     `);
     setTimeout(() => {
-      const input = document.getElementById('new-group-block-name');
+      const input = document.getElementById("new-group-block-name");
       if (input) {
         input.focus();
         input.select();
@@ -707,16 +1008,20 @@ function registerConcursoHandlers() {
     const conc = getConcursoById(concId);
     if (!conc) return;
 
-    const inputName = document.getElementById('new-group-block-name')?.value?.trim();
+    const inputName = document
+      .getElementById("new-group-block-name")
+      ?.value?.trim();
     const blockName = inputName || conc.name || `Bloco ${S.blocks.length + 1}`;
 
-    const sortedDiscs = [...conc.disciplines].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const sortedDiscs = [...conc.disciplines].sort(
+      (a, b) => (a.order ?? 0) - (b.order ?? 0),
+    );
 
     const newBlock = {
-      id: 'blk_' + genId(),
+      id: "blk_" + genId(),
       name: blockName,
       cycle: 1,
-      disciplineRefs: sortedDiscs.map(d => ({
+      disciplineRefs: sortedDiscs.map((d) => ({
         disciplineId: d.id,
         concursoId: conc.id,
         cycleDone: [],
@@ -730,7 +1035,7 @@ function registerConcursoHandlers() {
     }
 
     // Switch to 'blocos' tab
-    activeDisciplinasTab = 'blocos';
+    activeDisciplinasTab = "blocos";
 
     persist();
     closeModal();
@@ -750,9 +1055,9 @@ function registerDisciplineHandlers() {
     }
     const body = document.getElementById(`disc-body-${discId}`);
     const header = body?.previousElementSibling;
-    const arrow = header?.querySelector('.disc-accordion-arrow');
-    if (body) body.classList.toggle('open');
-    if (arrow) arrow.classList.toggle('open');
+    const arrow = header?.querySelector(".disc-accordion-arrow");
+    if (body) body.classList.toggle("open");
+    if (arrow) arrow.classList.toggle("open");
   };
 
   window.__discAddDiscipline = (concId) => {
@@ -760,7 +1065,7 @@ function registerDisciplineHandlers() {
     if (!conc) return;
     const order = conc.disciplines.length;
     const newDisc = {
-      id: 'disc_' + genId(),
+      id: "disc_" + genId(),
       name: `Disciplina ${order + 1}`,
       order,
       weight: null,
@@ -775,13 +1080,13 @@ function registerDisciplineHandlers() {
     persist();
     renderDisciplinas();
     renderSidebar();
-    toast('Disciplina adicionada');
+    toast("Disciplina adicionada");
   };
 
   window.__discRenameDiscipline = (concId, discId, newName) => {
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc) return;
     disc.name = newName.trim() || disc.name;
     persist();
@@ -792,8 +1097,10 @@ function registerDisciplineHandlers() {
     const conc = getConcursoById(concId);
     if (!conc) return;
 
-    const sorted = [...conc.disciplines].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    const idx = sorted.findIndex(d => d.id === discId);
+    const sorted = [...conc.disciplines].sort(
+      (a, b) => (a.order ?? 0) - (b.order ?? 0),
+    );
+    const idx = sorted.findIndex((d) => d.id === discId);
     const newIdx = idx + direction;
     if (newIdx < 0 || newIdx >= sorted.length) return;
 
@@ -808,18 +1115,20 @@ function registerDisciplineHandlers() {
   window.__discRemoveDiscipline = async (concId, discId) => {
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc) return;
     const ok = await confirmDialog(
       `Remover "${disc.name}"?`,
-      'Os assuntos desta disciplina serão perdidos.'
+      "Os assuntos desta disciplina serão perdidos.",
     );
     if (!ok) return;
 
-    conc.disciplines = conc.disciplines.filter(d => d.id !== discId);
-    S.blocks.forEach(block => {
+    conc.disciplines = conc.disciplines.filter((d) => d.id !== discId);
+    S.blocks.forEach((block) => {
       if (block.disciplineRefs) {
-        block.disciplineRefs = block.disciplineRefs.filter(r => r.disciplineId !== discId);
+        block.disciplineRefs = block.disciplineRefs.filter(
+          (r) => r.disciplineId !== discId,
+        );
       }
     });
     openAccordions.delete(discId);
@@ -843,49 +1152,55 @@ function registerSubjectHandlers() {
   window.__discAddSubject = (concId, discId, parentId = null) => {
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc) return;
 
-    const parentSubject = parentId ? disc.subjects?.find(s => s.id === parentId) : null;
+    const parentSubject = parentId
+      ? disc.subjects?.find((s) => s.id === parentId)
+      : null;
     const isSubtopic = Boolean(parentSubject);
 
     openModal(`
-      <div class="modal-title">${isSubtopic ? '➕ Novo Subtópico' : '➕ Novo Assunto'}</div>
+      <div class="modal-title">${isSubtopic ? "➕ Novo Subtópico" : "➕ Novo Assunto"}</div>
       <div class="modal-sub">
-        ${isSubtopic
-          ? `Adicionar subtópico ao assunto "<strong>${escHtml(parentSubject.name || 'Assunto')}</strong>" (${escHtml(disc.name)})`
-          : `Adicionar novo assunto à disciplina "<strong>${escHtml(disc.name)}</strong>"`}
+        ${
+          isSubtopic
+            ? `Adicionar subtópico ao assunto "<strong>${escHtml(parentSubject.name || "Assunto")}</strong>" (${escHtml(disc.name)})`
+            : `Adicionar novo assunto à disciplina "<strong>${escHtml(disc.name)}</strong>"`
+        }
       </div>
       <div class="form-group mt16">
-        <label class="form-label">${isSubtopic ? 'Nome do Subtópico' : 'Nome do Assunto'}</label>
+        <label class="form-label">${isSubtopic ? "Nome do Subtópico" : "Nome do Assunto"}</label>
         <input class="form-input" id="new-subject-modal-name"
-          placeholder="${isSubtopic ? 'Ex: Art. 5º, incisos I a X' : 'Ex: Direitos e Garantias Fundamentais'}"
+          placeholder="${isSubtopic ? "Ex: Art. 5º, incisos I a X" : "Ex: Direitos e Garantias Fundamentais"}"
           autofocus
-          onkeydown="if(event.key === 'Enter') window.__discConfirmAddSubject('${conc.id}', '${disc.id}', ${parentId ? `'${parentId}'` : 'null'})">
+          onkeydown="if(event.key === 'Enter') window.__discConfirmAddSubject('${conc.id}', '${disc.id}', ${parentId ? `'${parentId}'` : "null"})">
       </div>
       <div class="modal-actions">
         <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
-        <button class="btn btn-primary" onclick="window.__discConfirmAddSubject('${conc.id}', '${disc.id}', ${parentId ? `'${parentId}'` : 'null'})">
-          ${isSubtopic ? 'Adicionar Subtópico' : 'Adicionar Assunto'}
+        <button class="btn btn-primary" onclick="window.__discConfirmAddSubject('${conc.id}', '${disc.id}', ${parentId ? `'${parentId}'` : "null"})">
+          ${isSubtopic ? "Adicionar Subtópico" : "Adicionar Assunto"}
         </button>
       </div>
     `);
 
     setTimeout(() => {
-      document.getElementById('new-subject-modal-name')?.focus();
+      document.getElementById("new-subject-modal-name")?.focus();
     }, 80);
   };
 
   window.__discConfirmAddSubject = (concId, discId, parentId = null) => {
-    const name = document.getElementById('new-subject-modal-name')?.value?.trim();
+    const name = document
+      .getElementById("new-subject-modal-name")
+      ?.value?.trim();
     if (!name) {
-      toast('Informe o nome do ' + (parentId ? 'subtópico' : 'assunto'));
+      toast("Informe o nome do " + (parentId ? "subtópico" : "assunto"));
       return;
     }
 
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc) return;
     if (!disc.subjects) disc.subjects = [];
 
@@ -893,7 +1208,7 @@ function registerSubjectHandlers() {
     const order = disc.subjects.length;
 
     const newSub = {
-      id: 'sub_' + genId(),
+      id: "sub_" + genId(),
       name,
       order,
       studiedDates: [],
@@ -913,15 +1228,15 @@ function registerSubjectHandlers() {
     closeModal();
     renderDisciplinas();
     renderSidebar();
-    toast(`${parentId ? 'Subtópico' : 'Assunto'} "${name}" adicionado!`);
+    toast(`${parentId ? "Subtópico" : "Assunto"} "${name}" adicionado!`);
   };
 
   window.__discRenameSubject = (concId, discId, subId, newName) => {
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc) return;
-    const sub = disc.subjects.find(s => s.id === subId);
+    const sub = disc.subjects.find((s) => s.id === subId);
     if (!sub) return;
     sub.name = newName;
     persist();
@@ -930,18 +1245,18 @@ function registerSubjectHandlers() {
   window.__discToggleSubjectFinished = (concId, discId, subId) => {
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc) return;
-    const sub = disc.subjects.find(s => s.id === subId);
+    const sub = disc.subjects.find((s) => s.id === subId);
     if (!sub) return;
 
     sub.finished = !sub.finished;
     if (sub.finished) {
       sub.finishedAt = new Date().toISOString();
-      toast(`"${sub.name || 'Assunto'}" finalizado!`);
+      toast(`"${sub.name || "Assunto"}" finalizado!`);
     } else {
       delete sub.finishedAt;
-      toast('Finalização desmarcada');
+      toast("Finalização desmarcada");
     }
 
     persist();
@@ -951,18 +1266,18 @@ function registerSubjectHandlers() {
   window.__discMoveSubject = (concId, discId, subId, direction) => {
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc || !disc.subjects) return;
 
-    const targetSub = disc.subjects.find(s => s.id === subId);
+    const targetSub = disc.subjects.find((s) => s.id === subId);
     if (!targetSub) return;
 
     // Sibling items under the same parent (or all root items)
     const siblings = disc.subjects
-      .filter(s => (s.parentId || null) === (targetSub.parentId || null))
+      .filter((s) => (s.parentId || null) === (targetSub.parentId || null))
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
-    const idx = siblings.findIndex(s => s.id === subId);
+    const idx = siblings.findIndex((s) => s.id === subId);
     const newIdx = idx + direction;
     if (newIdx < 0 || newIdx >= siblings.length) return;
 
@@ -977,15 +1292,17 @@ function registerSubjectHandlers() {
   window.__discRemoveSubject = async (concId, discId, subId) => {
     const conc = getConcursoById(concId);
     if (!conc) return;
-    const disc = conc.disciplines.find(d => d.id === discId);
+    const disc = conc.disciplines.find((d) => d.id === discId);
     if (!disc) return;
 
-    const targetSub = disc.subjects?.find(s => s.id === subId);
+    const targetSub = disc.subjects?.find((s) => s.id === subId);
     const isSubtopic = Boolean(targetSub?.parentId);
 
     const ok = await confirmDialog(
-      `Remover "${targetSub?.name || (isSubtopic ? 'subtópico' : 'assunto')}"?`,
-      isSubtopic ? 'O subtópico será removido.' : 'O assunto e todos os seus subtópicos vinculados serão removidos permanentemente.'
+      `Remover "${targetSub?.name || (isSubtopic ? "subtópico" : "assunto")}"?`,
+      isSubtopic
+        ? "O subtópico será removido."
+        : "O assunto e todos os seus subtópicos vinculados serão removidos permanentemente.",
     );
     if (!ok) return;
 
@@ -993,7 +1310,7 @@ function registerSubjectHandlers() {
     let changed = true;
     while (changed) {
       changed = false;
-      disc.subjects.forEach(s => {
+      disc.subjects.forEach((s) => {
         if (s.parentId && toRemove.has(s.parentId) && !toRemove.has(s.id)) {
           toRemove.add(s.id);
           changed = true;
@@ -1001,12 +1318,12 @@ function registerSubjectHandlers() {
       });
     }
 
-    disc.subjects = disc.subjects.filter(s => !toRemove.has(s.id));
-    toRemove.forEach(id => closedSubjects.delete(id));
+    disc.subjects = disc.subjects.filter((s) => !toRemove.has(s.id));
+    toRemove.forEach((id) => closedSubjects.delete(id));
     persist();
     renderDisciplinas();
     renderSidebar();
-    toast(`"${targetSub?.name || 'Item'}" removido`);
+    toast(`"${targetSub?.name || "Item"}" removido`);
   };
 }
 
@@ -1019,21 +1336,21 @@ function registerBlockHandlers() {
     }
     const card = document.getElementById(`block-card-${bi}`);
     const body = document.getElementById(`block-body-${bi}`);
-    const arrow = card?.querySelector('.concurso-arrow');
-    if (body) body.classList.toggle('open');
-    if (arrow) arrow.classList.toggle('open');
+    const arrow = card?.querySelector(".concurso-arrow");
+    if (body) body.classList.toggle("open");
+    if (arrow) arrow.classList.toggle("open");
   };
 
   window.__discAddBlock = () => {
     const newIndex = S.blocks.length;
     S.blocks.push({
-      id: 'blk_' + genId(),
+      id: "blk_" + genId(),
       name: `Bloco ${newIndex + 1}`,
       cycle: 1,
       disciplineRefs: [],
     });
     if (S.blocks.length === 1) S.activeBlock = 0;
-    activeDisciplinasTab = 'blocos'; // Switch to blocos tab automatically
+    activeDisciplinasTab = "blocos"; // Switch to blocos tab automatically
     persist();
     renderDisciplinas();
     renderSidebar();
@@ -1053,11 +1370,12 @@ function registerBlockHandlers() {
     if (!block) return;
     const ok = await confirmDialog(
       `Remover "${block.name}"?`,
-      'O progresso de ciclos deste bloco será perdido.'
+      "O progresso de ciclos deste bloco será perdido.",
     );
     if (!ok) return;
     S.blocks.splice(bi, 1);
-    if (S.activeBlock >= S.blocks.length) S.activeBlock = Math.max(0, S.blocks.length - 1);
+    if (S.activeBlock >= S.blocks.length)
+      S.activeBlock = Math.max(0, S.blocks.length - 1);
     persist();
     renderDisciplinas();
     renderSidebar();
@@ -1069,10 +1387,12 @@ function registerBlockHandlers() {
     if (!block) return;
 
     const allDiscs = [];
-    (S.concursos || []).forEach(conc => {
+    (S.concursos || []).forEach((conc) => {
       if (!conc.active) return;
-      conc.disciplines.forEach(disc => {
-        const alreadyInBlock = (block.disciplineRefs || []).some(r => r.disciplineId === disc.id);
+      conc.disciplines.forEach((disc) => {
+        const alreadyInBlock = (block.disciplineRefs || []).some(
+          (r) => r.disciplineId === disc.id,
+        );
         allDiscs.push({
           ...disc,
           concursoId: conc.id,
@@ -1083,19 +1403,25 @@ function registerBlockHandlers() {
     });
 
     if (allDiscs.length === 0) {
-      toast('Nenhuma disciplina disponível. Crie um grupo e adicione disciplinas primeiro.');
+      toast(
+        "Nenhuma disciplina disponível. Crie um grupo e adicione disciplinas primeiro.",
+      );
       return;
     }
 
-    const checkboxes = allDiscs.map(d => `
-      <label class="micro-check-item" style="${d.alreadyInBlock ? 'opacity:0.4' : ''}">
+    const checkboxes = allDiscs
+      .map(
+        (d) => `
+      <label class="micro-check-item" style="${d.alreadyInBlock ? "opacity:0.4" : ""}">
         <input type="checkbox" class="micro-checkbox disc-block-check"
           value="${d.id}" data-conc="${d.concursoId}"
-          ${d.alreadyInBlock ? 'disabled checked' : ''}>
+          ${d.alreadyInBlock ? "disabled checked" : ""}>
         <span class="micro-name">${escHtml(d.name)}</span>
         <span class="fs11 text-3" style="margin-left:auto">${d.concursoName}</span>
       </label>
-    `).join('');
+    `,
+      )
+      .join("");
 
     openModal(`
       <div class="modal-title">Adicionar disciplinas ao ${block.name}</div>
@@ -1115,13 +1441,15 @@ function registerBlockHandlers() {
     if (!block) return;
     if (!block.disciplineRefs) block.disciplineRefs = [];
 
-    const checkboxes = document.querySelectorAll('.disc-block-check:checked:not(:disabled)');
+    const checkboxes = document.querySelectorAll(
+      ".disc-block-check:checked:not(:disabled)",
+    );
     let added = 0;
 
-    checkboxes.forEach(cb => {
+    checkboxes.forEach((cb) => {
       const discId = cb.value;
       const concId = cb.dataset.conc;
-      if (block.disciplineRefs.some(r => r.disciplineId === discId)) return;
+      if (block.disciplineRefs.some((r) => r.disciplineId === discId)) return;
 
       block.disciplineRefs.push({
         disciplineId: discId,
@@ -1136,7 +1464,10 @@ function registerBlockHandlers() {
     renderDisciplinas();
     renderSidebar();
     emitBlocksChanged();
-    if (added > 0) toast(`${added} disciplina${added > 1 ? 's' : ''} adicionada${added > 1 ? 's' : ''} ao ${block.name}`);
+    if (added > 0)
+      toast(
+        `${added} disciplina${added > 1 ? "s" : ""} adicionada${added > 1 ? "s" : ""} ao ${block.name}`,
+      );
   };
 
   window.__discRemoveFromBlock = async (bi, di) => {
@@ -1146,7 +1477,7 @@ function registerBlockHandlers() {
     if (!ref) return;
 
     const result = getDisciplineById(ref.disciplineId);
-    const name = result?.discipline?.name || 'Disciplina';
+    const name = result?.discipline?.name || "Disciplina";
 
     block.disciplineRefs.splice(di, 1);
     persist();
@@ -1165,19 +1496,23 @@ function registerBlockHandlers() {
 
     // If customCycle is not active or has no disciplines, populate from block
     if (!S.customCycle) S.customCycle = {};
-    if (!S.customCycle.disciplines || S.customCycle.disciplines.length === 0 || !S.customCycle.active) {
+    if (
+      !S.customCycle.disciplines ||
+      S.customCycle.disciplines.length === 0 ||
+      !S.customCycle.active
+    ) {
       S.customCycle.disciplines = resolved.map((d, idx) => ({
         id: genId(),
         name: d.name,
         days: 3,
-        source: 'block',
+        source: "block",
         disciplineId: d.id,
         concursoId: d.concursoId,
       }));
       persist();
     }
 
-    window.__nav('ciclo');
+    window.__nav("ciclo");
   };
 
   window.__discToggleBlockActive = (bi) => {
@@ -1191,7 +1526,7 @@ function registerBlockHandlers() {
     } else {
       S.activeBlock = bi;
       S.blocks.forEach((b, i) => {
-        b.active = (i === bi);
+        b.active = i === bi;
       });
       toast(`Bloco "${block.name}" ativado no ciclo!`);
     }
@@ -1208,15 +1543,19 @@ function registerBlockHandlers() {
 
 function hasMixedConcursos(block) {
   if (!block.disciplineRefs || block.disciplineRefs.length <= 1) return false;
-  const concIds = new Set(block.disciplineRefs.map(r => r.concursoId));
+  const concIds = new Set(block.disciplineRefs.map((r) => r.concursoId));
   return concIds.size > 1;
 }
 
 function escHtml(str) {
-  if (!str) return '';
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  if (!str) return "";
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function emitBlocksChanged() {
-  window.dispatchEvent(new CustomEvent('papirei:blocks-changed'));
+  window.dispatchEvent(new CustomEvent("papirei:blocks-changed"));
 }

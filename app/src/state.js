@@ -10,12 +10,12 @@ import {
   forgettingCurve,
   RATING,
   STATE,
-} from './fsrs.js';
+} from "./fsrs.js";
 
 export { RATING, STATE, previewIntervals, forgettingCurve };
 
-const STORAGE_KEY = 'papirei_v1';
-const OLD_STORAGE_KEY = 'cronos_v1';
+const STORAGE_KEY = "papirei_v1";
+const OLD_STORAGE_KEY = "cronos_v1";
 
 // Backup integration (lazy-loaded to avoid circular imports)
 let _notifyBackupChange = null;
@@ -26,8 +26,8 @@ export function setBackupNotifier(fn) {
 
 function createDefaultState() {
   return {
-    activeBlock: 0,       // index into blocks[]
-    weekMode: '2por1',    // '2por1' | '1por1' | 'continuo' | 'personalizado'
+    activeBlock: 0, // index into blocks[]
+    weekMode: "2por1", // '2por1' | '1por1' | 'continuo' | 'personalizado'
     cfgTeoria: 90,
     cfgQuestoes: 90,
     customMicroblock: [], // indices of disciplines selected in 'personalizado' mode
@@ -39,7 +39,7 @@ function createDefaultState() {
     blocks: [],
 
     rotation: {
-      activeIndices: [0, 1],  // indices of active disciplines in current block
+      activeIndices: [0, 1], // indices of active disciplines in current block
       pendingReplace: null,
       pendingReplaceDate: null,
     },
@@ -50,22 +50,22 @@ function createDefaultState() {
 
     // ── Configurações do Sistema de Revisão e Algoritmo FSRS ──
     revisaoConfig: {
-      slotMinutes: 40,             // Tempo padrão configurável da sessão de revisão (min)
-      maxSubjectsPerDay: 1,        // 1 ou 2 assuntos
-      allowExtend: true,           // Possibilidade de estender para um 2º assunto
-      maxDaysPerDiscipline: 7,     // Limite máximo de dias em uma disciplina / molho (ex: 7 ou 15)
-      requestRetention: 0.90,      // Retenção biológica alvo FSRS (ex: 0.90)
-      selectedConcursoId: null,    // Filtro de concurso para recomendação (null = automático/ativo)
+      slotMinutes: 40, // Tempo padrão configurável da sessão de revisão (min)
+      maxSubjectsPerDay: 1, // 1 ou 2 assuntos
+      allowExtend: true, // Possibilidade de estender para um 2º assunto
+      maxDaysPerDiscipline: 7, // Limite máximo de dias em uma disciplina / molho (ex: 7 ou 15)
+      requestRetention: 0.9, // Retenção biológica alvo FSRS (ex: 0.90)
+      selectedConcursoId: null, // Filtro de concurso para recomendação (null = automático/ativo)
       weights: {
-        urgency: 0.50,             // w3: Risco de esquecimento / FSRS
-        difficulty: 0.30,          // w2: Taxa de erro / dificuldade
-        relevance: 0.20,           // w1: Peso e relevância no edital
+        urgency: 0.5, // w3: Risco de esquecimento / FSRS
+        difficulty: 0.3, // w2: Taxa de erro / dificuldade
+        relevance: 0.2, // w1: Peso e relevância no edital
       },
       filterTemperatures: {
-        hot: 0.0,                  // 🔥 Quente vetada
-        warm: 0.1,                 // 🟡 Morna quase vetada
-        cold: 1.0,                 // 🔵 Fria prioridade máxima
-      }
+        hot: 0.0, // 🔥 Quente vetada
+        warm: 0.1, // 🟡 Morna quase vetada
+        cold: 1.0, // 🔵 Fria prioridade máxima
+      },
     },
 
     weekSessions: {},
@@ -73,22 +73,22 @@ function createDefaultState() {
     erros: [],
 
     customCycle: {
-      disciplines: [],    // [{ id, name, days, source: 'block'|'custom', blockIndex?, discIndex?, color? }]
-      log: {},            // { 'YYYY-MM-DD': { status: 'studied'|'skipped', disciplineId } }
-      startDate: null,    // 'YYYY-MM-DD' — when the cycle effectively started
-      active: false,      // whether the cycle is currently running
-      includeSundays: true,  // whether Sundays count as study days
-      autoRepeat: false,     // whether to auto-repeat when cycle ends
-      startFromIndex: 0,     // index of the discipline the cycle starts from
-      leiSeca: false,              // whether Lei Seca alternation mode is active
-      leiSecaStartDate: null,      // 'YYYY-MM-DD' — date from which alternation starts
+      disciplines: [], // [{ id, name, days, source: 'block'|'custom', blockIndex?, discIndex?, color? }]
+      log: {}, // { 'YYYY-MM-DD': { status: 'studied'|'skipped', disciplineId } }
+      startDate: null, // 'YYYY-MM-DD' — when the cycle effectively started
+      active: false, // whether the cycle is currently running
+      includeSundays: true, // whether Sundays count as study days
+      autoRepeat: false, // whether to auto-repeat when cycle ends
+      startFromIndex: 0, // index of the discipline the cycle starts from
+      leiSeca: false, // whether Lei Seca alternation mode is active
+      leiSecaStartDate: null, // 'YYYY-MM-DD' — date from which alternation starts
       leiSecaStartsWithStudy: true, // if true, leiSecaStartDate is a discipline day; if false, it's a lei seca day
-      leiSecaSegments: [],         // Array of { startDate: 'YYYY-MM-DD', startsWithStudy: boolean }
+      leiSecaSegments: [], // Array of { startDate: 'YYYY-MM-DD', startsWithStudy: boolean }
     },
 
     backupSettings: {
-      enabled: true,         // backup automático ativado
-      lastBackupTime: null,  // ISO string do último backup
+      enabled: true, // backup automático ativado
+      lastBackupTime: null, // ISO string do último backup
     },
 
     // Migration flag
@@ -114,9 +114,8 @@ function migrateToNewFormat(state) {
   }
 
   // Check if blocks still have inline disciplines (old format)
-  const hasOldFormat = state.blocks.some(b =>
-    b.disciplines && b.disciplines.length > 0 &&
-    !b.disciplineRefs
+  const hasOldFormat = state.blocks.some(
+    (b) => b.disciplines && b.disciplines.length > 0 && !b.disciplineRefs,
   );
 
   if (!hasOldFormat) {
@@ -133,13 +132,13 @@ function migrateToNewFormat(state) {
     if (block.disciplineRefs) return; // Already migrated
 
     // Create a concurso from this block
-    const concursoId = 'conc_mig_' + genId();
+    const concursoId = "conc_mig_" + genId();
     const concurso = {
       id: concursoId,
       name: block.name || `Bloco ${bi + 1}`,
       active: true,
       createdAt: new Date().toISOString().slice(0, 10),
-      source: 'manual',
+      source: "manual",
       editalPdf: null,
       metadata: {},
       disciplines: [],
@@ -149,16 +148,16 @@ function migrateToNewFormat(state) {
     const refs = [];
 
     block.disciplines.forEach((disc, di) => {
-      const discId = disc.id || ('disc_mig_' + genId());
+      const discId = disc.id || "disc_mig_" + genId();
 
       // Convert subjects from old format (array of strings indexed by cycle)
       // to new format (array of subject objects)
       const subjects = [];
       if (disc.subjects && disc.subjects.length > 0) {
         disc.subjects.forEach((subName, si) => {
-          if (subName && typeof subName === 'string' && subName.trim()) {
+          if (subName && typeof subName === "string" && subName.trim()) {
             subjects.push({
-              id: 'sub_mig_' + genId(),
+              id: "sub_mig_" + genId(),
               name: subName.trim(),
               order: si,
               studiedDates: [],
@@ -208,19 +207,27 @@ function normalizeState(state) {
   if (!state.revisaoConfig) {
     state.revisaoConfig = { ...def.revisaoConfig };
   } else {
-    state.revisaoConfig = Object.assign({ ...def.revisaoConfig }, state.revisaoConfig);
-    if (!state.revisaoConfig.weights) state.revisaoConfig.weights = { ...def.revisaoConfig.weights };
-    if (!state.revisaoConfig.filterTemperatures) state.revisaoConfig.filterTemperatures = { ...def.revisaoConfig.filterTemperatures };
+    state.revisaoConfig = Object.assign(
+      { ...def.revisaoConfig },
+      state.revisaoConfig,
+    );
+    if (!state.revisaoConfig.weights)
+      state.revisaoConfig.weights = { ...def.revisaoConfig.weights };
+    if (!state.revisaoConfig.filterTemperatures)
+      state.revisaoConfig.filterTemperatures = {
+        ...def.revisaoConfig.filterTemperatures,
+      };
   }
 
   // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags
   const todayStr = new Date().toISOString().slice(0, 10);
-  (state.concursos || []).forEach(conc => {
-    (conc.disciplines || []).forEach(disc => {
+  (state.concursos || []).forEach((conc) => {
+    if (!conc.mode) conc.mode = "exam";
+    (conc.disciplines || []).forEach((disc) => {
       if (!Array.isArray(disc.tags)) disc.tags = [];
-      (disc.subjects || []).forEach(sub => {
+      (disc.subjects || []).forEach((sub) => {
         if (!Array.isArray(sub.tags)) sub.tags = [];
-        if (typeof sub.isPriority !== 'boolean') sub.isPriority = false;
+        if (typeof sub.isPriority !== "boolean") sub.isPriority = false;
         if (!sub.fsrs) {
           sub.fsrs = createDefaultFSRSData();
         }
@@ -229,11 +236,14 @@ function normalizeState(state) {
             totalQuestions: 0,
             correctQuestions: 0,
             errorRate: 0.0,
-            lastStudiedType: 'theory',
+            lastStudiedType: "theory",
           };
         }
         // Update current retrievability
-        sub.fsrs.retrievability = computeRetrievabilityToday(sub.fsrs, todayStr);
+        sub.fsrs.retrievability = computeRetrievabilityToday(
+          sub.fsrs,
+          todayStr,
+        );
       });
     });
   });
@@ -299,11 +309,11 @@ export function persist() {
 // ══════════════════════════════════════════════
 
 export function getActiveConcursos() {
-  return (S.concursos || []).filter(c => c.active);
+  return (S.concursos || []).filter((c) => c.active);
 }
 
 export function getConcursoById(concursoId) {
-  return (S.concursos || []).find(c => c.id === concursoId) || null;
+  return (S.concursos || []).find((c) => c.id === concursoId) || null;
 }
 
 // ══════════════════════════════════════════════
@@ -315,8 +325,8 @@ export function getConcursoById(concursoId) {
  * Returns { discipline, concurso } or null.
  */
 export function getDisciplineById(disciplineId) {
-  for (const conc of (S.concursos || [])) {
-    const disc = conc.disciplines.find(d => d.id === disciplineId);
+  for (const conc of S.concursos || []) {
+    const disc = conc.disciplines.find((d) => d.id === disciplineId);
     if (disc) return { discipline: disc, concurso: conc };
   }
   return null;
@@ -328,7 +338,7 @@ export function getDisciplineById(disciplineId) {
 export function getDisciplineInConcurso(concursoId, disciplineId) {
   const conc = getConcursoById(concursoId);
   if (!conc) return null;
-  return conc.disciplines.find(d => d.id === disciplineId) || null;
+  return conc.disciplines.find((d) => d.id === disciplineId) || null;
 }
 
 /**
@@ -337,9 +347,9 @@ export function getDisciplineInConcurso(concursoId, disciplineId) {
  */
 export function getAllDisciplines() {
   const all = [];
-  (S.concursos || []).forEach(conc => {
+  (S.concursos || []).forEach((conc) => {
     if (!conc.active) return;
-    conc.disciplines.forEach(disc => {
+    conc.disciplines.forEach((disc) => {
       all.push({
         ...disc,
         concursoId: conc.id,
@@ -358,8 +368,8 @@ export function getAllDisciplines() {
  */
 export function getAllDisciplinesIncludingInactive() {
   const all = [];
-  (S.concursos || []).forEach(conc => {
-    conc.disciplines.forEach(disc => {
+  (S.concursos || []).forEach((conc) => {
+    conc.disciplines.forEach((disc) => {
       all.push({
         ...disc,
         concursoId: conc.id,
@@ -382,7 +392,9 @@ export function getAllDisciplinesIncludingInactive() {
 export function getSubjectsForDiscipline(disciplineId) {
   const result = getDisciplineById(disciplineId);
   if (!result) return [];
-  return [...(result.discipline.subjects || [])].sort((a, b) => a.order - b.order);
+  return [...(result.discipline.subjects || [])].sort(
+    (a, b) => a.order - b.order,
+  );
 }
 
 /**
@@ -395,10 +407,10 @@ export function getSubjectTree(disciplineId) {
   const roots = [];
 
   // First pass: create map
-  subjects.forEach(s => map.set(s.id, { ...s, children: [] }));
+  subjects.forEach((s) => map.set(s.id, { ...s, children: [] }));
 
   // Second pass: build tree
-  subjects.forEach(s => {
+  subjects.forEach((s) => {
     const node = map.get(s.id);
     if (s.parentId && map.has(s.parentId)) {
       map.get(s.parentId).children.push(node);
@@ -417,10 +429,10 @@ export function getSubjectTree(disciplineId) {
  */
 export function markSubjectStudied(disciplineId, subjectId, dateStr) {
   const result = getDisciplineById(disciplineId);
-  if (!result) return { synced: false, message: 'Disciplina não encontrada' };
+  if (!result) return { synced: false, message: "Disciplina não encontrada" };
 
-  const subject = result.discipline.subjects.find(s => s.id === subjectId);
-  if (!subject) return { synced: false, message: 'Assunto não encontrado' };
+  const subject = result.discipline.subjects.find((s) => s.id === subjectId);
+  if (!subject) return { synced: false, message: "Assunto não encontrado" };
 
   // Add date to studiedDates
   if (!subject.studiedDates) subject.studiedDates = [];
@@ -432,8 +444,8 @@ export function markSubjectStudied(disciplineId, subjectId, dateStr) {
   let synced = false;
   const cc = S.customCycle;
   if (cc && cc.active && cc.disciplines) {
-    const cycleDisc = cc.disciplines.find(d => {
-      if (d.source === 'block') {
+    const cycleDisc = cc.disciplines.find((d) => {
+      if (d.source === "block") {
         // Match by checking if the discipline ref points to the same discipline
         return d.disciplineId === disciplineId;
       }
@@ -446,7 +458,7 @@ export function markSubjectStudied(disciplineId, subjectId, dateStr) {
       const existing = cc.log[dateStr];
       if (!existing) {
         // Mark as studied in cycle
-        cc.log[dateStr] = { status: 'studied', disciplineId: cycleDisc.id };
+        cc.log[dateStr] = { status: "studied", disciplineId: cycleDisc.id };
         synced = true;
       }
     }
@@ -468,10 +480,10 @@ export function unmarkSubjectStudied(disciplineId, subjectId, dateStr) {
   const result = getDisciplineById(disciplineId);
   if (!result) return;
 
-  const subject = result.discipline.subjects.find(s => s.id === subjectId);
+  const subject = result.discipline.subjects.find((s) => s.id === subjectId);
   if (!subject || !subject.studiedDates) return;
 
-  subject.studiedDates = subject.studiedDates.filter(d => d !== dateStr);
+  subject.studiedDates = subject.studiedDates.filter((d) => d !== dateStr);
   persist();
 }
 
@@ -498,11 +510,11 @@ export function resolveBlockDisciplines(block) {
         // Discipline may have been deleted — return a placeholder
         return {
           id: ref.disciplineId,
-          name: '[Disciplina removida]',
+          name: "[Disciplina removida]",
           subjects: [],
           order: i,
           concursoId: ref.concursoId,
-          concursoName: '?',
+          concursoName: "?",
           cycleDone: ref.cycleDone || [],
           refIndex: i,
           _deleted: true,
@@ -511,7 +523,7 @@ export function resolveBlockDisciplines(block) {
       return {
         ...disc,
         concursoId: ref.concursoId,
-        concursoName: getConcursoById(ref.concursoId)?.name || '?',
+        concursoName: getConcursoById(ref.concursoId)?.name || "?",
         cycleDone: ref.cycleDone || [],
         refIndex: i,
       };
@@ -551,7 +563,7 @@ export function getBlockDisciplineCount(block) {
 }
 
 export function getBlockColor(blockIndex) {
-  const colors = ['b1', 'b2', 'b3', 'b4'];
+  const colors = ["b1", "b2", "b3", "b4"];
   return colors[blockIndex % 4];
 }
 
@@ -574,7 +586,10 @@ export function getActiveDiscIndex(block) {
   for (let i = 0; i < resolved.length; i++) {
     const d = resolved[i];
     const isRefDone = d.cycleDone && d.cycleDone[cycle - 1];
-    const hasSubjectStudied = d.subjects && d.subjects[cycle - 1]?.studiedDates && d.subjects[cycle - 1].studiedDates.length > 0;
+    const hasSubjectStudied =
+      d.subjects &&
+      d.subjects[cycle - 1]?.studiedDates &&
+      d.subjects[cycle - 1].studiedDates.length > 0;
     if (!isRefDone && !hasSubjectStudied) return i;
   }
   return Math.max(0, resolved.length - 1);
@@ -584,9 +599,12 @@ export function getDiscCompletedCount(block) {
   if (!block) return 0;
   const cycle = block.cycle || 1;
   const resolved = resolveBlockDisciplines(block);
-  return resolved.filter(d => {
+  return resolved.filter((d) => {
     const isRefDone = d.cycleDone && d.cycleDone[cycle - 1];
-    const hasSubjectStudied = d.subjects && d.subjects[cycle - 1]?.studiedDates && d.subjects[cycle - 1].studiedDates.length > 0;
+    const hasSubjectStudied =
+      d.subjects &&
+      d.subjects[cycle - 1]?.studiedDates &&
+      d.subjects[cycle - 1].studiedDates.length > 0;
     return Boolean(isRefDone || hasSubjectStudied);
   }).length;
 }
@@ -606,19 +624,19 @@ export function getHotIndicesFromMode() {
   const activeIdx = getActiveDiscIndex(block);
 
   switch (S.weekMode) {
-    case '1por1':
-    case 'continuo':
+    case "1por1":
+    case "continuo":
       return [activeIdx];
-    case '2por1': {
+    case "2por1": {
       const indices = [activeIdx];
       const next = activeIdx + 1;
       if (next < N) indices.push(next);
       return indices;
     }
-    case 'personalizado':
+    case "personalizado":
       // Use customMicroblock, filtering out invalid indices
       if (S.customMicroblock && S.customMicroblock.length > 0) {
-        return S.customMicroblock.filter(i => i >= 0 && i < N);
+        return S.customMicroblock.filter((i) => i >= 0 && i < N);
       }
       return [activeIdx];
     default:
@@ -647,7 +665,7 @@ export function computeTemperatureKanban(blockIndex) {
   }
 
   // Filter valid indices and sort
-  hotIndices = hotIndices.filter(i => i >= 0 && i < N);
+  hotIndices = hotIndices.filter((i) => i >= 0 && i < N);
   if (hotIndices.length === 0) {
     return { hot: [], warm: [], cold: [] };
   }
@@ -663,7 +681,10 @@ export function computeTemperatureKanban(blockIndex) {
     hot.push({
       index: idx,
       name: resolved[idx].name,
-      label: hotIndices.length === 1 ? 'disciplina atual' : `disciplina ativa ${i + 1}`,
+      label:
+        hotIndices.length === 1
+          ? "disciplina atual"
+          : `disciplina ativa ${i + 1}`,
     });
   });
 
@@ -682,7 +703,7 @@ export function computeTemperatureKanban(blockIndex) {
     warm.push({
       index: nextIdx,
       name: resolved[nextIdx].name,
-      label: 'próxima disciplina a ser estudada',
+      label: "próxima disciplina a ser estudada",
     });
   }
 
@@ -690,18 +711,18 @@ export function computeTemperatureKanban(blockIndex) {
     warm.push({
       index: prevIdx,
       name: resolved[prevIdx].name,
-      label: 'última disciplina estudada',
+      label: "última disciplina estudada",
     });
   }
 
   // Cold: all remaining, reverse theory order (highest index first)
   const occupiedSet = new Set([...hotSet]);
-  warm.forEach(w => occupiedSet.add(w.index));
+  warm.forEach((w) => occupiedSet.add(w.index));
 
   const riskLabels = [
-    'maior risco de esquecimento',
-    'risco médio de esquecimento',
-    'risco moderado a leve de esquecimento',
+    "maior risco de esquecimento",
+    "risco médio de esquecimento",
+    "risco moderado a leve de esquecimento",
   ];
 
   for (let i = N - 1; i >= 0; i--) {
@@ -709,7 +730,8 @@ export function computeTemperatureKanban(blockIndex) {
       cold.push({
         index: i,
         name: resolved[i].name,
-        label: riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`,
+        label:
+          riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`,
       });
     }
   }
@@ -739,22 +761,29 @@ export function computeConcursoTemperatures(concursoId = null) {
     const activeConcs = getActiveConcursos();
     targetConc = activeConcs[0] || (S.concursos && S.concursos[0]) || null;
   }
-  if (!targetConc || !targetConc.disciplines || targetConc.disciplines.length === 0) {
+  if (
+    !targetConc ||
+    !targetConc.disciplines ||
+    targetConc.disciplines.length === 0
+  ) {
     return { hot: [], warm: [], cold: [], concurso: targetConc };
   }
 
-  const discs = [...targetConc.disciplines].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const discs = [...targetConc.disciplines].sort(
+    (a, b) => (a.order ?? 0) - (b.order ?? 0),
+  );
   const N = discs.length;
   const todayStr = new Date().toISOString().slice(0, 10);
-  const reqRet = S.revisaoConfig?.requestRetention || 0.90;
+  const reqRet = S.revisaoConfig?.requestRetention || 0.9;
 
   // Determine hot disciplines in this concurso
   const block = S.blocks[S.activeBlock];
   const blockDiscs = resolveBlockDisciplines(block);
-  const activeTheoryIndices = S.interleaving?.activeTheoryIndices || getHotIndicesFromMode();
+  const activeTheoryIndices =
+    S.interleaving?.activeTheoryIndices || getHotIndicesFromMode();
 
   const hotDiscIds = new Set();
-  activeTheoryIndices.forEach(idx => {
+  activeTheoryIndices.forEach((idx) => {
     const d = blockDiscs[idx];
     if (d && d.concursoId === targetConc.id) {
       hotDiscIds.add(d.id);
@@ -762,10 +791,16 @@ export function computeConcursoTemperatures(concursoId = null) {
   });
 
   // If no hot discipline found from block refs, check customCycle
-  if (hotDiscIds.size === 0 && S.customCycle?.active && S.customCycle.disciplines) {
+  if (
+    hotDiscIds.size === 0 &&
+    S.customCycle?.active &&
+    S.customCycle.disciplines
+  ) {
     const todayLog = S.customCycle.log?.[todayStr];
     if (todayLog && todayLog.disciplineId) {
-      const cDisc = S.customCycle.disciplines.find(cd => cd.id === todayLog.disciplineId);
+      const cDisc = S.customCycle.disciplines.find(
+        (cd) => cd.id === todayLog.disciplineId,
+      );
       if (cDisc && cDisc.disciplineId) {
         hotDiscIds.add(cDisc.disciplineId);
       }
@@ -793,10 +828,11 @@ export function computeConcursoTemperatures(concursoId = null) {
     const subjects = disc.subjects || [];
     let sumR = 0;
     let dueCount = 0;
-    subjects.forEach(s => {
+    subjects.forEach((s) => {
       const r = computeRetrievabilityToday(s.fsrs, todayStr);
       sumR += r;
-      const isDue = (s.fsrs?.nextReview && s.fsrs.nextReview <= todayStr) || r < reqRet;
+      const isDue =
+        (s.fsrs?.nextReview && s.fsrs.nextReview <= todayStr) || r < reqRet;
       if (isDue) dueCount++;
     });
     const avgR = subjects.length > 0 ? sumR / subjects.length : 1.0;
@@ -818,7 +854,14 @@ export function computeConcursoTemperatures(concursoId = null) {
   // Hot disciplines
   hotIndices.forEach((idx, i) => {
     const disc = discs[idx];
-    hot.push(enrichDisc(disc, hotIndices.length === 1 ? 'disciplina atual na teoria' : `disciplina ativa ${i + 1}`));
+    hot.push(
+      enrichDisc(
+        disc,
+        hotIndices.length === 1
+          ? "disciplina atual na teoria"
+          : `disciplina ativa ${i + 1}`,
+      ),
+    );
   });
 
   if (hotIndices.length >= N) {
@@ -832,28 +875,33 @@ export function computeConcursoTemperatures(concursoId = null) {
   const prevIdx = (firstHot - 1 + N) % N;
 
   if (!hotSet.has(nextIdx)) {
-    warm.push(enrichDisc(discs[nextIdx], 'próxima disciplina do ciclo'));
+    warm.push(enrichDisc(discs[nextIdx], "próxima disciplina do ciclo"));
   }
   if (!hotSet.has(prevIdx) && prevIdx !== nextIdx) {
-    warm.push(enrichDisc(discs[prevIdx], 'última disciplina estudada'));
+    warm.push(enrichDisc(discs[prevIdx], "última disciplina estudada"));
   }
 
   // Cold disciplines (reverse order of cycle: highest index first)
   const occupiedSet = new Set([...hotSet]);
-  warm.forEach(w => {
-    const idx = discs.findIndex(d => d.id === w.id);
+  warm.forEach((w) => {
+    const idx = discs.findIndex((d) => d.id === w.id);
     if (idx !== -1) occupiedSet.add(idx);
   });
 
   const riskLabels = [
-    'maior risco de esquecimento',
-    'risco médio de esquecimento',
-    'risco moderado a leve de esquecimento',
+    "maior risco de esquecimento",
+    "risco médio de esquecimento",
+    "risco moderado a leve de esquecimento",
   ];
 
   for (let i = N - 1; i >= 0; i--) {
     if (!occupiedSet.has(i)) {
-      cold.push(enrichDisc(discs[i], riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`));
+      cold.push(
+        enrichDisc(
+          discs[i],
+          riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`,
+        ),
+      );
     }
   }
 
@@ -865,7 +913,11 @@ export function computeConcursoTemperatures(concursoId = null) {
  * queueType: 'normal' (non-priority only) | 'priority' (priority only) | 'all' (all subjects)
  * Formula: S_score = F_i * [ w1 * R_edital + w2 * D_desempenho + w3 * U_fsrs ] * 100
  */
-export function computePapireiScores(concursoId = null, todayStr = new Date().toISOString().slice(0, 10), queueType = 'normal') {
+export function computePapireiScores(
+  concursoId = null,
+  todayStr = new Date().toISOString().slice(0, 10),
+  queueType = "normal",
+) {
   let targetConc = null;
   if (concursoId) {
     targetConc = getConcursoById(concursoId);
@@ -874,7 +926,11 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
     const activeConcs = getActiveConcursos();
     targetConc = activeConcs[0] || (S.concursos && S.concursos[0]) || null;
   }
-  if (!targetConc || !targetConc.disciplines || targetConc.disciplines.length === 0) {
+  if (
+    !targetConc ||
+    !targetConc.disciplines ||
+    targetConc.disciplines.length === 0
+  ) {
     return [];
   }
 
@@ -884,35 +940,45 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
 
   // Kanban cold priority: cold disciplines first in reverse cycle order, then warm, then hot
   kanban.cold.forEach((d, idx) => {
-    tempMap.set(d.id, 'cold');
+    tempMap.set(d.id, "cold");
     tempPriorityMap.set(d.id, idx);
   });
   kanban.warm.forEach((d, idx) => {
-    tempMap.set(d.id, 'warm');
+    tempMap.set(d.id, "warm");
     tempPriorityMap.set(d.id, 100 + idx);
   });
   kanban.hot.forEach((d, idx) => {
-    tempMap.set(d.id, 'hot');
+    tempMap.set(d.id, "hot");
     tempPriorityMap.set(d.id, 200 + idx);
   });
 
   const revisaoCfg = S.revisaoConfig || {};
-  const weights = revisaoCfg.weights || { urgency: 0.50, difficulty: 0.30, relevance: 0.20 };
-  const tempFilters = revisaoCfg.filterTemperatures || { hot: 0.0, warm: 0.1, cold: 1.0 };
-  const reqRet = revisaoCfg.requestRetention || 0.90;
+  const weights = revisaoCfg.weights || {
+    urgency: 0.5,
+    difficulty: 0.3,
+    relevance: 0.2,
+  };
+  const tempFilters = revisaoCfg.filterTemperatures || {
+    hot: 0.0,
+    warm: 0.1,
+    cold: 1.0,
+  };
+  const reqRet = revisaoCfg.requestRetention || 0.9;
   const maxDays = revisaoCfg.maxDaysPerDiscipline || 7;
 
   // Calculate total questions across all disciplines in the concurso for proportional weight
   let totalQuestions = 0;
-  targetConc.disciplines.forEach(d => {
-    if (d.questionCount != null && d.questionCount > 0) totalQuestions += d.questionCount;
+  targetConc.disciplines.forEach((d) => {
+    if (d.questionCount != null && d.questionCount > 0)
+      totalQuestions += d.questionCount;
   });
 
   const candidates = [];
 
-  targetConc.disciplines.forEach(disc => {
-    const temp = tempMap.get(disc.id) || 'cold';
-    const Fi = tempFilters[temp] ?? (temp === 'hot' ? 0.0 : temp === 'warm' ? 0.1 : 1.0);
+  targetConc.disciplines.forEach((disc) => {
+    const temp = tempMap.get(disc.id) || "cold";
+    const Fi =
+      tempFilters[temp] ?? (temp === "hot" ? 0.0 : temp === "warm" ? 0.1 : 1.0);
     const coldPriority = tempPriorityMap.get(disc.id) ?? 999;
 
     // Relevance (R_i)
@@ -925,7 +991,7 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
       Ri = 1.0 / (targetConc.disciplines.length || 1);
     }
     // Eliminatory bonus (+20%)
-    if (disc.tags?.includes('eliminatoria') || disc.metadata?.isEliminatory) {
+    if (disc.tags?.includes("eliminatoria") || disc.metadata?.isEliminatory) {
       Ri = Math.min(Ri * 1.2, 1.0);
     }
     Ri = Math.max(0.05, Ri);
@@ -933,9 +999,9 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
     const subjects = disc.subjects || [];
     // Mapeamento de hierarquia: identifica quais assuntos possuem subtópicos
     const parentSubjectIds = new Set(
-      subjects.map(s => s.parentId).filter(Boolean)
+      subjects.map((s) => s.parentId).filter(Boolean),
     );
-    const subjectMap = new Map(subjects.map(s => [s.id, s]));
+    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
     subjects.forEach((sub, subIdx) => {
       // REGRA DE HIERARQUIA:
@@ -944,8 +1010,8 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
       if (parentSubjectIds.has(sub.id)) return;
 
       const isPriority = Boolean(sub.isPriority);
-      if (queueType === 'normal' && isPriority) return;
-      if (queueType === 'priority' && !isPriority) return;
+      if (queueType === "normal" && isPriority) return;
+      if (queueType === "priority" && !isPriority) return;
 
       // FSRS Retrievability
       const Rfsrs = computeRetrievabilityToday(sub.fsrs, todayStr);
@@ -958,13 +1024,15 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
       }
 
       // Difficulty (D_i)
-      let Di = 0.30; // default baseline 30%
+      let Di = 0.3; // default baseline 30%
       if (sub.metrics?.totalQuestions > 0) {
-        Di = (sub.metrics.totalQuestions - sub.metrics.correctQuestions) / sub.metrics.totalQuestions;
-      } else if (sub.difficultyBaseline === 'easy') {
+        Di =
+          (sub.metrics.totalQuestions - sub.metrics.correctQuestions) /
+          sub.metrics.totalQuestions;
+      } else if (sub.difficultyBaseline === "easy") {
         Di = 0.15;
-      } else if (sub.difficultyBaseline === 'hard') {
-        Di = 0.70;
+      } else if (sub.difficultyBaseline === "hard") {
+        Di = 0.7;
       } else if (sub.fsrs?.difficulty > 0) {
         Di = sub.fsrs.difficulty / 10;
       }
@@ -981,7 +1049,10 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
       if (lastDateStr) {
         const lastD = new Date(lastDateStr);
         const todayD = new Date(todayStr);
-        deltaDays = Math.max(0, Math.floor((todayD - lastD) / (1000 * 60 * 60 * 24)));
+        deltaDays = Math.max(
+          0,
+          Math.floor((todayD - lastD) / (1000 * 60 * 60 * 24)),
+        );
         const timeFactor = Math.pow(deltaDays / maxDays, 2);
         Ui = Math.max(Ui, Math.min(timeFactor, 2.0));
       } else {
@@ -989,26 +1060,40 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
         Ui = Math.max(Ui, 0.15);
       }
 
-      // Final Score with Temperature Factor Fi applied
-      const w1 = weights.relevance ?? 0.20;
-      const w2 = weights.difficulty ?? 0.30;
-      const w3 = weights.urgency ?? 0.50;
-      const score = parseFloat((Fi * (w1 * subRi + w2 * Di + w3 * Ui)).toFixed(4));
+      // Final Score calculation based on group mode
+      const isGeneralMode = targetConc.mode === "general";
+      let score = 0;
+
+      if (isGeneralMode) {
+        // MODO GERAL / LIVRE: 40% Dificuldade + 60% Urgência FSRS (Foco Biológico, sem pesos de edital)
+        const wDiff = 0.4;
+        const wUrg = 0.6;
+        score = parseFloat((wDiff * Di + wUrg * Ui).toFixed(4));
+      } else {
+        // MODO CONCURSO / VESTIBULAR: Fi * [ w1 * subRi + w2 * Di + w3 * Ui ]
+        const w1 = weights.relevance ?? 0.2;
+        const w2 = weights.difficulty ?? 0.3;
+        const w3 = weights.urgency ?? 0.5;
+        score = parseFloat((Fi * (w1 * subRi + w2 * Di + w3 * Ui)).toFixed(4));
+      }
 
       // Next Review formatting and delta with complete resilience
       let daysUntilNextReview = null;
-      let nextReviewFormatted = 'Novo / Não revisado';
+      let nextReviewFormatted = "Novo / Não revisado";
 
       if (sub.fsrs?.nextReview) {
         try {
-          const cleanDateStr = String(sub.fsrs.nextReview).split('T')[0];
-          const nextD = new Date(cleanDateStr + 'T00:00:00');
-          const todayD = new Date(todayStr + 'T00:00:00');
-          const diff = Math.round((nextD.getTime() - todayD.getTime()) / (1000 * 60 * 60 * 24));
+          const cleanDateStr = String(sub.fsrs.nextReview).split("T")[0];
+          const nextD = new Date(cleanDateStr + "T00:00:00");
+          const todayD = new Date(todayStr + "T00:00:00");
+          const diff = Math.round(
+            (nextD.getTime() - todayD.getTime()) / (1000 * 60 * 60 * 24),
+          );
           daysUntilNextReview = isNaN(diff) ? null : diff;
 
-          const parts = cleanDateStr.split('-');
-          const brDate = parts.length === 3 ? `${parts[2]}/${parts[1]}` : cleanDateStr;
+          const parts = cleanDateStr.split("-");
+          const brDate =
+            parts.length === 3 ? `${parts[2]}/${parts[1]}` : cleanDateStr;
 
           if (daysUntilNextReview !== null) {
             if (daysUntilNextReview < 0) {
@@ -1022,16 +1107,16 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
             }
           }
         } catch (e) {
-          nextReviewFormatted = 'Agendado';
+          nextReviewFormatted = "Agendado";
         }
       } else if (sub.studiedDates && sub.studiedDates.length > 0) {
-        nextReviewFormatted = 'Pendente de agendamento';
+        nextReviewFormatted = "Pendente de agendamento";
       }
 
       const isDue = Boolean(
         !sub.fsrs?.lastReview ||
         (daysUntilNextReview !== null && daysUntilNextReview <= 0) ||
-        (Rfsrs < reqRet)
+        Rfsrs < reqRet,
       );
 
       const parentSub = sub.parentId ? subjectMap.get(sub.parentId) : null;
@@ -1039,6 +1124,7 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
       candidates.push({
         concursoId: targetConc.id,
         concursoName: targetConc.name,
+        concursoMode: targetConc.mode || "exam",
         disciplineId: disc.id,
         disciplineName: disc.name,
         disciplineOrder: disc.order ?? 0,
@@ -1055,12 +1141,16 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
         temperatureFactor: Fi,
         coldPriority,
         relevance: Ri,
-        difficulty: isNaN(Di) ? 0.30 : Di,
+        difficulty: isNaN(Di) ? 0.3 : Di,
         retrievability: isNaN(Rfsrs) ? 1.0 : Rfsrs,
         urgency: isNaN(Ui) ? 0.5 : Ui,
         score: isNaN(score) ? 0 : score,
         fsrs: sub.fsrs || createDefaultFSRSData(),
-        metrics: sub.metrics || { totalQuestions: 0, correctQuestions: 0, errorRate: 0.0 },
+        metrics: sub.metrics || {
+          totalQuestions: 0,
+          correctQuestions: 0,
+          errorRate: 0.0,
+        },
         lastDate: lastDateStr,
         deltaDays,
         daysUntilNextReview,
@@ -1084,14 +1174,28 @@ export function computePapireiScores(concursoId = null, todayStr = new Date().to
 /**
  * Returns the top recommendations for today's review session
  */
-export function getTodayRecommendations(concursoId = null, queueType = 'normal', todayStr = new Date().toISOString().slice(0, 10)) {
+export function getTodayRecommendations(
+  concursoId = null,
+  queueType = "normal",
+  todayStr = new Date().toISOString().slice(0, 10),
+) {
   const all = computePapireiScores(concursoId, todayStr, queueType) || [];
-  const todayCandidates = all.filter(c => c && c.isDue);
-  const futureCandidates = all.filter(c => c && !c.isDue);
+  const todayCandidates = all.filter((c) => c && c.isDue);
+  const futureCandidates = all.filter((c) => c && !c.isDue);
 
   return {
-    primary: todayCandidates.length > 0 ? todayCandidates[0] : (all.length > 0 ? all[0] : null),
-    secondary: todayCandidates.length > 1 ? todayCandidates[1] : (todayCandidates.length === 0 && all.length > 1 ? all[1] : null),
+    primary:
+      todayCandidates.length > 0
+        ? todayCandidates[0]
+        : all.length > 0
+          ? all[0]
+          : null,
+    secondary:
+      todayCandidates.length > 1
+        ? todayCandidates[1]
+        : todayCandidates.length === 0 && all.length > 1
+          ? all[1]
+          : null,
     todayCandidates,
     futureCandidates,
     all,
@@ -1110,13 +1214,14 @@ export function getQueueCounts(concursoId = null) {
     const activeConcs = getActiveConcursos();
     targetConc = activeConcs[0] || (S.concursos && S.concursos[0]) || null;
   }
-  if (!targetConc || !targetConc.disciplines) return { normal: 0, priority: 0, total: 0 };
+  if (!targetConc || !targetConc.disciplines)
+    return { normal: 0, priority: 0, total: 0 };
   let normal = 0;
   let priority = 0;
-  targetConc.disciplines.forEach(d => {
+  targetConc.disciplines.forEach((d) => {
     const subjects = d.subjects || [];
-    const parentIds = new Set(subjects.map(s => s.parentId).filter(Boolean));
-    subjects.forEach(s => {
+    const parentIds = new Set(subjects.map((s) => s.parentId).filter(Boolean));
+    subjects.forEach((s) => {
       // Ignora assuntos pais que foram subdivididos em subtópicos
       if (parentIds.has(s.id)) return;
       if (s.isPriority) priority++;
@@ -1129,12 +1234,17 @@ export function getQueueCounts(concursoId = null) {
 /**
  * Set priority flag for a single subject
  */
-export function setSubjectPriority(concursoId, disciplineId, subjectId, isPriority) {
+export function setSubjectPriority(
+  concursoId,
+  disciplineId,
+  subjectId,
+  isPriority,
+) {
   const conc = getConcursoById(concursoId);
   if (!conc) return false;
-  const disc = (conc.disciplines || []).find(d => d.id === disciplineId);
+  const disc = (conc.disciplines || []).find((d) => d.id === disciplineId);
   if (!disc) return false;
-  const sub = (disc.subjects || []).find(s => s.id === subjectId);
+  const sub = (disc.subjects || []).find((s) => s.id === subjectId);
   if (!sub) return false;
   sub.isPriority = Boolean(isPriority);
   persist();
@@ -1147,8 +1257,8 @@ export function setSubjectPriority(concursoId, disciplineId, subjectId, isPriori
 export function batchSetSubjectsPriority(concursoId, prioritySubjectIdsSet) {
   const conc = getConcursoById(concursoId);
   if (!conc) return false;
-  (conc.disciplines || []).forEach(disc => {
-    (disc.subjects || []).forEach(sub => {
+  (conc.disciplines || []).forEach((disc) => {
+    (disc.subjects || []).forEach((sub) => {
       sub.isPriority = prioritySubjectIdsSet.has(sub.id);
     });
   });
@@ -1159,13 +1269,20 @@ export function batchSetSubjectsPriority(concursoId, prioritySubjectIdsSet) {
 /**
  * Checks if today is an active Lei Seca day in the current study cycle
  */
-export function isTodayLeiSeca(todayStr = new Date().toISOString().slice(0, 10)) {
+export function isTodayLeiSeca(
+  todayStr = new Date().toISOString().slice(0, 10),
+) {
   const cc = S.customCycle;
   if (!cc || !cc.active || !cc.leiSeca) return false;
   let segments = cc.leiSecaSegments;
   if (!segments || segments.length === 0) {
     if (!cc.leiSecaStartDate) return false;
-    segments = [{ startDate: cc.leiSecaStartDate, startsWithStudy: cc.leiSecaStartsWithStudy !== false }];
+    segments = [
+      {
+        startDate: cc.leiSecaStartDate,
+        startsWithStudy: cc.leiSecaStartsWithStudy !== false,
+      },
+    ];
   }
   let currentSegment = null;
   for (let i = 0; i < segments.length; i++) {
@@ -1176,8 +1293,8 @@ export function isTodayLeiSeca(todayStr = new Date().toISOString().slice(0, 10))
     }
   }
   if (!currentSegment) return false;
-  const ref = new Date(currentSegment.startDate + 'T00:00:00');
-  const target = new Date(todayStr + 'T00:00:00');
+  const ref = new Date(currentSegment.startDate + "T00:00:00");
+  const target = new Date(todayStr + "T00:00:00");
   const diffDays = Math.round((target - ref) / (1000 * 60 * 60 * 24));
   if (diffDays < 0) return false;
   const isEvenDay = diffDays % 2 === 0;
@@ -1187,17 +1304,24 @@ export function isTodayLeiSeca(todayStr = new Date().toISOString().slice(0, 10))
 /**
  * Record a completed subject review session with FSRS rating and question statistics
  */
-export function recordSubjectReview(concursoId, disciplineId, subjectId, rating, questionStats = null, todayStr = new Date().toISOString().slice(0, 10)) {
+export function recordSubjectReview(
+  concursoId,
+  disciplineId,
+  subjectId,
+  rating,
+  questionStats = null,
+  todayStr = new Date().toISOString().slice(0, 10),
+) {
   const conc = getConcursoById(concursoId);
-  if (!conc) return { success: false, message: 'Concurso não encontrado' };
+  if (!conc) return { success: false, message: "Concurso não encontrado" };
 
-  const disc = (conc.disciplines || []).find(d => d.id === disciplineId);
-  if (!disc) return { success: false, message: 'Disciplina não encontrada' };
+  const disc = (conc.disciplines || []).find((d) => d.id === disciplineId);
+  if (!disc) return { success: false, message: "Disciplina não encontrada" };
 
-  const subject = (disc.subjects || []).find(s => s.id === subjectId);
-  if (!subject) return { success: false, message: 'Assunto não encontrado' };
+  const subject = (disc.subjects || []).find((s) => s.id === subjectId);
+  if (!subject) return { success: false, message: "Assunto não encontrado" };
 
-  const reqRet = S.revisaoConfig?.requestRetention || 0.90;
+  const reqRet = S.revisaoConfig?.requestRetention || 0.9;
 
   // Run FSRS scheduling
   subject.fsrs = scheduleReview(subject.fsrs, rating, todayStr, reqRet);
@@ -1205,28 +1329,35 @@ export function recordSubjectReview(concursoId, disciplineId, subjectId, rating,
   // Update question metrics if provided
   if (questionStats) {
     if (!subject.metrics) {
-      subject.metrics = { totalQuestions: 0, correctQuestions: 0, errorRate: 0.0, lastStudiedType: 'review' };
+      subject.metrics = {
+        totalQuestions: 0,
+        correctQuestions: 0,
+        errorRate: 0.0,
+        lastStudiedType: "review",
+      };
     }
     const total = Number(questionStats.total) || 0;
     const correct = Number(questionStats.correct) || 0;
     subject.metrics.totalQuestions += total;
     subject.metrics.correctQuestions += correct;
     if (subject.metrics.totalQuestions > 0) {
-      subject.metrics.errorRate = (subject.metrics.totalQuestions - subject.metrics.correctQuestions) / subject.metrics.totalQuestions;
+      subject.metrics.errorRate =
+        (subject.metrics.totalQuestions - subject.metrics.correctQuestions) /
+        subject.metrics.totalQuestions;
     }
-    subject.metrics.lastStudiedType = 'review';
+    subject.metrics.lastStudiedType = "review";
 
     // If specific errors were provided, add to Caderno de Erros
     if (questionStats.errors && Array.isArray(questionStats.errors)) {
       if (!S.erros) S.erros = [];
-      questionStats.errors.forEach(err => {
+      questionStats.errors.forEach((err) => {
         if (err && (err.titulo || err.text)) {
           S.erros.push({
             disc: disc.name,
             assunto: subject.name,
             titulo: err.titulo || err.text,
-            obs: err.obs || '',
-            date: new Date().toLocaleDateString('pt-BR'),
+            obs: err.obs || "",
+            date: new Date().toLocaleDateString("pt-BR"),
           });
         }
       });
@@ -1246,21 +1377,31 @@ export function recordSubjectReview(concursoId, disciplineId, subjectId, rating,
 /**
  * Revert a subject review using a previously captured snapshot
  */
-export function undoSubjectReview(concursoId, disciplineId, subjectId, snapshot) {
-  if (!snapshot) return { success: false, message: 'Nenhum snapshot de revisão disponível' };
+export function undoSubjectReview(
+  concursoId,
+  disciplineId,
+  subjectId,
+  snapshot,
+) {
+  if (!snapshot)
+    return { success: false, message: "Nenhum snapshot de revisão disponível" };
 
   const conc = getConcursoById(concursoId);
-  if (!conc) return { success: false, message: 'Concurso não encontrado' };
+  if (!conc) return { success: false, message: "Concurso não encontrado" };
 
-  const disc = (conc.disciplines || []).find(d => d.id === disciplineId);
-  if (!disc) return { success: false, message: 'Disciplina não encontrada' };
+  const disc = (conc.disciplines || []).find((d) => d.id === disciplineId);
+  if (!disc) return { success: false, message: "Disciplina não encontrada" };
 
-  const subject = (disc.subjects || []).find(s => s.id === subjectId);
-  if (!subject) return { success: false, message: 'Assunto não encontrado' };
+  const subject = (disc.subjects || []).find((s) => s.id === subjectId);
+  if (!subject) return { success: false, message: "Assunto não encontrado" };
 
   subject.fsrs = JSON.parse(JSON.stringify(snapshot.fsrs || {}));
-  subject.metrics = snapshot.metrics ? JSON.parse(JSON.stringify(snapshot.metrics)) : null;
-  subject.studiedDates = snapshot.studiedDates ? [...snapshot.studiedDates] : [];
+  subject.metrics = snapshot.metrics
+    ? JSON.parse(JSON.stringify(snapshot.metrics))
+    : null;
+  subject.studiedDates = snapshot.studiedDates
+    ? [...snapshot.studiedDates]
+    : [];
 
   persist();
   return { success: true, subject, fsrs: subject.fsrs };
@@ -1272,12 +1413,12 @@ export function undoSubjectReview(concursoId, disciplineId, subjectId, snapshot)
 
 export function exportData() {
   const data = JSON.stringify(S, null, 2);
-  const blob = new Blob([data], { type: 'application/json' });
+  const blob = new Blob([data], { type: "application/json" });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const a = document.createElement("a");
   a.href = url;
   const now = new Date();
-  const dateStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   a.download = `papirei_backup_${dateStr}.json`;
   a.click();
   URL.revokeObjectURL(url);
@@ -1295,10 +1436,10 @@ export function importData(file) {
         replaceState(merged);
         resolve(merged);
       } catch (err) {
-        reject(new Error('Arquivo JSON inválido'));
+        reject(new Error("Arquivo JSON inválido"));
       }
     };
-    reader.onerror = () => reject(new Error('Erro ao ler arquivo'));
+    reader.onerror = () => reject(new Error("Erro ao ler arquivo"));
     reader.readAsText(file);
   });
 }
@@ -1310,22 +1451,32 @@ export function importData(file) {
 export function getAllTags() {
   const tagMap = new Map();
 
-  (S.concursos || []).forEach(conc => {
-    (conc.disciplines || []).forEach(disc => {
-      (disc.tags || []).forEach(rawTag => {
+  (S.concursos || []).forEach((conc) => {
+    (conc.disciplines || []).forEach((disc) => {
+      (disc.tags || []).forEach((rawTag) => {
         const tag = rawTag.trim();
         if (!tag) return;
-        const entry = tagMap.get(tag) || { name: tag, totalCount: 0, disciplineCount: 0, subjectCount: 0 };
+        const entry = tagMap.get(tag) || {
+          name: tag,
+          totalCount: 0,
+          disciplineCount: 0,
+          subjectCount: 0,
+        };
         entry.totalCount++;
         entry.disciplineCount++;
         tagMap.set(tag, entry);
       });
 
-      (disc.subjects || []).forEach(sub => {
-        (sub.tags || []).forEach(rawTag => {
+      (disc.subjects || []).forEach((sub) => {
+        (sub.tags || []).forEach((rawTag) => {
           const tag = rawTag.trim();
           if (!tag) return;
-          const entry = tagMap.get(tag) || { name: tag, totalCount: 0, disciplineCount: 0, subjectCount: 0 };
+          const entry = tagMap.get(tag) || {
+            name: tag,
+            totalCount: 0,
+            disciplineCount: 0,
+            subjectCount: 0,
+          };
           entry.totalCount++;
           entry.subjectCount++;
           tagMap.set(tag, entry);
@@ -1334,26 +1485,27 @@ export function getAllTags() {
     });
   });
 
-  return Array.from(tagMap.values()).sort((a, b) => b.totalCount - a.totalCount || a.name.localeCompare(b.name));
+  return Array.from(tagMap.values()).sort(
+    (a, b) => b.totalCount - a.totalCount || a.name.localeCompare(b.name),
+  );
 }
 
 export function setDisciplineTags(concId, discId, tags = []) {
   const conc = getConcursoById(concId);
   if (!conc) return;
-  const disc = (conc.disciplines || []).find(d => d.id === discId);
+  const disc = (conc.disciplines || []).find((d) => d.id === discId);
   if (!disc) return;
-  disc.tags = Array.from(new Set(tags.map(t => t.trim()).filter(Boolean)));
+  disc.tags = Array.from(new Set(tags.map((t) => t.trim()).filter(Boolean)));
   persist();
 }
 
 export function setSubjectTags(concId, discId, subId, tags = []) {
   const conc = getConcursoById(concId);
   if (!conc) return;
-  const disc = (conc.disciplines || []).find(d => d.id === discId);
+  const disc = (conc.disciplines || []).find((d) => d.id === discId);
   if (!disc) return;
-  const sub = (disc.subjects || []).find(s => s.id === subId);
+  const sub = (disc.subjects || []).find((s) => s.id === subId);
   if (!sub) return;
-  sub.tags = Array.from(new Set(tags.map(t => t.trim()).filter(Boolean)));
+  sub.tags = Array.from(new Set(tags.map((t) => t.trim()).filter(Boolean)));
   persist();
 }
-

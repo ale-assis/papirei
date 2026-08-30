@@ -2,9 +2,18 @@
    PAPIREI — Bloco (discipline management per block)
    ═══════════════════════════════════════════════ */
 
-import { S, getBlockColor, getActiveDiscIndex, getDiscCompletedCount, getBlockDisciplineCount, resolveBlockDisciplines, getDisciplineById, persist } from '../state.js';
-import { renderSidebar } from './sidebar.js';
-import { toast, confirmDialog } from './modal.js';
+import {
+  S,
+  getBlockColor,
+  getActiveDiscIndex,
+  getDiscCompletedCount,
+  getBlockDisciplineCount,
+  resolveBlockDisciplines,
+  getDisciplineById,
+  persist,
+} from "../state.js";
+import { renderSidebar } from "./sidebar.js";
+import { toast, confirmDialog } from "./modal.js";
 
 export function renderBloco(blockIndex) {
   // Determine which block index based on page name
@@ -21,36 +30,44 @@ export function renderBloco(blockIndex) {
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
   // Check if block has mixed concursos
-  const concursoIds = new Set((block.disciplineRefs || []).map(r => r.concursoId).filter(Boolean));
+  const concursoIds = new Set(
+    (block.disciplineRefs || []).map((r) => r.concursoId).filter(Boolean),
+  );
   const isMixed = concursoIds.size > 1;
 
-  const rows = resolved.map((d, i) => {
-    const subjects = d.subjects || [];
-    // Get the subject for the current cycle (by index)
-    const curSubject = subjects[cycle - 1]?.name || '';
-    const cycleDone = d.cycleDone && d.cycleDone[cycle - 1];
-    const concLabel = isMixed ? ` <span class="fs11 text-3">(${d.concursoName})</span>` : '';
+  const rows = resolved
+    .map((d, i) => {
+      const subjects = d.subjects || [];
+      // Get the subject for the current cycle (by index)
+      const curSubject = subjects[cycle - 1]?.name || "";
+      const cycleDone = d.cycleDone && d.cycleDone[cycle - 1];
+      const concLabel = isMixed
+        ? ` <span class="fs11 text-3">(${d.concursoName})</span>`
+        : "";
 
-    return `<div class="disc-row" style="flex-direction:column;align-items:stretch;gap:10px;padding:14px 20px;">
+      return `<div class="disc-row" style="flex-direction:column;align-items:stretch;gap:10px;padding:14px 20px;">
       <div style="display:flex;align-items:center;gap:12px;">
         <div class="disc-badge ${cls}">D${i + 1}</div>
         <div class="disc-name fw600">${d.name}${concLabel}</div>
-        ${cycleDone
-        ? '<span class="pill pill-done ml-auto">assunto finalizado</span>'
-        : '<span class="pill pill-pending ml-auto">em andamento</span>'
-      }
+        ${
+          cycleDone
+            ? '<span class="pill pill-done ml-auto">assunto finalizado</span>'
+            : '<span class="pill pill-pending ml-auto">em andamento</span>'
+        }
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <input class="assunto-input" placeholder="Assunto ${cycle} (ex: Princípios constitucionais)"
           value="${escHtml(curSubject)}"
           onchange="window.__saveSubject(${blockIndex},${i},this.value)" style="flex:1;">
-        ${cycleDone
-        ? `<button class="btn btn-sm btn-success" onclick="window.__toggleCycleDone(${blockIndex},${i},false)">✓ Feito</button>`
-        : `<button class="btn btn-sm btn-primary" onclick="window.__toggleCycleDone(${blockIndex},${i},true)">Finalizar</button>`
-      }
+        ${
+          cycleDone
+            ? `<button class="btn btn-sm btn-success" onclick="window.__toggleCycleDone(${blockIndex},${i},false)">✓ Feito</button>`
+            : `<button class="btn btn-sm btn-primary" onclick="window.__toggleCycleDone(${blockIndex},${i},true)">Finalizar</button>`
+        }
       </div>
     </div>`;
-  }).join('');
+    })
+    .join("");
 
   container.innerHTML = `
     <div class="animate-float-in">
@@ -89,8 +106,11 @@ export function renderBloco(blockIndex) {
     // Ensure the subject at cycle index exists
     while (disc.subjects.length < b.cycle) {
       disc.subjects.push({
-        id: 'sub_auto_' + Date.now().toString(36) + Math.random().toString(36).substr(2, 3),
-        name: '',
+        id:
+          "sub_auto_" +
+          Date.now().toString(36) +
+          Math.random().toString(36).substr(2, 3),
+        name: "",
         order: disc.subjects.length,
         studiedDates: [],
         depth: 0,
@@ -115,15 +135,19 @@ export function renderBloco(blockIndex) {
     renderSidebar();
     if (val) {
       const result = getDisciplineById(ref.disciplineId);
-      const name = result?.discipline?.name || 'Disciplina';
+      const name = result?.discipline?.name || "Disciplina";
       toast(`"${name}" finalizado!`);
     }
   };
 }
 
 function escHtml(str) {
-  if (!str) return '';
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  if (!str) return "";
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 // Factory to create render function for a specific block index

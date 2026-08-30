@@ -2,48 +2,124 @@
    PAPIREI — Ciclo de Estudos Personalizado
    ═══════════════════════════════════════════════ */
 
-import { S, persist, genId, getAllDisciplines, getBlockColor } from '../state.js';
-import { toast, openModal, closeModal } from './modal.js';
+import {
+  S,
+  persist,
+  genId,
+  getAllDisciplines,
+  getBlockColor,
+} from "../state.js";
+import { toast, openModal, closeModal } from "./modal.js";
 
 // ── Rich color palette ─ each discipline gets a unique color ──
 const CHART_PALETTE = [
-  { fill: '#8B5CF6', bg: 'rgba(139,92,246,0.12)', border: 'rgba(139,92,246,0.3)', text: '#C4B5FD' },  // Violet
-  { fill: '#10B981', bg: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.3)', text: '#6EE7B7' },  // Emerald
-  { fill: '#F59E0B', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.3)', text: '#FCD34D' },  // Amber
-  { fill: '#3B82F6', bg: 'rgba(59,130,246,0.12)', border: 'rgba(59,130,246,0.3)', text: '#93C5FD' },  // Blue
-  { fill: '#EF4444', bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.3)', text: '#FCA5A5' },  // Red
-  { fill: '#06B6D4', bg: 'rgba(6,182,212,0.12)', border: 'rgba(6,182,212,0.3)', text: '#67E8F9' },  // Cyan
-  { fill: '#EC4899', bg: 'rgba(236,72,153,0.12)', border: 'rgba(236,72,153,0.3)', text: '#F9A8D4' },  // Pink
-  { fill: '#F97316', bg: 'rgba(249,115,22,0.12)', border: 'rgba(249,115,22,0.3)', text: '#FDBA74' },  // Orange
-  { fill: '#A78BFA', bg: 'rgba(167,139,250,0.12)', border: 'rgba(167,139,250,0.3)', text: '#DDD6FE' },  // Lavender
-  { fill: '#14B8A6', bg: 'rgba(20,184,166,0.12)', border: 'rgba(20,184,166,0.3)', text: '#5EEAD4' },  // Teal
-  { fill: '#84CC16', bg: 'rgba(132,204,22,0.12)', border: 'rgba(132,204,22,0.3)', text: '#BEF264' },  // Lime
-  { fill: '#E879F9', bg: 'rgba(232,121,249,0.12)', border: 'rgba(232,121,249,0.3)', text: '#F0ABFC' },  // Fuchsia
+  {
+    fill: "#8B5CF6",
+    bg: "rgba(139,92,246,0.12)",
+    border: "rgba(139,92,246,0.3)",
+    text: "#C4B5FD",
+  }, // Violet
+  {
+    fill: "#10B981",
+    bg: "rgba(16,185,129,0.12)",
+    border: "rgba(16,185,129,0.3)",
+    text: "#6EE7B7",
+  }, // Emerald
+  {
+    fill: "#F59E0B",
+    bg: "rgba(245,158,11,0.12)",
+    border: "rgba(245,158,11,0.3)",
+    text: "#FCD34D",
+  }, // Amber
+  {
+    fill: "#3B82F6",
+    bg: "rgba(59,130,246,0.12)",
+    border: "rgba(59,130,246,0.3)",
+    text: "#93C5FD",
+  }, // Blue
+  {
+    fill: "#EF4444",
+    bg: "rgba(239,68,68,0.12)",
+    border: "rgba(239,68,68,0.3)",
+    text: "#FCA5A5",
+  }, // Red
+  {
+    fill: "#06B6D4",
+    bg: "rgba(6,182,212,0.12)",
+    border: "rgba(6,182,212,0.3)",
+    text: "#67E8F9",
+  }, // Cyan
+  {
+    fill: "#EC4899",
+    bg: "rgba(236,72,153,0.12)",
+    border: "rgba(236,72,153,0.3)",
+    text: "#F9A8D4",
+  }, // Pink
+  {
+    fill: "#F97316",
+    bg: "rgba(249,115,22,0.12)",
+    border: "rgba(249,115,22,0.3)",
+    text: "#FDBA74",
+  }, // Orange
+  {
+    fill: "#A78BFA",
+    bg: "rgba(167,139,250,0.12)",
+    border: "rgba(167,139,250,0.3)",
+    text: "#DDD6FE",
+  }, // Lavender
+  {
+    fill: "#14B8A6",
+    bg: "rgba(20,184,166,0.12)",
+    border: "rgba(20,184,166,0.3)",
+    text: "#5EEAD4",
+  }, // Teal
+  {
+    fill: "#84CC16",
+    bg: "rgba(132,204,22,0.12)",
+    border: "rgba(132,204,22,0.3)",
+    text: "#BEF264",
+  }, // Lime
+  {
+    fill: "#E879F9",
+    bg: "rgba(232,121,249,0.12)",
+    border: "rgba(232,121,249,0.3)",
+    text: "#F0ABFC",
+  }, // Fuchsia
 ];
 
-const BLOCK_CLS = ['b1', 'b2', 'b3', 'b4'];
+const BLOCK_CLS = ["b1", "b2", "b3", "b4"];
 
 // ── Calendar pagination state (UI-only, not persisted) ──
 let calPageOffset = 0;
 
 function getDiscColor(disc, index) {
   const palette = CHART_PALETTE[index % CHART_PALETTE.length];
-  const cls = (disc.source === 'block' && disc.blockIndex != null)
-    ? BLOCK_CLS[disc.blockIndex % 4]
-    : null;
+  const cls =
+    disc.source === "block" && disc.blockIndex != null
+      ? BLOCK_CLS[disc.blockIndex % 4]
+      : null;
   return { fill: palette.fill, cls, custom: cls ? null : palette };
 }
 
 // ── Date helpers ──
 function toKey(d) {
   const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
-function fromKey(k) { const [y, m, d] = k.split('-'); return new Date(+y, +m - 1, +d); }
-function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
-function isSunday(d) { return d.getDay() === 0; }
+function fromKey(k) {
+  const [y, m, d] = k.split("-");
+  return new Date(+y, +m - 1, +d);
+}
+function addDays(d, n) {
+  const r = new Date(d);
+  r.setDate(r.getDate() + n);
+  return r;
+}
+function isSunday(d) {
+  return d.getDay() === 0;
+}
 
 // ── Lei Seca day checker ──
 // Returns true if the given date should be a Lei Seca day based on alternation pattern segments.
@@ -53,7 +129,12 @@ function isLeiSecaDay(dateKey, cc) {
   let segments = cc.leiSecaSegments;
   if (!segments || segments.length === 0) {
     if (!cc.leiSecaStartDate) return false;
-    segments = [{ startDate: cc.leiSecaStartDate, startsWithStudy: cc.leiSecaStartsWithStudy !== false }];
+    segments = [
+      {
+        startDate: cc.leiSecaStartDate,
+        startsWithStudy: cc.leiSecaStartsWithStudy !== false,
+      },
+    ];
   }
 
   // Find applicable segment for dateKey (the latest segment with startDate <= dateKey)
@@ -87,11 +168,16 @@ function addLeiSecaSegment(cc, startDate, startsWithStudy) {
   if (!cc.leiSecaSegments) {
     cc.leiSecaSegments = [];
     if (cc.leiSecaStartDate) {
-      cc.leiSecaSegments.push({ startDate: cc.leiSecaStartDate, startsWithStudy: cc.leiSecaStartsWithStudy !== false });
+      cc.leiSecaSegments.push({
+        startDate: cc.leiSecaStartDate,
+        startsWithStudy: cc.leiSecaStartsWithStudy !== false,
+      });
     }
   }
   // Remove existing segment with the exact same startDate
-  cc.leiSecaSegments = cc.leiSecaSegments.filter(s => s.startDate !== startDate);
+  cc.leiSecaSegments = cc.leiSecaSegments.filter(
+    (s) => s.startDate !== startDate,
+  );
   // Insert new segment
   cc.leiSecaSegments.push({ startDate, startsWithStudy });
   // Sort chronologically
@@ -104,7 +190,7 @@ function addLeiSecaSegment(cc, startDate, startsWithStudy) {
 }
 
 // Special discipline ID for lei seca log entries
-const LEI_SECA_DISC_ID = '__lei_seca__';
+const LEI_SECA_DISC_ID = "__lei_seca__";
 
 // ── Short name helper (editable abbreviation for calendar) ──
 function getShortName(disc) {
@@ -134,8 +220,12 @@ function computeCycleState() {
   // Count effective study days completed (studied only, excluding lei seca days)
   const logDates = Object.keys(cc.log).sort();
   let effectiveDaysCompleted = 0;
-  logDates.forEach(dk => {
-    if (cc.log[dk].status === 'studied' && cc.log[dk].disciplineId !== LEI_SECA_DISC_ID) effectiveDaysCompleted++;
+  logDates.forEach((dk) => {
+    if (
+      cc.log[dk].status === "studied" &&
+      cc.log[dk].disciplineId !== LEI_SECA_DISC_ID
+    )
+      effectiveDaysCompleted++;
   });
 
   // Handle auto-repeat
@@ -182,7 +272,7 @@ function computeCycleState() {
 
 // ── Render ──
 export function renderCiclo() {
-  const container = document.getElementById('page-ciclo');
+  const container = document.getElementById("page-ciclo");
   if (!container) return;
 
   const cc = S.customCycle;
@@ -202,29 +292,36 @@ function renderBuilder(container) {
   const allDiscs = getAllDisciplines();
 
   // Options for dropdown — now uses discipline IDs from concursos
-  const options = allDiscs.map((d, i) =>
-    `<option value="disc_${d.id}_${d.concursoId}">${d.concursoName} → ${d.name}</option>`
-  ).join('');
+  const options = allDiscs
+    .map(
+      (d, i) =>
+        `<option value="disc_${d.id}_${d.concursoId}">${d.concursoName} → ${d.name}</option>`,
+    )
+    .join("");
 
   // Current disciplines list
-  const listHTML = (cc.disciplines || []).map((d, i) => {
-    const color = getDiscColor(d, i);
-    const badgeCls = color.cls ? `disc-badge ${color.cls}` : 'disc-badge';
-    const badgeStyle = color.custom ? `background:${color.custom.bg};color:${color.custom.text};border:1px solid ${color.custom.border}` : '';
-    return `
+  const listHTML = (cc.disciplines || [])
+    .map((d, i) => {
+      const color = getDiscColor(d, i);
+      const badgeCls = color.cls ? `disc-badge ${color.cls}` : "disc-badge";
+      const badgeStyle = color.custom
+        ? `background:${color.custom.bg};color:${color.custom.text};border:1px solid ${color.custom.border}`
+        : "";
+      return `
       <div class="cycle-disc-item">
-        <div class="${badgeCls}" ${badgeStyle ? `style="${badgeStyle}"` : ''}>${i + 1}</div>
+        <div class="${badgeCls}" ${badgeStyle ? `style="${badgeStyle}"` : ""}>${i + 1}</div>
         <div style="flex:1">
           <div class="disc-name">${d.name}</div>
-          <div class="disc-subject">${d.source === 'block' ? 'Do bloco' : 'Avulsa'} · ${d.days} dia${d.days > 1 ? 's' : ''}</div>
+          <div class="disc-subject">${d.source === "block" ? "Do bloco" : "Avulsa"} · ${d.days} dia${d.days > 1 ? "s" : ""}</div>
         </div>
         <div class="flex gap4">
-          <button class="btn btn-xs btn-ghost" onclick="window.__cycleMoveDisc(${i},-1)" ${i === 0 ? 'disabled style="opacity:0.3"' : ''}>↑</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__cycleMoveDisc(${i},1)" ${i === cc.disciplines.length - 1 ? 'disabled style="opacity:0.3"' : ''}>↓</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__cycleMoveDisc(${i},-1)" ${i === 0 ? 'disabled style="opacity:0.3"' : ""}>↑</button>
+          <button class="btn btn-xs btn-ghost" onclick="window.__cycleMoveDisc(${i},1)" ${i === cc.disciplines.length - 1 ? 'disabled style="opacity:0.3"' : ""}>↓</button>
           <button class="errata-delete" onclick="window.__cycleRemoveDisc(${i})">✕</button>
         </div>
       </div>`;
-  }).join('');
+    })
+    .join("");
 
   const totalDays = (cc.disciplines || []).reduce((s, d) => s + d.days, 0);
 
@@ -269,32 +366,36 @@ function renderBuilder(container) {
       </div>
     </div>
 
-    ${cc.disciplines.length > 0 ? `
+    ${
+      cc.disciplines.length > 0
+        ? `
       <div class="card mb16">
         <div class="card-header"><span>📋</span> Disciplinas no ciclo <span class="pill pill-active ml-auto">${totalDays} dias</span></div>
         <div class="cycle-disc-list">${listHTML}</div>
       </div>
-    ` : ''}
+    `
+        : ""
+    }
 
     <div class="card mb16">
       <div class="card-header"><span>⚙</span> Opções do ciclo</div>
       <div class="card-body">
         <label class="cycle-option-row" onclick="window.__cycleToggleSunday()">
-          <div class="switch ${cc.includeSundays ? 'on' : ''}" id="cycle-sw-sunday"></div>
+          <div class="switch ${cc.includeSundays ? "on" : ""}" id="cycle-sw-sunday"></div>
           <div>
             <div class="fs13 fw500">Incluir domingos</div>
             <div class="fs11 text-3">Se desativado, domingos são reservados para Redação e não contam no ciclo</div>
           </div>
         </label>
         <label class="cycle-option-row" onclick="window.__cycleToggleRepeat()">
-          <div class="switch ${cc.autoRepeat ? 'on' : ''}" id="cycle-sw-repeat"></div>
+          <div class="switch ${cc.autoRepeat ? "on" : ""}" id="cycle-sw-repeat"></div>
           <div>
             <div class="fs13 fw500">Repetir ciclo automaticamente</div>
             <div class="fs11 text-3">Ao finalizar todas as disciplinas, o ciclo reinicia do começo</div>
           </div>
         </label>
         <label class="cycle-option-row" onclick="window.__cycleToggleLeiSeca()">
-          <div class="switch ${cc.leiSeca ? 'on' : ''}" id="cycle-sw-leiseca"></div>
+          <div class="switch ${cc.leiSeca ? "on" : ""}" id="cycle-sw-leiseca"></div>
           <div>
             <div class="fs13 fw500">📜 Habilitar Modo Lei Seca</div>
             <div class="fs11 text-3">Alterna dias de estudo da disciplina com dias de Lei Seca</div>
@@ -303,35 +404,48 @@ function renderBuilder(container) {
       </div>
     </div>
 
-    ${cc.disciplines.length >= 2 ? `
+    ${
+      cc.disciplines.length >= 2
+        ? `
       <button class="btn btn-primary w100" onclick="window.__cycleStart()" style="padding:14px;font-size:15px;">
         🚀 Iniciar ciclo de estudos
       </button>
-    ` : `
+    `
+        : `
       <div class="anki-bar" style="justify-content:center;color:var(--text-3)">
         Adicione pelo menos 2 disciplinas para iniciar o ciclo
       </div>
-    `}
+    `
+    }
     </div>
   `;
 
   // ── Handlers ──
   window.__cycleAddFromBlock = () => {
-    const sel = document.getElementById('cycle-disc-select');
-    const daysEl = document.getElementById('cycle-disc-days');
-    if (!sel.value) { toast('Selecione uma disciplina'); return; }
-    const parts = sel.value.split('_');
+    const sel = document.getElementById("cycle-disc-select");
+    const daysEl = document.getElementById("cycle-disc-days");
+    if (!sel.value) {
+      toast("Selecione uma disciplina");
+      return;
+    }
+    const parts = sel.value.split("_");
     // format: disc_<discId>_<concursoId>
     const discId = parts[1];
-    const concursoId = parts.slice(2).join('_');
-    const disc = allDiscs.find(d => d.id === discId && d.concursoId === concursoId);
+    const concursoId = parts.slice(2).join("_");
+    const disc = allDiscs.find(
+      (d) => d.id === discId && d.concursoId === concursoId,
+    );
     if (!disc) return;
     const days = Math.max(1, parseInt(daysEl.value) || 3);
 
     if (!S.customCycle.disciplines) S.customCycle.disciplines = [];
     S.customCycle.disciplines.push({
-      id: genId(), name: disc.name, days,
-      source: 'block', disciplineId: discId, concursoId: concursoId,
+      id: genId(),
+      name: disc.name,
+      days,
+      source: "block",
+      disciplineId: discId,
+      concursoId: concursoId,
     });
     persist();
     renderCiclo();
@@ -339,15 +453,21 @@ function renderBuilder(container) {
   };
 
   window.__cycleAddCustom = () => {
-    const nameEl = document.getElementById('cycle-custom-name');
-    const daysEl = document.getElementById('cycle-custom-days');
-    const name = (nameEl.value || '').trim();
-    if (!name) { toast('Digite o nome da disciplina'); return; }
+    const nameEl = document.getElementById("cycle-custom-name");
+    const daysEl = document.getElementById("cycle-custom-days");
+    const name = (nameEl.value || "").trim();
+    if (!name) {
+      toast("Digite o nome da disciplina");
+      return;
+    }
     const days = Math.max(1, parseInt(daysEl.value) || 3);
 
     if (!S.customCycle.disciplines) S.customCycle.disciplines = [];
     S.customCycle.disciplines.push({
-      id: genId(), name, days, source: 'custom',
+      id: genId(),
+      name,
+      days,
+      source: "custom",
     });
     persist();
     renderCiclo();
@@ -388,7 +508,10 @@ function renderBuilder(container) {
   };
 
   window.__cycleStart = () => {
-    if (S.customCycle.disciplines.length < 2) { toast('Adicione pelo menos 2 disciplinas'); return; }
+    if (S.customCycle.disciplines.length < 2) {
+      toast("Adicione pelo menos 2 disciplinas");
+      return;
+    }
     // Show the start picker screen instead of starting immediately
     S.customCycle._showStartPicker = true;
     persist();
@@ -401,20 +524,24 @@ function renderStartPicker(container) {
   const cc = S.customCycle;
   const discs = cc.disciplines;
 
-  const optionsHTML = discs.map((d, i) => {
-    const color = getDiscColor(d, i);
-    const badgeCls = color.cls ? `disc-badge ${color.cls}` : 'disc-badge';
-    const badgeStyle = color.custom ? `style="background:${color.custom.bg};color:${color.custom.text};border:1px solid ${color.custom.border}"` : '';
-    return `
+  const optionsHTML = discs
+    .map((d, i) => {
+      const color = getDiscColor(d, i);
+      const badgeCls = color.cls ? `disc-badge ${color.cls}` : "disc-badge";
+      const badgeStyle = color.custom
+        ? `style="background:${color.custom.bg};color:${color.custom.text};border:1px solid ${color.custom.border}"`
+        : "";
+      return `
       <button class="cycle-pick-option" onclick="window.__cycleConfirmStart(${i})">
         <div class="${badgeCls}" ${badgeStyle}>${i + 1}</div>
         <div style="flex:1;text-align:left">
           <div class="disc-name">${d.name}</div>
-          <div class="disc-subject">${d.days} dia${d.days > 1 ? 's' : ''} de estudo</div>
+          <div class="disc-subject">${d.days} dia${d.days > 1 ? "s" : ""} de estudo</div>
         </div>
         <span class="pill pill-pending">Selecionar</span>
       </button>`;
-  }).join('');
+    })
+    .join("");
 
   container.innerHTML = `
     <div class="animate-float-in">
@@ -446,7 +573,9 @@ function renderStartPicker(container) {
     cc.startFromIndex = index;
     cc.log = {};
     // Save original days for each discipline so we can restore them on restart
-    cc.disciplines.forEach(d => { if (d.originalDays == null) d.originalDays = d.days; });
+    cc.disciplines.forEach((d) => {
+      if (d.originalDays == null) d.originalDays = d.days;
+    });
     // If lei seca was enabled in builder, set the start date and default to study first
     if (cc.leiSeca) {
       cc.leiSecaStartDate = cc.startDate;
@@ -471,15 +600,30 @@ function renderActiveCycle(container) {
 
   // Migration: ensure originalDays is saved for existing cycles started before this feature
   let migrated = false;
-  cc.disciplines.forEach(d => {
-    if (d.originalDays == null) { d.originalDays = d.days; migrated = true; }
+  cc.disciplines.forEach((d) => {
+    if (d.originalDays == null) {
+      d.originalDays = d.days;
+      migrated = true;
+    }
   });
   if (migrated) persist();
 
   const state = computeCycleState();
-  if (!state) { renderBuilder(container); return; }
+  if (!state) {
+    renderBuilder(container);
+    return;
+  }
 
-  const { totalDays, effectiveDaysCompleted, currentDiscIndex, daysIntoCurrentDisc, currentDisc, finished, todayLogged, todayIsLeiSeca } = state;
+  const {
+    totalDays,
+    effectiveDaysCompleted,
+    currentDiscIndex,
+    daysIntoCurrentDisc,
+    currentDisc,
+    finished,
+    todayLogged,
+    todayIsLeiSeca,
+  } = state;
   const progress = Math.round((effectiveDaysCompleted / totalDays) * 100);
   const today = toKey(new Date());
 
@@ -500,8 +644,12 @@ function renderActiveCycle(container) {
       </div>`;
   } else {
     const discColor = getDiscColor(currentDisc, currentDiscIndex);
-    const badgeCls = discColor.cls ? `disc-badge ${discColor.cls}` : 'disc-badge';
-    const badgeStyle = discColor.custom ? `style="background:${discColor.custom.bg};color:${discColor.custom.text};border:1px solid ${discColor.custom.border}"` : '';
+    const badgeCls = discColor.cls
+      ? `disc-badge ${discColor.cls}`
+      : "disc-badge";
+    const badgeStyle = discColor.custom
+      ? `style="background:${discColor.custom.bg};color:${discColor.custom.text};border:1px solid ${discColor.custom.border}"`
+      : "";
     const remaining = currentDisc.days - daysIntoCurrentDisc;
     const canDecrease = remaining > 1;
 
@@ -513,10 +661,10 @@ function renderActiveCycle(container) {
             <div class="${badgeCls}" ${badgeStyle} style="width:40px;height:40px;font-size:16px;border-radius:12px">${currentDiscIndex + 1}</div>
             <div style="flex:1">
               <div style="font-size:18px;font-weight:700;color:var(--text)">${currentDisc.name}</div>
-              <div class="fs12 text-2">${remaining} dia${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''} · ${daysIntoCurrentDisc}/${currentDisc.days} concluído${daysIntoCurrentDisc !== 1 ? 's' : ''}</div>
+              <div class="fs12 text-2">${remaining} dia${remaining !== 1 ? "s" : ""} restante${remaining !== 1 ? "s" : ""} · ${daysIntoCurrentDisc}/${currentDisc.days} concluído${daysIntoCurrentDisc !== 1 ? "s" : ""}</div>
             </div>
             <div class="cycle-day-adjust">
-              <button class="btn btn-xs cycle-adj-btn cycle-adj-minus ${canDecrease ? '' : 'disabled'}" onclick="window.__cycleAdjustDays('minus')" title="Diminuir dias" ${canDecrease ? '' : 'disabled'}>−</button>
+              <button class="btn btn-xs cycle-adj-btn cycle-adj-minus ${canDecrease ? "" : "disabled"}" onclick="window.__cycleAdjustDays('minus')" title="Diminuir dias" ${canDecrease ? "" : "disabled"}>−</button>
               <button class="btn btn-xs cycle-adj-btn cycle-adj-plus" onclick="window.__cycleAdjustDays('plus')" title="Aumentar dias">+</button>
             </div>
           </div>
@@ -531,8 +679,12 @@ function renderActiveCycle(container) {
             </div>
           </div>
 
-          ${!todayLogged ? `
-            ${todayIsLeiSeca ? `
+          ${
+            !todayLogged
+              ? `
+            ${
+              todayIsLeiSeca
+                ? `
               <div class="cycle-lei-seca-today">
                 <div class="cycle-lei-seca-today-label">📜 Hoje é dia de Lei Seca</div>
               </div>
@@ -544,7 +696,8 @@ function renderActiveCycle(container) {
                   <span style="font-size:18px">📜</span> Estudei Lei Seca hoje
                 </button>
               </div>
-            ` : `
+            `
+                : `
               <div class="cycle-actions">
                 <button class="btn cycle-btn-skipped" onclick="window.__cycleLogDay('skipped')">
                   <span style="font-size:18px">✗</span> Não estudei hoje
@@ -559,21 +712,26 @@ function renderActiveCycle(container) {
                   <span style="font-size:18px">⏭</span> Rodar ciclo
                 </button>
               </div>
-            `}
-          ` : `
+            `
+            }
+          `
+              : `
             <div class="anki-bar" style="justify-content:center;gap:12px;flex-wrap:wrap">
-              ${cc.log[today]?.disciplineId === LEI_SECA_DISC_ID
-        ? (cc.log[today]?.status === 'studied_lei_seca'
-          ? '<span class="pill pill-lei-seca">📜 Lei Seca estudada hoje</span>'
-          : '<span class="pill pill-red">✗ Dia de Lei Seca não estudado</span>')
-        : (cc.log[today]?.status === 'studied'
-          ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
-          : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>')}
+              ${
+                cc.log[today]?.disciplineId === LEI_SECA_DISC_ID
+                  ? cc.log[today]?.status === "studied_lei_seca"
+                    ? '<span class="pill pill-lei-seca">📜 Lei Seca estudada hoje</span>'
+                    : '<span class="pill pill-red">✗ Dia de Lei Seca não estudado</span>'
+                  : cc.log[today]?.status === "studied"
+                    ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
+                    : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'
+              }
               <button class="btn btn-sm btn-ghost cycle-undo-btn" onclick="window.__cycleUndoLog()" title="Desfazer registro de hoje">
                 ↩ Desfazer
               </button>
             </div>
-          `}
+          `
+          }
         </div>
       </div>`;
   }
@@ -582,41 +740,63 @@ function renderActiveCycle(container) {
   const calendarHTML = buildCalendar(cc, state);
 
   // ── Donut chart ──
-  const donutId = 'cycle-donut-canvas';
+  const donutId = "cycle-donut-canvas";
 
   // ── Legend (disciplines with days > 0 or skippedDebt) ──
   const activeTotalDays = cc.disciplines.reduce((s, d) => {
     if (d.skippedDebt) return s + 1;
     return s + (d.days > 0 ? d.days : 0);
   }, 0);
-  const legendHTML = cc.disciplines.map((d, i) => {
-    if (d.days <= 0 && !d.skippedDebt) return '';
-    const color = getDiscColor(d, i);
-    const fillColor = color.fill;
-    const displayDays = d.skippedDebt ? 1 : d.days;
-    const pct = activeTotalDays > 0 ? Math.round((displayDays / activeTotalDays) * 100) : 0;
-    const debtWarning = d.skippedDebt ? ' <span title="Disciplina pulada no ciclo — ainda não foi estudada nenhum dia" style="cursor:help">⚠️</span>' : '';
-    return `
+  const legendHTML = cc.disciplines
+    .map((d, i) => {
+      if (d.days <= 0 && !d.skippedDebt) return "";
+      const color = getDiscColor(d, i);
+      const fillColor = color.fill;
+      const displayDays = d.skippedDebt ? 1 : d.days;
+      const pct =
+        activeTotalDays > 0
+          ? Math.round((displayDays / activeTotalDays) * 100)
+          : 0;
+      const debtWarning = d.skippedDebt
+        ? ' <span title="Disciplina pulada no ciclo — ainda não foi estudada nenhum dia" style="cursor:help">⚠️</span>'
+        : "";
+      return `
       <div class="cycle-legend-item" data-disc-index="${i}">
         <div class="cycle-legend-swatch" style="background:${fillColor}"></div>
         <span class="fs12 fw500" style="flex:1">${d.name}${debtWarning}</span>
         <span class="fs11 mono text-2">${displayDays}d · ${pct}%</span>
       </div>`;
-  }).join('');
+    })
+    .join("");
 
   // ── Cycle summary metrics ──
   const projection = projectCycleDays(cc);
   const totalDisciplineDays = activeTotalDays;
-  const cycleLogKeys = Object.keys(cc.log).filter(k => !cc.startDate || k >= cc.startDate);
-  const loggedLeiSecaCount = cycleLogKeys.filter(k => cc.log[k].disciplineId === LEI_SECA_DISC_ID || cc.log[k].status === 'studied_lei_seca').length;
+  const cycleLogKeys = Object.keys(cc.log).filter(
+    (k) => !cc.startDate || k >= cc.startDate,
+  );
+  const loggedLeiSecaCount = cycleLogKeys.filter(
+    (k) =>
+      cc.log[k].disciplineId === LEI_SECA_DISC_ID ||
+      cc.log[k].status === "studied_lei_seca",
+  ).length;
   const remainingTotalDays = projection.length;
-  const remainingDiscDays = projection.filter(p => !p.leiSeca).length;
-  const remainingLeiSecaDays = projection.filter(p => p.leiSeca).length;
+  const remainingDiscDays = projection.filter((p) => !p.leiSeca).length;
+  const remainingLeiSecaDays = projection.filter((p) => p.leiSeca).length;
   const totalLeiSecaDays = loggedLeiSecaCount + remainingLeiSecaDays;
-  const totalCycleDays = cc.leiSeca ? (totalDisciplineDays + totalLeiSecaDays) : totalDisciplineDays;
-  const currentDiscDays = currentDisc ? (currentDisc.skippedDebt ? 1 : currentDisc.days) : 0;
+  const totalCycleDays = cc.leiSeca
+    ? totalDisciplineDays + totalLeiSecaDays
+    : totalDisciplineDays;
+  const currentDiscDays = currentDisc
+    ? currentDisc.skippedDebt
+      ? 1
+      : currentDisc.days
+    : 0;
   const currentDiscStudied = daysIntoCurrentDisc;
-  const currentDiscRemaining = Math.max(0, currentDiscDays - currentDiscStudied);
+  const currentDiscRemaining = Math.max(
+    0,
+    currentDiscDays - currentDiscStudied,
+  );
 
   container.innerHTML = `
     <div class="animate-float-in">
@@ -630,16 +810,19 @@ function renderActiveCycle(container) {
     <div class="card mb16">
       <div class="card-header" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <span>📅</span> Calendário do ciclo
-        ${cc.leiSeca ? '<span class="pill pill-lei-seca" style="margin-left:auto;font-size:10px">📜 Lei Seca Ativo</span>' : ''}
+        ${cc.leiSeca ? '<span class="pill pill-lei-seca" style="margin-left:auto;font-size:10px">📜 Lei Seca Ativo</span>' : ""}
       </div>
       <div class="card-body">
         <div class="cycle-cal-wrap">${calendarHTML}</div>
         <div class="flex mt16 gap8" style="justify-content:center;flex-wrap:wrap">
           <button class="btn btn-sm btn-ghost" onclick="window.__cyclePromptRestart()" style="border: 1px solid var(--border);">🔄 Recomeçar/Reiniciar Ciclo</button>
-          ${!finished ? (cc.leiSeca
-            ? '<button class="btn btn-sm cycle-btn-lei-seca-toggle cycle-btn-lei-seca-off" onclick="window.__cycleDeactivateLeiSeca()">❌ Desativar Modo Lei Seca</button>'
-            : '<button class="btn btn-sm cycle-btn-lei-seca-toggle cycle-btn-lei-seca-on" onclick="window.__cycleActivateLeiSeca()">📜 Ativar Modo Lei Seca</button>'
-          ) : ''}
+          ${
+            !finished
+              ? cc.leiSeca
+                ? '<button class="btn btn-sm cycle-btn-lei-seca-toggle cycle-btn-lei-seca-off" onclick="window.__cycleDeactivateLeiSeca()">❌ Desativar Modo Lei Seca</button>'
+                : '<button class="btn btn-sm cycle-btn-lei-seca-toggle cycle-btn-lei-seca-on" onclick="window.__cycleActivateLeiSeca()">📜 Ativar Modo Lei Seca</button>'
+              : ""
+          }
         </div>
       </div>
     </div>
@@ -655,7 +838,7 @@ function renderActiveCycle(container) {
         <div class="cycle-summary-section">
           <div class="cycle-summary-header">
             <span>⚡ Situação atual do ciclo</span>
-            ${cc.leiSeca ? '<span class="pill pill-lei-seca">📜 Modo Lei Seca Ativo</span>' : ''}
+            ${cc.leiSeca ? '<span class="pill pill-lei-seca">📜 Modo Lei Seca Ativo</span>' : ""}
           </div>
           <div class="cycle-summary-grid">
             <div class="cycle-stat-box">
@@ -663,10 +846,10 @@ function renderActiveCycle(container) {
                 <span>📅</span> Duração total do ciclo
               </div>
               <div class="cycle-stat-val tone-primary">
-                ${totalCycleDays} <span class="cycle-stat-unit">dia${totalCycleDays !== 1 ? 's' : ''}</span>
+                ${totalCycleDays} <span class="cycle-stat-unit">dia${totalCycleDays !== 1 ? "s" : ""}</span>
               </div>
-              <div class="cycle-stat-sub" title="${totalDisciplineDays}d de matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d de Lei Seca` : ''}">
-                ${totalDisciplineDays}d matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d Lei Seca` : ''}
+              <div class="cycle-stat-sub" title="${totalDisciplineDays}d de matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d de Lei Seca` : ""}">
+                ${totalDisciplineDays}d matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d Lei Seca` : ""}
               </div>
             </div>
 
@@ -675,10 +858,10 @@ function renderActiveCycle(container) {
                 <span>⏳</span> Dias restantes no ciclo
               </div>
               <div class="cycle-stat-val">
-                ${remainingTotalDays} <span class="cycle-stat-unit">dia${remainingTotalDays !== 1 ? 's' : ''}</span>
+                ${remainingTotalDays} <span class="cycle-stat-unit">dia${remainingTotalDays !== 1 ? "s" : ""}</span>
               </div>
-              <div class="cycle-stat-sub" title="${finished ? 'Ciclo finalizado' : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : ' restantes'}`}">
-                ${finished ? 'Ciclo finalizado' : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : ' restantes'}`}
+              <div class="cycle-stat-sub" title="${finished ? "Ciclo finalizado" : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : " restantes"}`}">
+                ${finished ? "Ciclo finalizado" : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : " restantes"}`}
               </div>
             </div>
 
@@ -687,10 +870,10 @@ function renderActiveCycle(container) {
                 <span>📖</span> Disciplina atual
               </div>
               <div class="cycle-stat-val">
-                ${currentDiscStudied} <span class="cycle-stat-unit">/ ${currentDiscDays} dia${currentDiscDays !== 1 ? 's' : ''}</span>
+                ${currentDiscStudied} <span class="cycle-stat-unit">/ ${currentDiscDays} dia${currentDiscDays !== 1 ? "s" : ""}</span>
               </div>
-              <div class="cycle-stat-sub" title="${finished ? 'Todas concluídas' : `${currentDisc ? currentDisc.name : '-'} · ${currentDiscRemaining}d restante${currentDiscRemaining !== 1 ? 's' : ''}`}">
-                ${finished ? 'Todas concluídas' : `${currentDisc ? currentDisc.name : '-'} · ${currentDiscRemaining}d restante${currentDiscRemaining !== 1 ? 's' : ''}`}
+              <div class="cycle-stat-sub" title="${finished ? "Todas concluídas" : `${currentDisc ? currentDisc.name : "-"} · ${currentDiscRemaining}d restante${currentDiscRemaining !== 1 ? "s" : ""}`}">
+                ${finished ? "Todas concluídas" : `${currentDisc ? currentDisc.name : "-"} · ${currentDiscRemaining}d restante${currentDiscRemaining !== 1 ? "s" : ""}`}
               </div>
             </div>
           </div>
@@ -700,14 +883,14 @@ function renderActiveCycle(container) {
 
     <div class="flex gap8" style="justify-content:flex-end">
       <button class="btn btn-sm" onclick="window.__cycleReset()">📝 Montar novo ciclo</button>
-      ${!finished ? `<button class="btn btn-sm btn-danger" onclick="window.__cycleStop()">⏹ Parar ciclo</button>` : ''}
+      ${!finished ? `<button class="btn btn-sm btn-danger" onclick="window.__cycleStop()">⏹ Parar ciclo</button>` : ""}
     </div>
     </div>
   `;
 
   // Draw donut after DOM is ready (disciplines with days > 0 or skippedDebt)
-  const donutDiscs = cc.disciplines.map(d =>
-    d.skippedDebt ? { ...d, days: 1 } : d
+  const donutDiscs = cc.disciplines.map((d) =>
+    d.skippedDebt ? { ...d, days: 1 } : d,
   );
   requestAnimationFrame(() => setupDonutInteraction(donutId, donutDiscs));
 
@@ -717,21 +900,25 @@ function renderActiveCycle(container) {
     if (cc.log[key]) return;
     const st = computeCycleState();
     if (!st) return;
-    if (st.todayIsLeiSeca && status === 'skipped') {
+    if (st.todayIsLeiSeca && status === "skipped") {
       window.__cycleLeiSecaAction(key);
       return;
     }
-    if (status === 'studied_lei_seca') {
+    if (status === "studied_lei_seca") {
       // Lei seca day — use special discipline ID
       cc.log[key] = { status, disciplineId: LEI_SECA_DISC_ID };
       persist();
       renderCiclo();
-      toast('📜 Lei Seca registrada ✓');
+      toast("📜 Lei Seca registrada ✓");
     } else {
       cc.log[key] = { status, disciplineId: st.currentDisc.id };
       persist();
       renderCiclo();
-      toast(status === 'studied' ? 'Dia registrado como estudado ✓' : 'Dia registrado como não estudado ✗');
+      toast(
+        status === "studied"
+          ? "Dia registrado como estudado ✓"
+          : "Dia registrado como não estudado ✗",
+      );
     }
   };
 
@@ -739,7 +926,7 @@ function renderActiveCycle(container) {
     const st = computeCycleState();
     if (!st) return;
 
-    const [y, m, d] = dateKey.split('-');
+    const [y, m, d] = dateKey.split("-");
     const formattedDate = `${d}/${m}/${y}`;
     const existingLog = cc.log[dateKey];
 
@@ -755,37 +942,41 @@ function renderActiveCycle(container) {
         <button class="btn cycle-btn-skipped" id="btn-date-skipped" style="width:100%;text-align:center;flex:unset">
           <span style="font-size:18px">✗</span> Não estudei neste dia
         </button>
-        ${existingLog ? `
+        ${
+          existingLog
+            ? `
           <button class="btn btn-ghost" id="btn-date-undo" style="width:100%;text-align:center;color:var(--red-text)">
             ↩ Desfazer registro deste dia
           </button>
-        ` : ''}
+        `
+            : ""
+        }
         <button class="btn btn-ghost" id="btn-date-cancel" data-modal-close style="width:100%;text-align:center">
           Cancelar
         </button>
       </div>
     `);
 
-    document.getElementById('btn-date-cancel').onclick = () => closeModal();
+    document.getElementById("btn-date-cancel").onclick = () => closeModal();
 
-    document.getElementById('btn-date-studied').onclick = () => {
+    document.getElementById("btn-date-studied").onclick = () => {
       closeModal();
-      cc.log[dateKey] = { status: 'studied', disciplineId: st.currentDisc.id };
+      cc.log[dateKey] = { status: "studied", disciplineId: st.currentDisc.id };
       persist();
       renderCiclo();
       toast(`Dia ${formattedDate} registrado como estudado ✓`);
     };
 
-    document.getElementById('btn-date-skipped').onclick = () => {
+    document.getElementById("btn-date-skipped").onclick = () => {
       closeModal();
-      cc.log[dateKey] = { status: 'skipped', disciplineId: st.currentDisc.id };
+      cc.log[dateKey] = { status: "skipped", disciplineId: st.currentDisc.id };
       persist();
       renderCiclo();
       toast(`Dia ${formattedDate} registrado como não estudado ✗`);
     };
 
     if (existingLog) {
-      document.getElementById('btn-date-undo').onclick = () => {
+      document.getElementById("btn-date-undo").onclick = () => {
         closeModal();
         delete cc.log[dateKey];
         persist();
@@ -801,13 +992,15 @@ function renderActiveCycle(container) {
     delete cc.log[key];
     persist();
     renderCiclo();
-    toast('Registro de hoje desfeito ↩');
+    toast("Registro de hoje desfeito ↩");
   };
 
   window.__cycleRestart = () => {
     cc.log = {};
     cc.startDate = toKey(new Date());
-    cc.disciplines.forEach(d => { delete d.skippedDebt; });
+    cc.disciplines.forEach((d) => {
+      delete d.skippedDebt;
+    });
     // Reset lei seca start date and segments if active
     if (cc.leiSeca) {
       cc.leiSecaStartDate = cc.startDate;
@@ -817,7 +1010,7 @@ function renderActiveCycle(container) {
     calPageOffset = 0;
     persist();
     renderCiclo();
-    toast('Ciclo reiniciado!');
+    toast("Ciclo reiniciado!");
   };
 
   window.__cycleReset = () => {
@@ -839,7 +1032,7 @@ function renderActiveCycle(container) {
     calPageOffset = 0;
     persist();
     renderCiclo();
-    toast('Ciclo parado');
+    toast("Ciclo parado");
   };
 
   window.__cyclePromptRestart = () => {
@@ -853,36 +1046,50 @@ function renderActiveCycle(container) {
       </div>
     `);
 
-    document.getElementById('btn-restart-same').onclick = () => {
+    document.getElementById("btn-restart-same").onclick = () => {
       closeModal();
       cc.log = {};
       cc.startDate = toKey(new Date());
       cc.startFromIndex = 0;
       // Restore original days for disciplines that were early-completed or skipped
-      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
+      cc.disciplines.forEach((d) => {
+        if (d.originalDays != null) {
+          d.days = d.originalDays;
+        }
+        delete d.skippedDebt;
+      });
       // Reset lei seca start date if active
       if (cc.leiSeca) {
         cc.leiSecaStartDate = cc.startDate;
         cc.leiSecaStartsWithStudy = true;
-        cc.leiSecaSegments = [{ startDate: cc.startDate, startsWithStudy: true }];
+        cc.leiSecaSegments = [
+          { startDate: cc.startDate, startsWithStudy: true },
+        ];
       }
       calPageOffset = 0;
       persist();
       renderCiclo();
-      toast('Ciclo reiniciado com as mesmas configurações!');
+      toast("Ciclo reiniciado com as mesmas configurações!");
     };
 
-    document.getElementById('btn-restart-choose').onclick = () => {
+    document.getElementById("btn-restart-choose").onclick = () => {
       closeModal();
       cc.log = {};
       cc.startDate = toKey(new Date());
       // Restore original days for disciplines that were early-completed or skipped
-      cc.disciplines.forEach(d => { if (d.originalDays != null) { d.days = d.originalDays; } delete d.skippedDebt; });
+      cc.disciplines.forEach((d) => {
+        if (d.originalDays != null) {
+          d.days = d.originalDays;
+        }
+        delete d.skippedDebt;
+      });
       // Reset lei seca start date if active
       if (cc.leiSeca) {
         cc.leiSecaStartDate = cc.startDate;
         cc.leiSecaStartsWithStudy = true;
-        cc.leiSecaSegments = [{ startDate: cc.startDate, startsWithStudy: true }];
+        cc.leiSecaSegments = [
+          { startDate: cc.startDate, startsWithStudy: true },
+        ];
       }
       cc._showStartPicker = true;
       calPageOffset = 0;
@@ -890,7 +1097,7 @@ function renderActiveCycle(container) {
       renderCiclo();
     };
 
-    document.getElementById('btn-restart-cancel').onclick = () => {
+    document.getElementById("btn-restart-cancel").onclick = () => {
       closeModal();
     };
   };
@@ -903,24 +1110,28 @@ function renderActiveCycle(container) {
     const existingLog = dateKey ? cc.log[dateKey] : null;
     const isToday = dateKey === todayKey && !existingLog;
 
-    const studyButtonsHTML = isToday ? `
+    const studyButtonsHTML = isToday
+      ? `
       <button class="btn cycle-btn-studied" id="disc-act-studied" style="width:100%;text-align:center">
         <span style="font-size:18px">✓</span> Estudei hoje
       </button>
       <button class="btn cycle-btn-skipped" id="disc-act-skipped" style="width:100%;text-align:center;flex:unset">
         <span style="font-size:18px">✗</span> Não estudei hoje
       </button>
-    ` : '';
+    `
+      : "";
 
-    const undoButtonHTML = existingLog ? `
+    const undoButtonHTML = existingLog
+      ? `
       <button class="btn btn-ghost" id="disc-act-undo" style="width:100%;text-align:center;color:var(--red-text)">
         ↩ Desfazer registro deste dia
       </button>
-    ` : '';
+    `
+      : "";
 
     openModal(`
       <div class="modal-title">📋 ${disc.name}</div>
-      <div class="modal-sub" style="margin-bottom:16px">Sigla atual: <strong>${currentShort}</strong> · ${disc.days} dia${disc.days !== 1 ? 's' : ''} no ciclo</div>
+      <div class="modal-sub" style="margin-bottom:16px">Sigla atual: <strong>${currentShort}</strong> · ${disc.days} dia${disc.days !== 1 ? "s" : ""} no ciclo</div>
       <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
         ${studyButtonsHTML}
         <button class="btn btn-primary" id="disc-act-add" style="width:100%;text-align:center">
@@ -937,33 +1148,33 @@ function renderActiveCycle(container) {
       </div>
     `);
 
-    document.getElementById('disc-act-cancel').onclick = () => closeModal();
+    document.getElementById("disc-act-cancel").onclick = () => closeModal();
 
     if (existingLog) {
-      document.getElementById('disc-act-undo').onclick = () => {
+      document.getElementById("disc-act-undo").onclick = () => {
         closeModal();
         delete cc.log[dateKey];
         persist();
         renderCiclo();
-        const [y, m, d] = dateKey.split('-');
+        const [y, m, d] = dateKey.split("-");
         const formattedDate = `${d}/${m}/${y}`;
         toast(`Registro do dia ${formattedDate} removido ↩`);
       };
     }
 
     if (isToday) {
-      document.getElementById('disc-act-studied').onclick = () => {
+      document.getElementById("disc-act-studied").onclick = () => {
         closeModal();
-        window.__cycleLogDay('studied');
+        window.__cycleLogDay("studied");
       };
-      document.getElementById('disc-act-skipped').onclick = () => {
+      document.getElementById("disc-act-skipped").onclick = () => {
         closeModal();
-        window.__cycleLogDay('skipped');
+        window.__cycleLogDay("skipped");
       };
     }
 
     // ── Add days ──
-    document.getElementById('disc-act-add').onclick = () => {
+    document.getElementById("disc-act-add").onclick = () => {
       closeModal();
       openModal(`
         <div class="modal-title">➕ Adicionar dias</div>
@@ -976,36 +1187,43 @@ function renderActiveCycle(container) {
           <button class="btn btn-primary" id="disc-add-confirm">Adicionar</button>
         </div>
       `);
-      const inp = document.getElementById('disc-add-input');
-      inp.focus(); inp.select();
-      document.getElementById('disc-add-cancel').onclick = () => closeModal();
-      document.getElementById('disc-add-confirm').onclick = () => {
+      const inp = document.getElementById("disc-add-input");
+      inp.focus();
+      inp.select();
+      document.getElementById("disc-add-cancel").onclick = () => closeModal();
+      document.getElementById("disc-add-confirm").onclick = () => {
         const val = Math.max(1, parseInt(inp.value) || 1);
         disc.days += val;
         closeModal();
         persist();
         renderCiclo();
-        toast(`+${val} dia${val > 1 ? 's' : ''} adicionado${val > 1 ? 's' : ''} a ${disc.name}. Total: ${disc.days} dias.`);
+        toast(
+          `+${val} dia${val > 1 ? "s" : ""} adicionado${val > 1 ? "s" : ""} a ${disc.name}. Total: ${disc.days} dias.`,
+        );
       };
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('disc-add-confirm').click(); });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter")
+          document.getElementById("disc-add-confirm").click();
+      });
     };
 
     // ── Remove days ──
-    document.getElementById('disc-act-remove').onclick = () => {
+    document.getElementById("disc-act-remove").onclick = () => {
       closeModal();
       // Calculate how many days can be removed (must keep at least 1)
       const st = computeCycleState();
-      const daysUsed = st && st.currentDiscIndex === discIndex ? st.daysIntoCurrentDisc : 0;
+      const daysUsed =
+        st && st.currentDiscIndex === discIndex ? st.daysIntoCurrentDisc : 0;
       const maxRemove = disc.days - Math.max(1, daysUsed + 1);
 
       if (maxRemove <= 0) {
-        toast('Não é possível remover mais dias desta disciplina.');
+        toast("Não é possível remover mais dias desta disciplina.");
         return;
       }
 
       openModal(`
         <div class="modal-title">➖ Remover dias</div>
-        <div class="modal-sub" style="margin-bottom:16px">Quantos dias deseja <strong>remover</strong> de <strong>${disc.name}</strong>?<br><span class="fs11 text-3">Máximo: ${maxRemove} dia${maxRemove !== 1 ? 's' : ''} (precisa restar ao menos 1 dia)</span></div>
+        <div class="modal-sub" style="margin-bottom:16px">Quantos dias deseja <strong>remover</strong> de <strong>${disc.name}</strong>?<br><span class="fs11 text-3">Máximo: ${maxRemove} dia${maxRemove !== 1 ? "s" : ""} (precisa restar ao menos 1 dia)</span></div>
         <div class="form-group mb16">
           <input class="form-input" type="number" id="disc-rem-input" min="1" max="${maxRemove}" value="1" style="text-align:center;font-size:18px;font-weight:700;">
         </div>
@@ -1014,22 +1232,28 @@ function renderActiveCycle(container) {
           <button class="btn btn-primary" id="disc-rem-confirm">Remover</button>
         </div>
       `);
-      const inp = document.getElementById('disc-rem-input');
-      inp.focus(); inp.select();
-      document.getElementById('disc-rem-cancel').onclick = () => closeModal();
-      document.getElementById('disc-rem-confirm').onclick = () => {
+      const inp = document.getElementById("disc-rem-input");
+      inp.focus();
+      inp.select();
+      document.getElementById("disc-rem-cancel").onclick = () => closeModal();
+      document.getElementById("disc-rem-confirm").onclick = () => {
         const val = Math.min(Math.max(1, parseInt(inp.value) || 1), maxRemove);
         disc.days -= val;
         closeModal();
         persist();
         renderCiclo();
-        toast(`−${val} dia${val > 1 ? 's' : ''} removido${val > 1 ? 's' : ''} de ${disc.name}. Total: ${disc.days} dias.`);
+        toast(
+          `−${val} dia${val > 1 ? "s" : ""} removido${val > 1 ? "s" : ""} de ${disc.name}. Total: ${disc.days} dias.`,
+        );
       };
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('disc-rem-confirm').click(); });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter")
+          document.getElementById("disc-rem-confirm").click();
+      });
     };
 
     // ── Rename abbreviation ──
-    document.getElementById('disc-act-rename').onclick = () => {
+    document.getElementById("disc-act-rename").onclick = () => {
       closeModal();
       openModal(`
         <div class="modal-title">✏️ Renomear sigla</div>
@@ -1042,13 +1266,15 @@ function renderActiveCycle(container) {
           <button class="btn btn-primary" id="disc-rename-confirm">Salvar</button>
         </div>
       `);
-      const inp = document.getElementById('disc-rename-input');
-      inp.focus(); inp.select();
-      document.getElementById('disc-rename-cancel').onclick = () => closeModal();
-      document.getElementById('disc-rename-confirm').onclick = () => {
-        const cleaned = (inp.value || '').trim().toUpperCase();
+      const inp = document.getElementById("disc-rename-input");
+      inp.focus();
+      inp.select();
+      document.getElementById("disc-rename-cancel").onclick = () =>
+        closeModal();
+      document.getElementById("disc-rename-confirm").onclick = () => {
+        const cleaned = (inp.value || "").trim().toUpperCase();
         if (cleaned.length < 2 || cleaned.length > 6) {
-          toast('A sigla deve conter entre 2 e 6 caracteres.');
+          toast("A sigla deve conter entre 2 e 6 caracteres.");
           return;
         }
         disc.shortName = cleaned;
@@ -1057,7 +1283,10 @@ function renderActiveCycle(container) {
         renderCiclo();
         toast(`Sigla de "${disc.name}" alterada para "${cleaned}"!`);
       };
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('disc-rename-confirm').click(); });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter")
+          document.getElementById("disc-rename-confirm").click();
+      });
     };
   };
 
@@ -1067,13 +1296,13 @@ function renderActiveCycle(container) {
     const disc = st.currentDisc;
     const remaining = disc.days - st.daysIntoCurrentDisc;
 
-    if (mode === 'minus' && remaining <= 1) return;
+    if (mode === "minus" && remaining <= 1) return;
 
-    const isPlus = mode === 'plus';
-    const title = isPlus ? '➕ Aumentar dias' : '➖ Diminuir dias';
+    const isPlus = mode === "plus";
+    const title = isPlus ? "➕ Aumentar dias" : "➖ Diminuir dias";
     const question = isPlus
       ? `Em quantos dias você deseja <strong>aumentar</strong> o ciclo de <strong>${disc.name}</strong>?`
-      : `Em quantos dias você deseja <strong>diminuir</strong> o ciclo de <strong>${disc.name}</strong>?<br><span class="fs11 text-3">Máximo para diminuir: ${remaining - 1} dia${remaining - 1 !== 1 ? 's' : ''} (precisa restar ao menos 1 dia)</span>`;
+      : `Em quantos dias você deseja <strong>diminuir</strong> o ciclo de <strong>${disc.name}</strong>?<br><span class="fs11 text-3">Máximo para diminuir: ${remaining - 1} dia${remaining - 1 !== 1 ? "s" : ""} (precisa restar ao menos 1 dia)</span>`;
 
     openModal(`
       <div class="modal-title">${title}</div>
@@ -1087,12 +1316,12 @@ function renderActiveCycle(container) {
       </div>
     `);
 
-    const inp = document.getElementById('cycle-adj-input');
+    const inp = document.getElementById("cycle-adj-input");
     inp.focus();
     inp.select();
 
-    document.getElementById('cycle-adj-cancel').onclick = () => closeModal();
-    document.getElementById('cycle-adj-confirm').onclick = () => {
+    document.getElementById("cycle-adj-cancel").onclick = () => closeModal();
+    document.getElementById("cycle-adj-confirm").onclick = () => {
       const val = Math.max(1, parseInt(inp.value) || 1);
 
       if (isPlus) {
@@ -1100,26 +1329,33 @@ function renderActiveCycle(container) {
         closeModal();
         persist();
         renderCiclo();
-        toast(`+${val} dia${val > 1 ? 's' : ''} adicionado${val > 1 ? 's' : ''} a ${disc.name}. Total: ${disc.days} dias.`);
+        toast(
+          `+${val} dia${val > 1 ? "s" : ""} adicionado${val > 1 ? "s" : ""} a ${disc.name}. Total: ${disc.days} dias.`,
+        );
       } else {
         const maxRemove = remaining - 1;
         const toRemove = Math.min(val, maxRemove);
         if (toRemove <= 0) {
           closeModal();
-          toast('Não é possível diminuir mais. É preciso restar ao menos 1 dia.');
+          toast(
+            "Não é possível diminuir mais. É preciso restar ao menos 1 dia.",
+          );
           return;
         }
         disc.days -= toRemove;
         closeModal();
         persist();
         renderCiclo();
-        toast(`−${toRemove} dia${toRemove > 1 ? 's' : ''} removido${toRemove > 1 ? 's' : ''} de ${disc.name}. Total: ${disc.days} dias.`);
+        toast(
+          `−${toRemove} dia${toRemove > 1 ? "s" : ""} removido${toRemove > 1 ? "s" : ""} de ${disc.name}. Total: ${disc.days} dias.`,
+        );
       }
     };
 
     // Allow Enter key to confirm
-    inp.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') document.getElementById('cycle-adj-confirm').click();
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter")
+        document.getElementById("cycle-adj-confirm").click();
     });
   };
 
@@ -1138,7 +1374,7 @@ function renderActiveCycle(container) {
       <div class="modal-title">🔄 Concluir disciplina antecipadamente</div>
       <div class="modal-sub" style="margin-bottom:20px">
         Você está prestes a concluir antecipadamente a disciplina de <strong>${disc.name}</strong>.
-        ${remaining > 0 ? `<br><span class="fs11 text-3">Restam ${remaining} dia${remaining !== 1 ? 's' : ''} de estudo que serão removidos do calendário.</span>` : ''}
+        ${remaining > 0 ? `<br><span class="fs11 text-3">Restam ${remaining} dia${remaining !== 1 ? "s" : ""} de estudo que serão removidos do calendário.</span>` : ""}
         <br><br>Tem certeza?
       </div>
       <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
@@ -1154,7 +1390,7 @@ function renderActiveCycle(container) {
       </div>
     `);
 
-    document.getElementById('btn-complete-cancel').onclick = () => closeModal();
+    document.getElementById("btn-complete-cancel").onclick = () => closeModal();
 
     const handleComplete = (status) => {
       closeModal();
@@ -1171,16 +1407,21 @@ function renderActiveCycle(container) {
       // Set the discipline's days to exactly the number of studied days completed
       // (daysIntoCurrentDisc counts studied days only; +1 if today was marked studied)
       // Using 0 for skipped-only completions makes computeCycleState skip the discipline
-      const completedSoFar = st.daysIntoCurrentDisc + (status === 'studied' ? 1 : 0);
+      const completedSoFar =
+        st.daysIntoCurrentDisc + (status === "studied" ? 1 : 0);
       disc.days = completedSoFar;
 
       persist();
       renderCiclo();
-      toast(`Disciplina "${disc.name}" concluída antecipadamente! Próxima: ${nextDisc.name} 🚀`);
+      toast(
+        `Disciplina "${disc.name}" concluída antecipadamente! Próxima: ${nextDisc.name} 🚀`,
+      );
     };
 
-    document.getElementById('btn-complete-studied').onclick = () => handleComplete('studied');
-    document.getElementById('btn-complete-skipped').onclick = () => handleComplete('skipped');
+    document.getElementById("btn-complete-studied").onclick = () =>
+      handleComplete("studied");
+    document.getElementById("btn-complete-skipped").onclick = () =>
+      handleComplete("skipped");
   };
 
   window.__cycleRotate = () => {
@@ -1198,7 +1439,7 @@ function renderActiveCycle(container) {
       <div class="modal-title">⏭ Rodar ciclo</div>
       <div class="modal-sub" style="margin-bottom:20px">
         A disciplina <strong>${disc.name}</strong> será encerrada e a disciplina <strong>${nextDisc.name}</strong> assumirá a partir de <strong>hoje</strong>.
-        ${remaining > 0 ? `<br><span class="fs11 text-3">${remaining} dia${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''} de ${disc.name} serão removidos do calendário.</span>` : ''}
+        ${remaining > 0 ? `<br><span class="fs11 text-3">${remaining} dia${remaining !== 1 ? "s" : ""} restante${remaining !== 1 ? "s" : ""} de ${disc.name} serão removidos do calendário.</span>` : ""}
         <br><br><span class="fs12 text-2">Diferente de "Concluir disciplina", o dia de hoje já será contabilizado para a próxima disciplina.</span>
       </div>
       <div class="modal-actions">
@@ -1207,8 +1448,8 @@ function renderActiveCycle(container) {
       </div>
     `);
 
-    document.getElementById('btn-rotate-cancel').onclick = () => closeModal();
-    document.getElementById('btn-rotate-confirm').onclick = () => {
+    document.getElementById("btn-rotate-cancel").onclick = () => closeModal();
+    document.getElementById("btn-rotate-confirm").onclick = () => {
       closeModal();
       if (st.daysIntoCurrentDisc === 0) {
         // No days studied — mark as debt (1d placeholder at cycle end)
@@ -1232,7 +1473,7 @@ function renderActiveCycle(container) {
     const discName = st.currentDisc.name;
     const todayKey = toKey(new Date());
     const todayLog = cc.log[todayKey];
-    const isTodaySkipped = todayLog && todayLog.status === 'skipped';
+    const isTodaySkipped = todayLog && todayLog.status === "skipped";
 
     if (isTodaySkipped) {
       let nextDay = addDays(fromKey(todayKey), 1);
@@ -1240,7 +1481,7 @@ function renderActiveCycle(container) {
         nextDay = addDays(nextDay, 1);
       }
       const nextKey = toKey(nextDay);
-      const [ny, nm, nd] = nextKey.split('-');
+      const [ny, nm, nd] = nextKey.split("-");
       const nextFormattedDate = `${nd}/${nm}/${ny}`;
 
       openModal(`
@@ -1268,10 +1509,10 @@ function renderActiveCycle(container) {
         </div>
       `);
 
-      document.getElementById('btn-ls-cancel').onclick = () => closeModal();
+      document.getElementById("btn-ls-cancel").onclick = () => closeModal();
 
       // Botão Novo 1: Ativar a partir da disciplina no dia seguinte
-      document.getElementById('btn-ls-next-study').onclick = () => {
+      document.getElementById("btn-ls-next-study").onclick = () => {
         closeModal();
         cc.leiSeca = true;
         cc.leiSecaStartDate = nextKey;
@@ -1279,11 +1520,13 @@ function renderActiveCycle(container) {
         cc.leiSecaSegments = [{ startDate: nextKey, startsWithStudy: true }];
         persist();
         renderCiclo();
-        toast(`📜 Modo Lei Seca ativado a partir de ${nextFormattedDate} (${discName})!`);
+        toast(
+          `📜 Modo Lei Seca ativado a partir de ${nextFormattedDate} (${discName})!`,
+        );
       };
 
       // Botão Novo 2: Ativar a partir de Lei Seca no dia seguinte
-      document.getElementById('btn-ls-next-leiseca').onclick = () => {
+      document.getElementById("btn-ls-next-leiseca").onclick = () => {
         closeModal();
         cc.leiSeca = true;
         cc.leiSecaStartDate = nextKey;
@@ -1291,11 +1534,13 @@ function renderActiveCycle(container) {
         cc.leiSecaSegments = [{ startDate: nextKey, startsWithStudy: false }];
         persist();
         renderCiclo();
-        toast(`📜 Modo Lei Seca ativado a partir de ${nextFormattedDate} (Lei Seca)!`);
+        toast(
+          `📜 Modo Lei Seca ativado a partir de ${nextFormattedDate} (Lei Seca)!`,
+        );
       };
 
       // Botão 3: Hoje é dia de estudo da disciplina (com confirmação para desfazer registro)
-      document.getElementById('btn-ls-today-study').onclick = () => {
+      document.getElementById("btn-ls-today-study").onclick = () => {
         openModal(`
           <div class="modal-title">📖 Ativar Lei Seca Hoje</div>
           <div class="modal-sub" style="margin-bottom:20px">
@@ -1310,8 +1555,9 @@ function renderActiveCycle(container) {
           </div>
         `);
 
-        document.getElementById('btn-undo-study-cancel').onclick = () => window.__cycleActivateLeiSeca();
-        document.getElementById('btn-undo-study-confirm').onclick = () => {
+        document.getElementById("btn-undo-study-cancel").onclick = () =>
+          window.__cycleActivateLeiSeca();
+        document.getElementById("btn-undo-study-confirm").onclick = () => {
           closeModal();
           delete cc.log[todayKey];
           cc.leiSeca = true;
@@ -1320,12 +1566,14 @@ function renderActiveCycle(container) {
           cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: true }];
           persist();
           renderCiclo();
-          toast(`📜 Modo Lei Seca ativado! Registro anterior desfeito. Hoje é dia de ${discName}.`);
+          toast(
+            `📜 Modo Lei Seca ativado! Registro anterior desfeito. Hoje é dia de ${discName}.`,
+          );
         };
       };
 
       // Botão 4: Hoje é dia de estudo de Lei Seca (com confirmação para desfazer registro)
-      document.getElementById('btn-ls-today-leiseca').onclick = () => {
+      document.getElementById("btn-ls-today-leiseca").onclick = () => {
         openModal(`
           <div class="modal-title">📜 Ativar Lei Seca Hoje</div>
           <div class="modal-sub" style="margin-bottom:20px">
@@ -1340,17 +1588,22 @@ function renderActiveCycle(container) {
           </div>
         `);
 
-        document.getElementById('btn-undo-ls-cancel').onclick = () => window.__cycleActivateLeiSeca();
-        document.getElementById('btn-undo-ls-confirm').onclick = () => {
+        document.getElementById("btn-undo-ls-cancel").onclick = () =>
+          window.__cycleActivateLeiSeca();
+        document.getElementById("btn-undo-ls-confirm").onclick = () => {
           closeModal();
           delete cc.log[todayKey];
           cc.leiSeca = true;
           cc.leiSecaStartDate = todayKey;
           cc.leiSecaStartsWithStudy = false;
-          cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: false }];
+          cc.leiSecaSegments = [
+            { startDate: todayKey, startsWithStudy: false },
+          ];
           persist();
           renderCiclo();
-          toast('📜 Modo Lei Seca ativado! Registro anterior desfeito. Hoje é dia de Lei Seca.');
+          toast(
+            "📜 Modo Lei Seca ativado! Registro anterior desfeito. Hoje é dia de Lei Seca.",
+          );
         };
       };
     } else {
@@ -1373,9 +1626,9 @@ function renderActiveCycle(container) {
         </div>
       `);
 
-      document.getElementById('btn-ls-cancel').onclick = () => closeModal();
+      document.getElementById("btn-ls-cancel").onclick = () => closeModal();
 
-      document.getElementById('btn-ls-study').onclick = () => {
+      document.getElementById("btn-ls-study").onclick = () => {
         closeModal();
         cc.leiSeca = true;
         cc.leiSecaStartDate = todayKey;
@@ -1383,10 +1636,10 @@ function renderActiveCycle(container) {
         cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: true }];
         persist();
         renderCiclo();
-        toast('📜 Modo Lei Seca ativado! Hoje é dia de disciplina.');
+        toast("📜 Modo Lei Seca ativado! Hoje é dia de disciplina.");
       };
 
-      document.getElementById('btn-ls-leiseca').onclick = () => {
+      document.getElementById("btn-ls-leiseca").onclick = () => {
         closeModal();
         cc.leiSeca = true;
         cc.leiSecaStartDate = todayKey;
@@ -1394,7 +1647,7 @@ function renderActiveCycle(container) {
         cc.leiSecaSegments = [{ startDate: todayKey, startsWithStudy: false }];
         persist();
         renderCiclo();
-        toast('📜 Modo Lei Seca ativado! Hoje é dia de Lei Seca.');
+        toast("📜 Modo Lei Seca ativado! Hoje é dia de Lei Seca.");
       };
     }
   };
@@ -1422,10 +1675,10 @@ function renderActiveCycle(container) {
       </div>
     `);
 
-    document.getElementById('btn-ls-opt-close').onclick = () => closeModal();
+    document.getElementById("btn-ls-opt-close").onclick = () => closeModal();
 
     // Option 1: Cancel remaining days (keep past studied)
-    document.getElementById('btn-ls-opt-remaining').onclick = () => {
+    document.getElementById("btn-ls-opt-remaining").onclick = () => {
       openModal(`
         <div class="modal-title">📅 Confirmar: Dias Restantes</div>
         <div class="modal-sub" style="margin-bottom:20px">
@@ -1441,8 +1694,9 @@ function renderActiveCycle(container) {
         </div>
       `);
 
-      document.getElementById('btn-rem-cancel').onclick = () => showDeactivateLeiSecaModal();
-      document.getElementById('btn-rem-confirm').onclick = () => {
+      document.getElementById("btn-rem-cancel").onclick = () =>
+        showDeactivateLeiSecaModal();
+      document.getElementById("btn-rem-confirm").onclick = () => {
         closeModal();
         const todayKey = toKey(new Date());
         cc.leiSeca = false;
@@ -1450,17 +1704,23 @@ function renderActiveCycle(container) {
         cc.leiSecaStartsWithStudy = true;
         cc.leiSecaSegments = [];
         // Remove today's log if it was an unstudied or skipped lei seca log
-        if (cc.log[todayKey] && cc.log[todayKey].disciplineId === LEI_SECA_DISC_ID && cc.log[todayKey].status !== 'studied_lei_seca') {
+        if (
+          cc.log[todayKey] &&
+          cc.log[todayKey].disciplineId === LEI_SECA_DISC_ID &&
+          cc.log[todayKey].status !== "studied_lei_seca"
+        ) {
           delete cc.log[todayKey];
         }
         persist();
         renderCiclo();
-        toast('Modo Lei Seca desativado. Células restantes removidas, histórico mantido 📅');
+        toast(
+          "Modo Lei Seca desativado. Células restantes removidas, histórico mantido 📅",
+        );
       };
     };
 
     // Option 2: Cancel mode completely (wipe all, including past studied)
-    document.getElementById('btn-ls-opt-full').onclick = () => {
+    document.getElementById("btn-ls-opt-full").onclick = () => {
       openModal(`
         <div class="modal-title">🗑️ Confirmar: Cancelamento Completo</div>
         <div class="modal-sub" style="margin-bottom:20px">
@@ -1475,22 +1735,28 @@ function renderActiveCycle(container) {
         </div>
       `);
 
-      document.getElementById('btn-full-cancel').onclick = () => showDeactivateLeiSecaModal();
-      document.getElementById('btn-full-confirm').onclick = () => {
+      document.getElementById("btn-full-cancel").onclick = () =>
+        showDeactivateLeiSecaModal();
+      document.getElementById("btn-full-confirm").onclick = () => {
         closeModal();
         cc.leiSeca = false;
         cc.leiSecaStartDate = null;
         cc.leiSecaStartsWithStudy = true;
         cc.leiSecaSegments = [];
         // Wipe all Lei Seca logs from history
-        Object.keys(cc.log).forEach(key => {
-          if (cc.log[key].disciplineId === LEI_SECA_DISC_ID || cc.log[key].status === 'studied_lei_seca') {
+        Object.keys(cc.log).forEach((key) => {
+          if (
+            cc.log[key].disciplineId === LEI_SECA_DISC_ID ||
+            cc.log[key].status === "studied_lei_seca"
+          ) {
             delete cc.log[key];
           }
         });
         persist();
         renderCiclo();
-        toast('Modo Lei Seca cancelado por completo. Todas as células removidas 🗑️');
+        toast(
+          "Modo Lei Seca cancelado por completo. Todas as células removidas 🗑️",
+        );
       };
     };
   }
@@ -1501,20 +1767,21 @@ function renderActiveCycle(container) {
 
   // ── Lei Seca day action (click on a lei seca day in calendar) ──
   window.__cycleLeiSecaAction = (dateKey) => {
-    const [y, m, d] = dateKey.split('-');
+    const [y, m, d] = dateKey.split("-");
     const formattedDate = `${d}/${m}/${y}`;
     const existingLog = cc.log[dateKey];
     const todayKey = toKey(new Date());
 
     // Determine the current discipline name for context
     const st = computeCycleState();
-    const discName = st ? st.currentDisc.name : 'disciplina';
+    const discName = st ? st.currentDisc.name : "disciplina";
 
     if (existingLog) {
       // Already logged lei seca day — show status + undo
-      const statusText = existingLog.status === 'studied_lei_seca'
-        ? '📜 Lei Seca estudada neste dia'
-        : '✗ Lei Seca não estudada neste dia';
+      const statusText =
+        existingLog.status === "studied_lei_seca"
+          ? "📜 Lei Seca estudada neste dia"
+          : "✗ Lei Seca não estudada neste dia";
 
       openModal(`
         <div class="modal-title">📜 Lei Seca — ${formattedDate}</div>
@@ -1531,8 +1798,8 @@ function renderActiveCycle(container) {
         </div>
       `);
 
-      document.getElementById('btn-ls-day-cancel').onclick = () => closeModal();
-      document.getElementById('btn-ls-day-undo').onclick = () => {
+      document.getElementById("btn-ls-day-cancel").onclick = () => closeModal();
+      document.getElementById("btn-ls-day-undo").onclick = () => {
         closeModal();
         delete cc.log[dateKey];
         persist();
@@ -1565,11 +1832,14 @@ function renderActiveCycle(container) {
         </div>
       `);
 
-      document.getElementById('btn-ls-day-close').onclick = () => closeModal();
+      document.getElementById("btn-ls-day-close").onclick = () => closeModal();
 
-      document.getElementById('btn-ls-day-studied').onclick = () => {
+      document.getElementById("btn-ls-day-studied").onclick = () => {
         closeModal();
-        cc.log[dateKey] = { status: 'studied_lei_seca', disciplineId: LEI_SECA_DISC_ID };
+        cc.log[dateKey] = {
+          status: "studied_lei_seca",
+          disciplineId: LEI_SECA_DISC_ID,
+        };
         persist();
         renderCiclo();
         toast(`📜 Lei Seca registrada em ${formattedDate} ✓`);
@@ -1594,12 +1864,12 @@ function renderActiveCycle(container) {
           </div>
         `);
 
-        document.getElementById('btn-ls-opt-back').onclick = () => {
+        document.getElementById("btn-ls-opt-back").onclick = () => {
           window.__cycleLeiSecaAction(dk);
         };
 
         // Opção 1: Submodal de confirmação (Registrar e não jogar pro dia seguinte)
-        document.getElementById('btn-ls-opt-keep').onclick = () => {
+        document.getElementById("btn-ls-opt-keep").onclick = () => {
           openModal(`
             <div class="modal-title">✗ Não Estudado (Sem Alterar Ciclo)</div>
             <div class="modal-sub" style="margin-bottom:20px">
@@ -1615,13 +1885,13 @@ function renderActiveCycle(container) {
             </div>
           `);
 
-          document.getElementById('btn-keep-back').onclick = () => {
+          document.getElementById("btn-keep-back").onclick = () => {
             showSkipLeiSecaOptions(dk, fDate);
           };
 
-          document.getElementById('btn-keep-confirm').onclick = () => {
+          document.getElementById("btn-keep-confirm").onclick = () => {
             closeModal();
-            cc.log[dk] = { status: 'skipped', disciplineId: LEI_SECA_DISC_ID };
+            cc.log[dk] = { status: "skipped", disciplineId: LEI_SECA_DISC_ID };
             persist();
             renderCiclo();
             toast(`Dia ${fDate} registrado como Lei Seca não estudada ✗`);
@@ -1629,13 +1899,13 @@ function renderActiveCycle(container) {
         };
 
         // Opção 2: Submodal de confirmação (Registrar e jogar Lei Seca pro dia seguinte)
-        document.getElementById('btn-ls-opt-postpone').onclick = () => {
+        document.getElementById("btn-ls-opt-postpone").onclick = () => {
           let nextDay = addDays(fromKey(dk), 1);
           if (!cc.includeSundays && isSunday(nextDay)) {
             nextDay = addDays(nextDay, 1);
           }
           const nextKey = toKey(nextDay);
-          const [ny, nm, nd] = nextKey.split('-');
+          const [ny, nm, nd] = nextKey.split("-");
           const nextFormattedDate = `${nd}/${nm}/${ny}`;
 
           openModal(`
@@ -1654,35 +1924,39 @@ function renderActiveCycle(container) {
             </div>
           `);
 
-          document.getElementById('btn-postpone-back').onclick = () => {
+          document.getElementById("btn-postpone-back").onclick = () => {
             showSkipLeiSecaOptions(dk, fDate);
           };
 
-          document.getElementById('btn-postpone-confirm').onclick = () => {
+          document.getElementById("btn-postpone-confirm").onclick = () => {
             closeModal();
             // Ao jogar a Lei Seca pro dia seguinte, o dia atual dk fica registrado com o ✗ discreto comum
-            cc.log[dk] = { status: 'skipped', disciplineId: null };
+            cc.log[dk] = { status: "skipped", disciplineId: null };
             addLeiSecaSegment(cc, nextKey, false);
             persist();
             renderCiclo();
-            toast(`Dia ${fDate} não estudado. Lei Seca movida para ${nextFormattedDate} 📜➡️`);
+            toast(
+              `Dia ${fDate} não estudado. Lei Seca movida para ${nextFormattedDate} 📜➡️`,
+            );
           };
         };
       }
 
-      document.getElementById('btn-ls-day-skipped').onclick = () => {
+      document.getElementById("btn-ls-day-skipped").onclick = () => {
         showSkipLeiSecaOptions(dateKey, formattedDate);
       };
 
-      document.getElementById('btn-ls-day-skip-ls').onclick = () => {
+      document.getElementById("btn-ls-day-skip-ls").onclick = () => {
         closeModal();
         addLeiSecaSegment(cc, dateKey, true);
         persist();
         renderCiclo();
-        toast(`Dia ${formattedDate} convertido para ${discName}. Calendário reorganizado ⏭`);
+        toast(
+          `Dia ${formattedDate} convertido para ${discName}. Calendário reorganizado ⏭`,
+        );
       };
 
-      document.getElementById('btn-ls-day-deact-mode').onclick = () => {
+      document.getElementById("btn-ls-day-deact-mode").onclick = () => {
         showDeactivateLeiSecaModal();
       };
     }
@@ -1696,7 +1970,11 @@ function buildCalendar(cc, state) {
   const startDate = fromKey(cc.startDate);
 
   // Compute the viewed month based on calPageOffset (month offset from today's month)
-  const viewDate = new Date(today.getFullYear(), today.getMonth() + calPageOffset, 1);
+  const viewDate = new Date(
+    today.getFullYear(),
+    today.getMonth() + calPageOffset,
+    1,
+  );
   const viewMonth = viewDate.getMonth();
   const viewYear = viewDate.getFullYear();
 
@@ -1710,26 +1988,56 @@ function buildCalendar(cc, state) {
 
   // Grid ends on Sunday of the week containing the last day
   const lastDow = lastOfMonth.getDay();
-  const gridEnd = lastDow === 0 ? lastOfMonth : addDays(lastOfMonth, 7 - lastDow);
+  const gridEnd =
+    lastDow === 0 ? lastOfMonth : addDays(lastOfMonth, 7 - lastDow);
 
   // Calculate total cells (always multiple of 7 → 5 or 6 rows)
-  const totalCells = Math.round((gridEnd - gridStart) / (1000 * 60 * 60 * 24)) + 1;
+  const totalCells =
+    Math.round((gridEnd - gridStart) / (1000 * 60 * 60 * 24)) + 1;
 
   // Project the full cycle and build lookup map
   const projection = projectCycleDays(cc);
   const projMap = new Map();
   for (const p of projection) projMap.set(p.date, p);
 
-  const dayNames = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-  const headerHTML = dayNames.map(d => `<div class="cycle-cal-header">${d}</div>`).join('');
+  const dayNames = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+  const headerHTML = dayNames
+    .map((d) => `<div class="cycle-cal-header">${d}</div>`)
+    .join("");
 
-  const monthNames = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
-  const monthNamesFull = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const monthNames = [
+    "JAN",
+    "FEV",
+    "MAR",
+    "ABR",
+    "MAI",
+    "JUN",
+    "JUL",
+    "AGO",
+    "SET",
+    "OUT",
+    "NOV",
+    "DEZ",
+  ];
+  const monthNamesFull = [
+    "Janeiro",
+    "Fevereiro",
+    "Março",
+    "Abril",
+    "Maio",
+    "Junho",
+    "Julho",
+    "Agosto",
+    "Setembro",
+    "Outubro",
+    "Novembro",
+    "Dezembro",
+  ];
 
   const navLabel = `${monthNamesFull[viewMonth]} ${viewYear}`;
   const isHomePage = calPageOffset === 0;
 
-  let cellsHTML = '';
+  let cellsHTML = "";
   for (let i = 0; i < totalCells; i++) {
     const d = addDays(gridStart, i);
     const key = toKey(d);
@@ -1738,22 +2046,29 @@ function buildCalendar(cc, state) {
     const logEntry = cc.log[key];
     const projEntry = projMap.get(key);
     const monthLabel = monthNames[d.getMonth()];
-    const isInViewMonth = d.getMonth() === viewMonth && d.getFullYear() === viewYear;
+    const isInViewMonth =
+      d.getMonth() === viewMonth && d.getFullYear() === viewYear;
 
-    let cls = 'cycle-day';
-    if (!isInViewMonth) cls += ' cycle-day-other-month';
-    if (isToday) cls += ' cycle-day-today';
+    let cls = "cycle-day";
+    if (!isInViewMonth) cls += " cycle-day-other-month";
+    if (isToday) cls += " cycle-day-today";
 
     if (logEntry) {
       const logDiscId = logEntry.disciplineId;
       const isLeiSecaLog = logDiscId === LEI_SECA_DISC_ID;
-      const logDiscIdx = isLeiSecaLog ? -1 : cc.disciplines.findIndex(dd => dd.id === logDiscId);
-      const logPalette = logDiscIdx >= 0 ? CHART_PALETTE[logDiscIdx % CHART_PALETTE.length] : null;
-      const logShort = logDiscIdx >= 0 ? getShortName(cc.disciplines[logDiscIdx]) : '';
+      const logDiscIdx = isLeiSecaLog
+        ? -1
+        : cc.disciplines.findIndex((dd) => dd.id === logDiscId);
+      const logPalette =
+        logDiscIdx >= 0
+          ? CHART_PALETTE[logDiscIdx % CHART_PALETTE.length]
+          : null;
+      const logShort =
+        logDiscIdx >= 0 ? getShortName(cc.disciplines[logDiscIdx]) : "";
 
       if (isLeiSecaLog) {
         // Lei Seca log entry — clickable
-        if (logEntry.status === 'studied_lei_seca') {
+        if (logEntry.status === "studied_lei_seca") {
           cellsHTML += `<div class="${cls} cycle-day-lei-seca cycle-day-lei-seca-studied cycle-day-clickable" title="Lei Seca — estudada (clique para gerenciar)" onclick="window.__cycleLeiSecaAction('${key}')">
             <span class="cycle-day-month">${monthLabel}</span>
             <span class="cycle-day-num">${d.getDate()}</span>
@@ -1766,14 +2081,14 @@ function buildCalendar(cc, state) {
             <span class="cycle-day-disc">✗ LS</span>
           </div>`;
         }
-      } else if (logEntry.status === 'studied') {
-        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ''} — estudada (clique para gerenciar)" onclick="window.__cycleDiscAction(${logDiscIdx}, '${key}')">
+      } else if (logEntry.status === "studied") {
+        cellsHTML += `<div class="${cls} cycle-day-studied cycle-day-clickable" title="${logDiscIdx >= 0 ? cc.disciplines[logDiscIdx].name : ""} — estudada (clique para gerenciar)" onclick="window.__cycleDiscAction(${logDiscIdx}, '${key}')">
           <span class="cycle-day-month">${monthLabel}</span>
           <span class="cycle-day-num">${d.getDate()}</span>
           <span class="cycle-day-disc">✓ ${logShort}</span>
         </div>`;
       } else {
-        cls += ' cycle-day-skipped cycle-day-clickable';
+        cls += " cycle-day-skipped cycle-day-clickable";
         cellsHTML += `<div class="${cls}" title="Não estudado (clique para gerenciar)" onclick="window.__cyclePromptLogDate('${key}')">
           <span class="cycle-day-month">${monthLabel}</span>
           <span class="cycle-day-num">${d.getDate()}</span>
@@ -1804,20 +2119,20 @@ function buildCalendar(cc, state) {
         <span class="cycle-day-disc" style="color:${palette.text}">${short}</span>
       </div>`;
     } else if (isSun && !cc.includeSundays) {
-      cls += ' cycle-day-sunday';
+      cls += " cycle-day-sunday";
       cellsHTML += `<div class="${cls}" title="">
         <span class="cycle-day-month">${monthLabel}</span>
         <span class="cycle-day-num">${d.getDate()}</span>
         <span class="cycle-day-disc">Red.</span>
       </div>`;
     } else if (d < startDate || !isInViewMonth) {
-      cls += ' cycle-day-outside';
+      cls += " cycle-day-outside";
       cellsHTML += `<div class="${cls}">
         <span class="cycle-day-month">${monthLabel}</span>
         <span class="cycle-day-num">${d.getDate()}</span>
       </div>`;
     } else {
-      cls += ' cycle-day-clickable';
+      cls += " cycle-day-clickable";
       cellsHTML += `<div class="${cls}" title="Clique para registrar este dia" onclick="window.__cyclePromptLogDate('${key}')">
         <span class="cycle-day-month">${monthLabel}</span>
         <span class="cycle-day-num">${d.getDate()}</span>
@@ -1832,7 +2147,7 @@ function buildCalendar(cc, state) {
       <button class="cycle-cal-nav-btn" onclick="window.__calPage('prev')" title="Mês anterior">‹</button>
       <div class="cycle-cal-nav-label">
         <span>${navLabel}</span>
-        ${!isHomePage ? `<button class="cycle-cal-reset-btn" onclick="window.__calPage('home')" title="Voltar para o mês atual">↺</button>` : ''}
+        ${!isHomePage ? `<button class="cycle-cal-reset-btn" onclick="window.__calPage('home')" title="Voltar para o mês atual">↺</button>` : ""}
       </div>
       <button class="cycle-cal-nav-btn" onclick="window.__calPage('next')" title="Próximo mês">›</button>
       <button class="cycle-cal-nav-btn" onclick="window.__calPage('end')" title="Ir para o mês de término do ciclo">»</button>
@@ -1844,7 +2159,7 @@ function buildCalendar(cc, state) {
       <button class="cycle-cal-nav-btn" onclick="window.__calPage('start')" title="Ir para o mês de início do ciclo">«</button>
       <button class="cycle-cal-nav-btn" onclick="window.__calPage('prev')" title="Mês anterior">‹</button>
       <div class="cycle-cal-nav-label">
-        ${!isHomePage ? `<button class="cycle-cal-today-btn" onclick="window.__calPage('home')" title="Voltar para o mês atual">Voltar para Mês Atual</button>` : ''}
+        ${!isHomePage ? `<button class="cycle-cal-today-btn" onclick="window.__calPage('home')" title="Voltar para o mês atual">Voltar para Mês Atual</button>` : ""}
       </div>
       <button class="cycle-cal-nav-btn" onclick="window.__calPage('next')" title="Próximo mês">›</button>
       <button class="cycle-cal-nav-btn" onclick="window.__calPage('end')" title="Ir para o mês de término do ciclo">»</button>
@@ -1860,27 +2175,31 @@ window.__calPage = (action) => {
   today.setHours(0, 0, 0, 0);
 
   switch (action) {
-    case 'prev':
+    case "prev":
       calPageOffset--;
       break;
-    case 'next':
+    case "next":
       calPageOffset++;
       break;
-    case 'home':
+    case "home":
       calPageOffset = 0;
       break;
-    case 'start': {
+    case "start": {
       // Jump to the month the cycle started
       const sd = fromKey(cc.startDate);
-      calPageOffset = (sd.getFullYear() - today.getFullYear()) * 12 + (sd.getMonth() - today.getMonth());
+      calPageOffset =
+        (sd.getFullYear() - today.getFullYear()) * 12 +
+        (sd.getMonth() - today.getMonth());
       break;
     }
-    case 'end': {
+    case "end": {
       // Jump to the month the cycle is projected to end
       const proj = projectCycleDays(cc);
       if (proj.length > 0) {
         const lastDate = fromKey(proj[proj.length - 1].date);
-        calPageOffset = (lastDate.getFullYear() - today.getFullYear()) * 12 + (lastDate.getMonth() - today.getMonth());
+        calPageOffset =
+          (lastDate.getFullYear() - today.getFullYear()) * 12 +
+          (lastDate.getMonth() - today.getMonth());
       }
       break;
     }
@@ -1889,7 +2208,7 @@ window.__calPage = (action) => {
   // Re-render only the calendar wrap to avoid full page re-render
   const state = computeCycleState();
   if (!state) return;
-  const calBody = document.querySelector('.cycle-cal-wrap');
+  const calBody = document.querySelector(".cycle-cal-wrap");
   if (calBody) {
     calBody.innerHTML = buildCalendar(cc, state);
   } else {
@@ -1903,7 +2222,7 @@ function projectCycleDays(cc) {
   today.setHours(0, 0, 0, 0);
   const result = [];
   const totalDays = cc.disciplines.reduce((s, d) => s + d.days, 0);
-  const hasDebt = cc.disciplines.some(d => d.skippedDebt);
+  const hasDebt = cc.disciplines.some((d) => d.skippedDebt);
 
   // If no normal days and no debt, nothing to project
   if (totalDays === 0 && !hasDebt) return result;
@@ -1913,9 +2232,13 @@ function projectCycleDays(cc) {
   // Normal projection (only if there are non-debt days to project)
   if (totalDays > 0) {
     // Count effective studied days from log (excluding lei seca)
-    const studiedCount = Object.values(cc.log).filter(e => e.status === 'studied' && e.disciplineId !== LEI_SECA_DISC_ID).length;
+    const studiedCount = Object.values(cc.log).filter(
+      (e) => e.status === "studied" && e.disciplineId !== LEI_SECA_DISC_ID,
+    ).length;
     if (studiedCount < totalDays || cc.autoRepeat) {
-      let effectiveCompleted = cc.autoRepeat ? studiedCount % totalDays : studiedCount;
+      let effectiveCompleted = cc.autoRepeat
+        ? studiedCount % totalDays
+        : studiedCount;
 
       // Find starting position in the rotated order
       let acc = 0;
@@ -1935,11 +2258,16 @@ function projectCycleDays(cc) {
       let orderPos = startOrderPos;
       let daysLeft = daysLeftInDisc;
       let projected = 0;
-      const maxProject = totalDays - (cc.autoRepeat ? studiedCount % totalDays : studiedCount);
+      const maxProject =
+        totalDays - (cc.autoRepeat ? studiedCount % totalDays : studiedCount);
       // Increase max offset to account for lei seca days doubling the calendar
       const maxOffset = cc.leiSeca ? 180 : 90;
 
-      for (let offset = 0; projected < maxProject && offset < maxOffset; offset++) {
+      for (
+        let offset = 0;
+        projected < maxProject && offset < maxOffset;
+        offset++
+      ) {
         const d = addDays(today, offset);
         const key = toKey(d);
 
@@ -1957,7 +2285,11 @@ function projectCycleDays(cc) {
         }
 
         const discIdx = order[orderPos];
-        result.push({ date: key, disc: cc.disciplines[discIdx], discIndex: discIdx });
+        result.push({
+          date: key,
+          disc: cc.disciplines[discIdx],
+          discIndex: discIdx,
+        });
         daysLeft--;
         projected++;
 
@@ -1980,9 +2312,10 @@ function projectCycleDays(cc) {
   }
 
   if (debtDiscs.length > 0) {
-    let lastDate = result.length > 0
-      ? fromKey(result[result.length - 1].date)
-      : addDays(today, -1);
+    let lastDate =
+      result.length > 0
+        ? fromKey(result[result.length - 1].date)
+        : addDays(today, -1);
 
     for (const { disc, discIndex } of debtDiscs) {
       let nextDay = addDays(lastDate, 1);
@@ -2017,12 +2350,12 @@ const HOVER_GROW = 5;
 function drawDonut(canvasId, disciplines, hoveredIndex = -1) {
   const canvas = document.getElementById(canvasId);
   if (!canvas) return [];
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
   canvas.width = DONUT_SIZE * dpr;
   canvas.height = DONUT_SIZE * dpr;
-  canvas.style.width = DONUT_SIZE + 'px';
-  canvas.style.height = DONUT_SIZE + 'px';
+  canvas.style.width = DONUT_SIZE + "px";
+  canvas.style.height = DONUT_SIZE + "px";
   ctx.scale(dpr, dpr);
 
   const total = disciplines.reduce((s, d) => s + d.days, 0);
@@ -2038,7 +2371,10 @@ function drawDonut(canvasId, disciplines, hoveredIndex = -1) {
     const sStart = startAngle + gapAngle / 2;
     const sEnd = startAngle + sweep - gapAngle / 2;
 
-    if (sEnd <= sStart) { startAngle += sweep; return; }
+    if (sEnd <= sStart) {
+      startAngle += sweep;
+      return;
+    }
 
     slices.push({ rawStart: startAngle, rawEnd: startAngle + sweep, index: i });
 
@@ -2049,7 +2385,7 @@ function drawDonut(canvasId, disciplines, hoveredIndex = -1) {
     const oR = isHov ? DONUT_OUTER + HOVER_GROW : DONUT_OUTER;
 
     ctx.save();
-    ctx.globalAlpha = (hoveredIndex >= 0 && !isHov) ? 0.4 : 1;
+    ctx.globalAlpha = hoveredIndex >= 0 && !isHov ? 0.4 : 1;
     ctx.beginPath();
     ctx.arc(DONUT_CX + px, DONUT_CY + py, oR, sStart, sEnd);
     ctx.arc(DONUT_CX + px, DONUT_CY + py, DONUT_INNER, sEnd, sStart, true);
@@ -2059,7 +2395,9 @@ function drawDonut(canvasId, disciplines, hoveredIndex = -1) {
 
     ctx.beginPath();
     ctx.arc(DONUT_CX + px, DONUT_CY + py, oR, sStart, sEnd);
-    ctx.strokeStyle = isHov ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = isHov
+      ? "rgba(255,255,255,0.35)"
+      : "rgba(255,255,255,0.12)";
     ctx.lineWidth = isHov ? 2 : 1;
     ctx.stroke();
     ctx.restore();
@@ -2070,29 +2408,29 @@ function drawDonut(canvasId, disciplines, hoveredIndex = -1) {
   // Center circle
   ctx.beginPath();
   ctx.arc(DONUT_CX, DONUT_CY, DONUT_INNER - 1, 0, Math.PI * 2);
-  ctx.fillStyle = '#0B0B0F';
+  ctx.fillStyle = "#0B0B0F";
   ctx.fill();
 
   // Center text
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
   if (hoveredIndex >= 0 && hoveredIndex < disciplines.length) {
     const hd = disciplines[hoveredIndex];
     const dd = hd.skippedDebt ? 1 : hd.days;
     const pct = Math.round((dd / total) * 100);
-    ctx.fillStyle = '#F0F0F5';
-    ctx.font = '700 26px Inter, sans-serif';
+    ctx.fillStyle = "#F0F0F5";
+    ctx.font = "700 26px Inter, sans-serif";
     ctx.fillText(`${pct}%`, DONUT_CX, DONUT_CY - 6);
-    ctx.fillStyle = '#8888A0';
-    ctx.font = '500 10px Inter, sans-serif';
-    ctx.fillText(`${dd} dia${dd !== 1 ? 's' : ''}`, DONUT_CX, DONUT_CY + 12);
+    ctx.fillStyle = "#8888A0";
+    ctx.font = "500 10px Inter, sans-serif";
+    ctx.fillText(`${dd} dia${dd !== 1 ? "s" : ""}`, DONUT_CX, DONUT_CY + 12);
   } else {
-    ctx.fillStyle = '#F0F0F5';
-    ctx.font = '700 30px Inter, sans-serif';
+    ctx.fillStyle = "#F0F0F5";
+    ctx.font = "700 30px Inter, sans-serif";
     ctx.fillText(total, DONUT_CX, DONUT_CY - 8);
-    ctx.fillStyle = '#5D5E6E';
-    ctx.font = '500 11px Inter, sans-serif';
-    ctx.fillText('dias', DONUT_CX, DONUT_CY + 14);
+    ctx.fillStyle = "#5D5E6E";
+    ctx.font = "500 11px Inter, sans-serif";
+    ctx.fillText("dias", DONUT_CX, DONUT_CY + 14);
   }
 
   return slices;
@@ -2105,16 +2443,18 @@ function setupDonutInteraction(canvasId, disciplines) {
   let hov = -1;
 
   function hitTest(mx, my) {
-    const dx = mx - DONUT_CX, dy = my - DONUT_CY;
+    const dx = mx - DONUT_CX,
+      dy = my - DONUT_CY;
     const dist = Math.sqrt(dx * dx + dy * dy);
     if (dist < DONUT_INNER || dist > DONUT_OUTER + HOVER_GROW) return -1;
     const angle = Math.atan2(dy, dx);
     const TWO_PI = Math.PI * 2;
-    const norm = a => ((a % TWO_PI) + TWO_PI) % TWO_PI;
+    const norm = (a) => ((a % TWO_PI) + TWO_PI) % TWO_PI;
     const na = norm(angle);
     for (const s of slices) {
-      const ns = norm(s.rawStart), ne = norm(s.rawEnd);
-      if (ns <= ne ? (na >= ns && na < ne) : (na >= ns || na < ne)) return s.index;
+      const ns = norm(s.rawStart),
+        ne = norm(s.rawEnd);
+      if (ns <= ne ? na >= ns && na < ne : na >= ns || na < ne) return s.index;
     }
     return -1;
   }
@@ -2123,31 +2463,37 @@ function setupDonutInteraction(canvasId, disciplines) {
     if (idx === hov) return;
     hov = idx;
     slices = drawDonut(canvasId, disciplines, idx);
-    canvas.style.cursor = idx >= 0 ? 'pointer' : 'default';
-    document.querySelectorAll('.cycle-legend-item[data-disc-index]').forEach(el => {
-      const di = parseInt(el.dataset.discIndex);
-      if (idx >= 0) {
-        el.classList.toggle('cycle-legend-hover', di === idx);
-        el.classList.toggle('cycle-legend-dimmed', di !== idx);
-      } else {
-        el.classList.remove('cycle-legend-hover', 'cycle-legend-dimmed');
-      }
-    });
+    canvas.style.cursor = idx >= 0 ? "pointer" : "default";
+    document
+      .querySelectorAll(".cycle-legend-item[data-disc-index]")
+      .forEach((el) => {
+        const di = parseInt(el.dataset.discIndex);
+        if (idx >= 0) {
+          el.classList.toggle("cycle-legend-hover", di === idx);
+          el.classList.toggle("cycle-legend-dimmed", di !== idx);
+        } else {
+          el.classList.remove("cycle-legend-hover", "cycle-legend-dimmed");
+        }
+      });
   }
 
-  canvas.addEventListener('mousemove', e => {
+  canvas.addEventListener("mousemove", (e) => {
     const r = canvas.getBoundingClientRect();
-    setHov(hitTest(
-      (e.clientX - r.left) * (DONUT_SIZE / r.width),
-      (e.clientY - r.top) * (DONUT_SIZE / r.height)
-    ));
+    setHov(
+      hitTest(
+        (e.clientX - r.left) * (DONUT_SIZE / r.width),
+        (e.clientY - r.top) * (DONUT_SIZE / r.height),
+      ),
+    );
   });
-  canvas.addEventListener('mouseleave', () => setHov(-1));
+  canvas.addEventListener("mouseleave", () => setHov(-1));
 
   // Legend → donut sync
-  document.querySelectorAll('.cycle-legend-item[data-disc-index]').forEach(el => {
-    const di = parseInt(el.dataset.discIndex);
-    el.addEventListener('mouseenter', () => setHov(di));
-    el.addEventListener('mouseleave', () => setHov(-1));
-  });
+  document
+    .querySelectorAll(".cycle-legend-item[data-disc-index]")
+    .forEach((el) => {
+      const di = parseInt(el.dataset.discIndex);
+      el.addEventListener("mouseenter", () => setHov(di));
+      el.addEventListener("mouseleave", () => setHov(-1));
+    });
 }

@@ -22,14 +22,14 @@
 
   /* Text */
   --text: #f5f5f0;
-  --text-2: #9394A1;
-  --text-3: #5D5E6E;
+  --text-2: #9394a1;
+  --text-3: #5d5e6e;
   --text-inv: #111111;
 
   /* Primary — Warm amber/orange (from prototype) */
   --primary: #d4943c;
   --primary-light: #e0a854;
-  --primary-bg: rgba(212, 148, 60, 0.10);
+  --primary-bg: rgba(212, 148, 60, 0.1);
   --primary-bg-solid: #1f1810;
   --primary-border: rgba(212, 148, 60, 0.25);
   --primary-text: #e8bf7a;
@@ -39,69 +39,69 @@
   /* Accent — Lime yellow (from prototype) */
   --accent: #e6d44a;
   --accent-light: #ede06e;
-  --accent-bg: rgba(230, 212, 74, 0.10);
+  --accent-bg: rgba(230, 212, 74, 0.1);
   --accent-border: rgba(230, 212, 74, 0.25);
   --accent-text: #f0e68c;
   --accent-fg: #111111;
 
   /* Bloco 1 — Violeta */
-  --b1: #8B5CF6;
-  --b1-light: #A78BFA;
+  --b1: #8b5cf6;
+  --b1-light: #a78bfa;
   --b1-bg: rgba(139, 92, 246, 0.1);
-  --b1-bg-solid: #1A1533;
+  --b1-bg-solid: #1a1533;
   --b1-border: rgba(139, 92, 246, 0.25);
-  --b1-text: #C4B5FD;
+  --b1-text: #c4b5fd;
   --b1-glow: rgba(139, 92, 246, 0.15);
 
   /* Bloco 2 — Esmeralda */
-  --b2: #10B981;
-  --b2-light: #34D399;
+  --b2: #10b981;
+  --b2-light: #34d399;
   --b2-bg: rgba(16, 185, 129, 0.1);
-  --b2-bg-solid: #0D2818;
+  --b2-bg-solid: #0d2818;
   --b2-border: rgba(16, 185, 129, 0.25);
-  --b2-text: #6EE7B7;
+  --b2-text: #6ee7b7;
   --b2-glow: rgba(16, 185, 129, 0.15);
 
   /* Bloco 3 — Âmbar */
-  --b3: #F59E0B;
-  --b3-light: #FBBF24;
+  --b3: #f59e0b;
+  --b3-light: #fbbf24;
   --b3-bg: rgba(245, 158, 11, 0.1);
-  --b3-bg-solid: #2D1F04;
+  --b3-bg-solid: #2d1f04;
   --b3-border: rgba(245, 158, 11, 0.25);
-  --b3-text: #FCD34D;
+  --b3-text: #fcd34d;
   --b3-glow: rgba(245, 158, 11, 0.15);
 
   /* Bloco 4 — Ciano */
-  --b4: #06B6D4;
-  --b4-light: #22D3EE;
+  --b4: #06b6d4;
+  --b4-light: #22d3ee;
   --b4-bg: rgba(6, 182, 212, 0.1);
-  --b4-bg-solid: #0A2330;
+  --b4-bg-solid: #0a2330;
   --b4-border: rgba(6, 182, 212, 0.25);
-  --b4-text: #67E8F9;
+  --b4-text: #67e8f9;
   --b4-glow: rgba(6, 182, 212, 0.15);
 
   /* Semantic */
-  --red: #EF4444;
+  --red: #ef4444;
   --red-bg: rgba(239, 68, 68, 0.1);
   --red-border: rgba(239, 68, 68, 0.25);
-  --red-text: #FCA5A5;
+  --red-text: #fca5a5;
 
-  --green: #10B981;
+  --green: #10b981;
   --green-bg: rgba(16, 185, 129, 0.1);
-  --green-text: #6EE7B7;
+  --green-text: #6ee7b7;
   --green-border: rgba(16, 185, 129, 0.25);
 
-  --amber: #F59E0B;
+  --amber: #f59e0b;
   --amber-bg: rgba(245, 158, 11, 0.1);
-  --amber-text: #FCD34D;
+  --amber-text: #fcd34d;
 
-  --blue: #3B82F6;
+  --blue: #3b82f6;
   --blue-bg: rgba(59, 130, 246, 0.1);
-  --blue-text: #93C5FD;
+  --blue-text: #93c5fd;
   --blue-border: rgba(59, 130, 246, 0.25);
 
   --done-bg: rgba(16, 185, 129, 0.1);
-  --done-text: #6EE7B7;
+  --done-text: #6ee7b7;
   --done-border: rgba(16, 185, 129, 0.25);
 
   /* Radius */
@@ -114,14 +114,14 @@
   --radius-pill: 99px;
 
   /* Typography */
-  --font: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-heading: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
-  --mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --font: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: "Sora", -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: "JetBrains Mono", "Fira Code", monospace;
 
   /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
-  --shadow-md: 0 4px 12px rgba(0,0,0,0.4);
-  --shadow-lg: 0 8px 32px rgba(0,0,0,0.5);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
   --shadow-glow-b1: 0 0 20px rgba(139, 92, 246, 0.15);
   --shadow-glow-b2: 0 0 20px rgba(16, 185, 129, 0.15);
   --shadow-glow-primary: 0 0 25px -5px rgba(212, 148, 60, 0.15);
@@ -136,7 +136,9 @@
 }
 
 /* ── Reset ── */
-*, *::before, *::after {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -159,7 +161,12 @@ body {
 }
 
 /* Headings use Sora */
-h1, h2, h3, h4, h5, h6,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
 .font-heading {
   font-family: var(--font-heading);
 }
@@ -172,10 +179,20 @@ h1, h2, h3, h4, h5, h6,
 }
 
 /* ── Scrollbar ── */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-3);
+}
 
 /* ── Selection ── */
 ::selection {
@@ -185,38 +202,77 @@ h1, h2, h3, h4, h5, h6,
 
 /* ── Animations ── */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes fadeInScale {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes slideInRight {
-  from { opacity: 0; transform: translateX(-12px); }
-  to { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 @keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
 }
 
 @keyframes shimmer {
-  0% { background-position: -200% center; }
-  100% { background-position: 200% center; }
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
 }
 
 @keyframes slideUp {
-  from { opacity: 0; transform: translateY(16px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes floatIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .animate-in {
@@ -259,7 +315,19 @@ h1, h2, h3, h4, h5, h6,
   font-family: var(--font);
 }
 
-.toast.success { border-color: var(--green-border); }
-.toast.success::before { content: '✓'; color: var(--green-text); font-weight: 600; }
-.toast.error { border-color: var(--red-border); }
-.toast.error::before { content: '✕'; color: var(--red-text); font-weight: 600; }
+.toast.success {
+  border-color: var(--green-border);
+}
+.toast.success::before {
+  content: "✓";
+  color: var(--green-text);
+  font-weight: 600;
+}
+.toast.error {
+  border-color: var(--red-border);
+}
+.toast.error::before {
+  content: "✕";
+  color: var(--red-text);
+  font-weight: 600;
+}

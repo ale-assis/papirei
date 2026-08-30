@@ -42,14 +42,14 @@ window.__openSubjectDetail = (concId, discId, subId, fromSource = 'disciplinas')
 // ── Build page containers ──
 function buildPageContainers() {
   const main = document.getElementById('main-content');
-  
+
   // Core pages
   const pages = ['dashboard', 'disciplinas', 'disciplina-detail', 'assunto-detail', 'revisao', 'redacao', 'ciclo', 'config'];
-  
+
   // Collect existing page IDs
   const existing = new Set();
   main.querySelectorAll('.page').forEach(p => existing.add(p.id));
-  
+
   // Remove old pages that no longer exist (e.g. semana, erros)
   main.querySelectorAll('.page').forEach(p => {
     const pageName = p.id.replace('page-', '');
@@ -68,7 +68,7 @@ function buildPageContainers() {
       }
     }
   });
-  
+
   // Create core pages
   pages.forEach(name => {
     const id = 'page-' + name;
@@ -79,7 +79,7 @@ function buildPageContainers() {
       main.appendChild(section);
     }
   });
-  
+
   // Create block pages
   S.blocks.forEach((block, i) => {
     const id = `page-bloco${i}`;
@@ -119,7 +119,7 @@ function registerPages() {
   registerPage('revisao', renderRevisao);
   registerPage('ciclo', renderCiclo);
   registerPage('config', renderConfig);
-  
+
   // Dynamic block pages
   S.blocks.forEach((block, i) => {
     registerPage(`bloco${i}`, createBlocoRenderer(i));

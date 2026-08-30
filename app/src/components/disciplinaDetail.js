@@ -3,23 +3,28 @@
    ═══════════════════════════════════════════════ */
 
 import {
-  S, persist, genId,
-  getConcursoById, getDisciplineById,
-} from '../state.js';
-import { computeRetrievabilityToday } from '../fsrs.js';
-import { renderSidebar } from './sidebar.js';
-import { openModal, closeModal, toast } from './modal.js';
+  S,
+  persist,
+  genId,
+  getConcursoById,
+  getDisciplineById,
+} from "../state.js";
+import { computeRetrievabilityToday } from "../fsrs.js";
+import { renderSidebar } from "./sidebar.js";
+import { openModal, closeModal, toast } from "./modal.js";
 
-let activeDiscTab = 'params'; // 'params' | 'subjects'
+let activeDiscTab = "params"; // 'params' | 'subjects'
 let currentContext = { concId: null, discId: null };
 
 export function renderDisciplineDetail(concId, discId) {
   currentContext = { concId, discId };
-  const container = document.getElementById('page-disciplina-detail');
+  const container = document.getElementById("page-disciplina-detail");
   if (!container) return;
 
   const conc = getConcursoById(concId);
-  const disc = conc ? (conc.disciplines || []).find(d => d.id === discId) : null;
+  const disc = conc
+    ? (conc.disciplines || []).find((d) => d.id === discId)
+    : null;
 
   if (!conc || !disc) {
     container.innerHTML = `
@@ -32,10 +37,10 @@ export function renderDisciplineDetail(concId, discId) {
   }
 
   // Ensure default metadata and parameters exist
-  if (disc.weight == null) disc.weight = '';
-  if (disc.questionCount == null) disc.questionCount = '';
+  if (disc.weight == null) disc.weight = "";
+  if (disc.questionCount == null) disc.questionCount = "";
   if (disc.isEliminatory == null) disc.isEliminatory = false;
-  if (disc.difficultyBaseline == null) disc.difficultyBaseline = 'medium';
+  if (disc.difficultyBaseline == null) disc.difficultyBaseline = "medium";
   if (disc.theoryTimeMin == null) disc.theoryTimeMin = 90;
   if (disc.questionsTimeMin == null) disc.questionsTimeMin = 90;
   if (!disc.tags) disc.tags = [];
@@ -43,8 +48,11 @@ export function renderDisciplineDetail(concId, discId) {
 
   const subjects = disc.subjects;
   const totalSubjects = subjects.length;
-  const finishedSubjects = subjects.filter(s => s.finished).length;
-  const finishedPct = totalSubjects > 0 ? Math.round((finishedSubjects / totalSubjects) * 100) : 0;
+  const finishedSubjects = subjects.filter((s) => s.finished).length;
+  const finishedPct =
+    totalSubjects > 0
+      ? Math.round((finishedSubjects / totalSubjects) * 100)
+      : 0;
 
   // Aggregate questions and FSRS retention
   let totalQuestions = 0;
@@ -52,10 +60,10 @@ export function renderDisciplineDetail(concId, discId) {
   let retentionSum = 0;
   let activeFSRSSubjects = 0;
 
-  subjects.forEach(sub => {
+  subjects.forEach((sub) => {
     if (sub.metrics) {
-      totalQuestions += (sub.metrics.totalQuestions || 0);
-      correctQuestions += (sub.metrics.correctQuestions || 0);
+      totalQuestions += sub.metrics.totalQuestions || 0;
+      correctQuestions += sub.metrics.correctQuestions || 0;
     }
     if (sub.fsrs && sub.fsrs.stability > 0) {
       const r = computeRetrievabilityToday(sub.fsrs);
@@ -64,16 +72,22 @@ export function renderDisciplineDetail(concId, discId) {
     }
   });
 
-  const avgRetention = activeFSRSSubjects > 0 ? Math.round((retentionSum / activeFSRSSubjects) * 100) : null;
-  const accuracyRate = totalQuestions > 0 ? Math.round((correctQuestions / totalQuestions) * 100) : null;
+  const avgRetention =
+    activeFSRSSubjects > 0
+      ? Math.round((retentionSum / activeFSRSSubjects) * 100)
+      : null;
+  const accuracyRate =
+    totalQuestions > 0
+      ? Math.round((correctQuestions / totalQuestions) * 100)
+      : null;
 
   // Hierarchical Subjects List HTML
   const allSubjects = disc.subjects || [];
   const rootSubjects = [];
   const childrenMap = new Map();
 
-  allSubjects.forEach(sub => {
-    if (sub.parentId && allSubjects.some(s => s.id === sub.parentId)) {
+  allSubjects.forEach((sub) => {
+    if (sub.parentId && allSubjects.some((s) => s.id === sub.parentId)) {
       if (!childrenMap.has(sub.parentId)) {
         childrenMap.set(sub.parentId, []);
       }
@@ -84,26 +98,43 @@ export function renderDisciplineDetail(concId, discId) {
   });
 
   rootSubjects.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  childrenMap.forEach(children => {
+  childrenMap.forEach((children) => {
     children.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   });
 
   const subjectsRows = [];
   rootSubjects.forEach((rootSub, rootIdx) => {
-    subjectsRows.push(buildSubjectRowInDiscDetail(conc, disc, rootSub, `${rootIdx + 1}.`, false));
+    subjectsRows.push(
+      buildSubjectRowInDiscDetail(
+        conc,
+        disc,
+        rootSub,
+        `${rootIdx + 1}.`,
+        false,
+      ),
+    );
     const children = childrenMap.get(rootSub.id) || [];
     children.forEach((childSub, childIdx) => {
-      subjectsRows.push(buildSubjectRowInDiscDetail(conc, disc, childSub, `${rootIdx + 1}.${childIdx + 1}`, true));
+      subjectsRows.push(
+        buildSubjectRowInDiscDetail(
+          conc,
+          disc,
+          childSub,
+          `${rootIdx + 1}.${childIdx + 1}`,
+          true,
+        ),
+      );
     });
   });
 
-  const subjectsListHTML = subjectsRows.join('');
+  const subjectsListHTML = subjectsRows.join("");
 
-  const discTagsHeaderHTML = (disc.tags && disc.tags.length > 0)
-    ? `<div class="papirei-tag-list mt10">
-        ${disc.tags.map(tag => `<span class="papirei-tag">🏷️ ${escHtml(tag)}</span>`).join('')}
+  const discTagsHeaderHTML =
+    disc.tags && disc.tags.length > 0
+      ? `<div class="papirei-tag-list mt10">
+        ${disc.tags.map((tag) => `<span class="papirei-tag">🏷️ ${escHtml(tag)}</span>`).join("")}
        </div>`
-    : '';
+      : "";
 
   container.innerHTML = `
     <div class="detail-view-wrapper">
@@ -126,13 +157,13 @@ export function renderDisciplineDetail(concId, discId) {
             <div class="detail-bento-label mb12">
               <span>Identificação da Disciplina</span>
               <span class="pill pill-b1" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:4px 12px;">
-                ${totalSubjects} Assunto${totalSubjects !== 1 ? 's' : ''} no Edital
+                ${totalSubjects} Assunto${totalSubjects !== 1 ? "s" : ""} no Edital
               </span>
             </div>
             <input class="detail-title-input" id="disc-detail-name" value="${escHtml(disc.name)}"
               placeholder="Ex: Direito Constitucional"
               onchange="window.__saveDisciplineField('name', this.value)">
-            ${discTagsHeaderHTML ? `<div class="mt16">${discTagsHeaderHTML}</div>` : ''}
+            ${discTagsHeaderHTML ? `<div class="mt16">${discTagsHeaderHTML}</div>` : ""}
           </div>
           <div class="detail-hero-actions">
             <button class="btn btn-primary" onclick="window.__saveDisciplineAllParams()" style="padding:14px 32px;font-size:14.5px;font-weight:700;border-radius:var(--radius-pill);box-shadow:0 6px 20px rgba(212,148,60,0.35);white-space:nowrap;">
@@ -148,11 +179,11 @@ export function renderDisciplineDetail(concId, discId) {
         <div class="detail-bento-card">
           <div class="detail-bento-label">
             <span>Progresso no Edital</span>
-            <span class="pill ${finishedPct === 100 ? 'pill-done' : 'pill-pending'}" style="font-size:11px;font-weight:700;">${finishedPct}%</span>
+            <span class="pill ${finishedPct === 100 ? "pill-done" : "pill-pending"}" style="font-size:11px;font-weight:700;">${finishedPct}%</span>
           </div>
           <div>
             <div class="detail-bento-value">${finishedSubjects} <span style="font-size:18px;color:var(--text-3);font-weight:500;">/ ${totalSubjects}</span></div>
-            <div class="detail-bento-sub">${finishedSubjects === totalSubjects && totalSubjects > 0 ? 'Todos os assuntos finalizados' : `${totalSubjects - finishedSubjects} restantes para concluir o ciclo`}</div>
+            <div class="detail-bento-sub">${finishedSubjects === totalSubjects && totalSubjects > 0 ? "Todos os assuntos finalizados" : `${totalSubjects - finishedSubjects} restantes para concluir o ciclo`}</div>
           </div>
           <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
             <div style="width:${finishedPct}%;height:100%;background:var(--primary);transition:width 0.3s var(--ease);"></div>
@@ -163,16 +194,16 @@ export function renderDisciplineDetail(concId, discId) {
         <div class="detail-bento-card">
           <div class="detail-bento-label">
             <span>Retenção Estimada (FSRS)</span>
-            ${avgRetention != null ? '<span class="dot-pulse"></span>' : ''}
+            ${avgRetention != null ? '<span class="dot-pulse"></span>' : ""}
           </div>
           <div>
-            <div class="detail-bento-value" style="color:${avgRetention != null ? (avgRetention >= 85 ? 'var(--green-text)' : 'var(--amber-text)') : 'var(--text-3)'};">
-              ${avgRetention != null ? `${avgRetention}%` : '—'}
+            <div class="detail-bento-value" style="color:${avgRetention != null ? (avgRetention >= 85 ? "var(--green-text)" : "var(--amber-text)") : "var(--text-3)"};">
+              ${avgRetention != null ? `${avgRetention}%` : "—"}
             </div>
-            <div class="detail-bento-sub">${avgRetention != null ? (avgRetention >= 85 ? 'Memória biológica consolidada' : 'Revisões recomendadas em breve') : 'Aguardando sessões de revisão'}</div>
+            <div class="detail-bento-sub">${avgRetention != null ? (avgRetention >= 85 ? "Memória biológica consolidada" : "Revisões recomendadas em breve") : "Aguardando sessões de revisão"}</div>
           </div>
           <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
-            <div style="width:${avgRetention || 0}%;height:100%;background:${avgRetention && avgRetention >= 85 ? 'var(--green)' : 'var(--amber)'};transition:width 0.3s var(--ease);"></div>
+            <div style="width:${avgRetention || 0}%;height:100%;background:${avgRetention && avgRetention >= 85 ? "var(--green)" : "var(--amber)"};transition:width 0.3s var(--ease);"></div>
           </div>
         </div>
 
@@ -183,44 +214,66 @@ export function renderDisciplineDetail(concId, discId) {
             <span class="fs11 text-3 fw700 font-mono">${totalQuestions} Qs</span>
           </div>
           <div>
-            <div class="detail-bento-value" style="color:${accuracyRate != null ? (accuracyRate >= 80 ? 'var(--green-text)' : 'var(--amber-text)') : 'var(--text-3)'};">
-              ${accuracyRate != null ? `${accuracyRate}%` : '—'}
+            <div class="detail-bento-value" style="color:${accuracyRate != null ? (accuracyRate >= 80 ? "var(--green-text)" : "var(--amber-text)") : "var(--text-3)"};">
+              ${accuracyRate != null ? `${accuracyRate}%` : "—"}
             </div>
             <div class="detail-bento-sub">${correctQuestions} acertos de ${totalQuestions} resolvidas</div>
           </div>
           <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
-            <div style="width:${accuracyRate || 0}%;height:100%;background:${accuracyRate && accuracyRate >= 80 ? 'var(--green)' : 'var(--amber)'};transition:width 0.3s var(--ease);"></div>
+            <div style="width:${accuracyRate || 0}%;height:100%;background:${accuracyRate && accuracyRate >= 80 ? "var(--green)" : "var(--amber)"};transition:width 0.3s var(--ease);"></div>
           </div>
         </div>
 
-        <!-- 4. Peso no Edital -->
+        <!-- 4. Peso no Edital ou Modo Geral -->
         <div class="detail-bento-card">
-          <div class="detail-bento-label">
-            <span>Peso Estratégico</span>
-            <span class="pill ${disc.isEliminatory ? 'pill-alert' : 'pill-pending'}" style="font-size:10.5px;font-weight:700;text-transform:uppercase;">
-              ${disc.isEliminatory ? 'Eliminatória' : 'Classificatória'}
-            </span>
-          </div>
-          <div>
-            <div class="detail-bento-value" style="color:var(--primary-text);">
-              ${disc.weight ? `${disc.weight}%` : '—'}
+          ${
+            conc.mode === "general"
+              ? `
+            <div class="detail-bento-label">
+              <span>Modo do Grupo</span>
+              <span class="pill pill-b1" style="font-size:10.5px;font-weight:700;text-transform:uppercase;">
+                Geral / Livre
+              </span>
             </div>
-            <div class="detail-bento-sub">${disc.questionCount ? `Previstas: ~${disc.questionCount} questões na prova` : 'Defina o peso para calibrar o score'}</div>
-          </div>
-          <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
-            <div style="width:${Math.min(Number(disc.weight) || 0, 100)}%;height:100%;background:var(--primary-text);transition:width 0.3s var(--ease);"></div>
-          </div>
+            <div>
+              <div class="detail-bento-value" style="color:var(--b1-text);font-size:22px;">
+                FSRS Biológico
+              </div>
+              <div class="detail-bento-sub">Prioridades baseadas em esquecimento e desempenho real</div>
+            </div>
+            <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
+              <div style="width:100%;height:100%;background:var(--b1);transition:width 0.3s var(--ease);"></div>
+            </div>
+          `
+              : `
+            <div class="detail-bento-label">
+              <span>Peso Estratégico</span>
+              <span class="pill ${disc.isEliminatory ? "pill-alert" : "pill-pending"}" style="font-size:10.5px;font-weight:700;text-transform:uppercase;">
+                ${disc.isEliminatory ? "Eliminatória" : "Classificatória"}
+              </span>
+            </div>
+            <div>
+              <div class="detail-bento-value" style="color:var(--primary-text);">
+                ${disc.weight ? `${disc.weight}%` : "—"}
+              </div>
+              <div class="detail-bento-sub">${disc.questionCount ? `Previstas: ~${disc.questionCount} questões na prova` : "Defina o peso para calibrar o score"}</div>
+            </div>
+            <div class="progress-bar mt16" style="height:6px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;">
+              <div style="width:${Math.min(Number(disc.weight) || 0, 100)}%;height:100%;background:var(--primary-text);transition:width 0.3s var(--ease);"></div>
+            </div>
+          `
+          }
         </div>
       </div>
 
       <!-- Floating Segmented Controls -->
       <div class="flex items-center justify-between gap20 mb36 flex-wrap">
         <div class="detail-segmented-nav">
-          <button class="detail-segmented-btn ${activeDiscTab === 'params' ? 'active' : ''}"
+          <button class="detail-segmented-btn ${activeDiscTab === "params" ? "active" : ""}"
             onclick="window.__setDisciplineTab('params')">
             ⚙️ Parâmetros Estratégicos
           </button>
-          <button class="detail-segmented-btn ${activeDiscTab === 'subjects' ? 'active' : ''}"
+          <button class="detail-segmented-btn ${activeDiscTab === "subjects" ? "active" : ""}"
             onclick="window.__setDisciplineTab('subjects')">
             📑 Assuntos e Subtópicos (${totalSubjects})
           </button>
@@ -228,7 +281,7 @@ export function renderDisciplineDetail(concId, discId) {
       </div>
 
       <!-- TAB 1: PARÂMETROS ESTRATÉGICOS -->
-      <div id="disc-tab-params" style="display:${activeDiscTab === 'params' ? 'block' : 'none'};">
+      <div id="disc-tab-params" style="display:${activeDiscTab === "params" ? "block" : "none"};">
         <div class="detail-section-card">
           <div class="detail-section-title">
             <span>⚙️ Parâmetros Estratégicos de Estudo & Revisão</span>
@@ -238,27 +291,50 @@ export function renderDisciplineDetail(concId, discId) {
           </p>
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:36px 32px;">
-            <!-- Peso na Prova -->
-            <div class="form-group mb0">
-              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                <span>⚖️ Peso na Prova / Edital (%)</span>
-                <span class="text-3 fw500 font-mono fs12">0 a 100%</span>
-              </label>
-              <input class="detail-input-field" type="number" id="disc-param-weight" min="0" max="100" step="0.5"
-                value="${disc.weight}" placeholder="Ex: 15 (representa 15% dos pontos)">
-              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">Proporção estimada da pontuação total que esta matéria representa no edital.</span>
-            </div>
+            <!-- Peso na Prova e Quantidade de Questões (Apenas em Modo Concurso) -->
+            ${
+              conc.mode === "general"
+                ? `
+              <div class="form-group mb0" style="grid-column:1 / -1;">
+                <div style="background:rgba(130,170,255,0.06);border:1px solid rgba(130,170,255,0.2);border-radius:var(--radius-lg);padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+                  <div>
+                    <div style="font-weight:700;font-size:13.5px;color:var(--b1-text);margin-bottom:4px;">
+                      📚 Grupo em Modo Geral / Livre (Sem Edital)
+                    </div>
+                    <div style="font-size:12px;color:var(--text-2);line-height:1.4;">
+                      Neste modo, o Osíris calcula o score de revisão combinando 60% de urgência biológica FSRS e 40% de dificuldade. Pesos e estimativas de prova não são exigidos.
+                    </div>
+                  </div>
+                  <button class="btn btn-xs btn-ghost" onclick="window.__discOpenEditModeModal('${conc.id}')" style="border:1px solid rgba(130,170,255,0.35);color:var(--b1-text);padding:5px 12px;border-radius:var(--radius-pill);font-weight:700;">
+                    ⚙️ Alterar Modo do Grupo
+                  </button>
+                </div>
+              </div>
+            `
+                : `
+              <!-- Peso na Prova -->
+              <div class="form-group mb0">
+                <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                  <span>⚖️ Peso na Prova / Edital (%)</span>
+                  <span class="text-3 fw500 font-mono fs12">0 a 100%</span>
+                </label>
+                <input class="detail-input-field" type="number" id="disc-param-weight" min="0" max="100" step="0.5"
+                  value="${disc.weight}" placeholder="Ex: 15 (representa 15% dos pontos)">
+                <span class="fs12 text-3 mt8 block" style="line-height:1.5;">Proporção estimada da pontuação total que esta matéria representa no edital.</span>
+              </div>
 
-            <!-- Quantidade Prevista de Questões -->
-            <div class="form-group mb0">
-              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                <span>🔢 Quantidade Prevista de Questões</span>
-                <span class="text-3 fw500 font-mono fs12">Estimativa</span>
-              </label>
-              <input class="detail-input-field" type="number" id="disc-param-qcount" min="0" step="1"
-                value="${disc.questionCount}" placeholder="Ex: 20 questões na prova">
-              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">Número esperado de itens desta matéria na prova do seu concurso.</span>
-            </div>
+              <!-- Quantidade Prevista de Questões -->
+              <div class="form-group mb0">
+                <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                  <span>🔢 Quantidade Prevista de Questões</span>
+                  <span class="text-3 fw500 font-mono fs12">Estimativa</span>
+                </label>
+                <input class="detail-input-field" type="number" id="disc-param-qcount" min="0" step="1"
+                  value="${disc.questionCount}" placeholder="Ex: 20 questões na prova">
+                <span class="fs12 text-3 mt8 block" style="line-height:1.5;">Número esperado de itens desta matéria na prova do seu concurso.</span>
+              </div>
+            `
+            }
 
             <!-- Afinidade Inicial -->
             <div class="form-group mb0">
@@ -266,10 +342,10 @@ export function renderDisciplineDetail(concId, discId) {
                 🎯 Afinidade Inicial / Domínio Prévio
               </label>
               <select class="detail-input-field" id="disc-param-difficulty">
-                <option value="easy" ${disc.difficultyBaseline === 'easy' ? 'selected' : ''}>🟢 Fácil (Boa base teórica / alta facilidade)</option>
-                <option value="medium" ${disc.difficultyBaseline === 'medium' || !disc.difficultyBaseline ? 'selected' : ''}>🟡 Média (Domínio intermediário)</option>
-                <option value="hard" ${disc.difficultyBaseline === 'hard' ? 'selected' : ''}>🟠 Difícil (Conteúdo complexo / pouca base)</option>
-                <option value="very_hard" ${disc.difficultyBaseline === 'very_hard' ? 'selected' : ''}>🔴 Muito Difícil (Ponto fraco crítico)</option>
+                <option value="easy" ${disc.difficultyBaseline === "easy" ? "selected" : ""}>🟢 Fácil (Boa base teórica / alta facilidade)</option>
+                <option value="medium" ${disc.difficultyBaseline === "medium" || !disc.difficultyBaseline ? "selected" : ""}>🟡 Média (Domínio intermediário)</option>
+                <option value="hard" ${disc.difficultyBaseline === "hard" ? "selected" : ""}>🟠 Difícil (Conteúdo complexo / pouca base)</option>
+                <option value="very_hard" ${disc.difficultyBaseline === "very_hard" ? "selected" : ""}>🔴 Muito Difícil (Ponto fraco crítico)</option>
               </select>
               <span class="fs12 text-3 mt8 block" style="line-height:1.5;">Ponto de partida da dificuldade no algoritmo antes de acumular questões.</span>
             </div>
@@ -280,14 +356,18 @@ export function renderDisciplineDetail(concId, discId) {
                 🏷️ Tags da Disciplina
               </label>
               <div class="tag-chips-container" id="disc-param-tags-box" onclick="document.getElementById('disc-param-tags-input')?.focus()">
-                ${(disc.tags || []).map((t, ti) => `
+                ${(disc.tags || [])
+                  .map(
+                    (t, ti) => `
                   <span class="tag-chip">
                     🏷️ ${escHtml(t)}
                     <span class="tag-chip-remove" onclick="event.stopPropagation(); window.__removeDisciplineTag(${ti})" title="Remover tag">✕</span>
                   </span>
-                `).join('')}
+                `,
+                  )
+                  .join("")}
                 <input class="tag-chip-input" id="disc-param-tags-input"
-                  placeholder="${(disc.tags || []).length === 0 ? 'Adicione tags (ex: Jurídica, Básica) e tecle Enter' : 'Adicionar tag...'}"
+                  placeholder="${(disc.tags || []).length === 0 ? "Adicione tags (ex: Jurídica, Básica) e tecle Enter" : "Adicionar tag..."}"
                   onkeydown="window.__handleDisciplineTagInputKey(event)">
               </div>
               <span class="fs12 text-3 mt8 block" style="line-height:1.5;">Palavras-chave para organizar suas disciplinas no painel e na revisão.</span>
@@ -329,7 +409,7 @@ export function renderDisciplineDetail(concId, discId) {
                 </div>
               </div>
               <label class="custom-switch-label">
-                <input type="checkbox" id="disc-param-eliminatory" ${disc.isEliminatory ? 'checked' : ''} class="custom-switch-input">
+                <input type="checkbox" id="disc-param-eliminatory" ${disc.isEliminatory ? "checked" : ""} class="custom-switch-input">
                 <span class="custom-switch-slider"></span>
               </label>
             </div>
@@ -345,7 +425,7 @@ export function renderDisciplineDetail(concId, discId) {
       </div>
 
       <!-- TAB 2: LISTA HIERÁRQUICA DE ASSUNTOS -->
-      <div id="disc-tab-subjects" style="display:${activeDiscTab === 'subjects' ? 'block' : 'none'};">
+      <div id="disc-tab-subjects" style="display:${activeDiscTab === "subjects" ? "block" : "none"};">
         <div class="detail-section-card">
           <div class="flex items-center justify-between gap20 flex-wrap mb36 pb20" style="border-bottom: 1px solid rgba(255,255,255,0.07);">
             <div>
@@ -358,7 +438,9 @@ export function renderDisciplineDetail(concId, discId) {
           </div>
 
           <div class="disc-detail-subjects-container">
-            ${subjectsListHTML || `
+            ${
+              subjectsListHTML ||
+              `
               <div class="text-center p48 text-3">
                 <div class="fs40 mb14">📑</div>
                 <p class="fs16 mb16 font-semibold" style="color:var(--text);">Nenhum assunto cadastrado nesta disciplina.</p>
@@ -367,7 +449,8 @@ export function renderDisciplineDetail(concId, discId) {
                   + Cadastrar Primeiro Assunto
                 </button>
               </div>
-            `}
+            `
+            }
           </div>
         </div>
       </div>
@@ -385,14 +468,14 @@ function registerDisciplineDetailHandlers() {
 
   window.__goBackFromDiscipline = () => {
     if (window.__nav) {
-      window.__nav('disciplinas');
+      window.__nav("disciplinas");
     }
   };
 
   window.__removeDisciplineTag = (tagIndex) => {
     const conc = getConcursoById(currentContext.concId);
     if (!conc) return;
-    const disc = conc.disciplines?.find(d => d.id === currentContext.discId);
+    const disc = conc.disciplines?.find((d) => d.id === currentContext.discId);
     if (!disc || !disc.tags) return;
     disc.tags.splice(tagIndex, 1);
     persist();
@@ -401,14 +484,16 @@ function registerDisciplineDetailHandlers() {
   };
 
   window.__handleDisciplineTagInputKey = (e) => {
-    if (e.key === 'Enter' || e.key === ',') {
+    if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
       const input = e.target;
-      const rawVal = input.value.trim().replace(/,/g, '');
+      const rawVal = input.value.trim().replace(/,/g, "");
       if (rawVal) {
         const conc = getConcursoById(currentContext.concId);
         if (!conc) return;
-        const disc = conc.disciplines?.find(d => d.id === currentContext.discId);
+        const disc = conc.disciplines?.find(
+          (d) => d.id === currentContext.discId,
+        );
         if (!disc) return;
         if (!disc.tags) disc.tags = [];
         if (!disc.tags.includes(rawVal)) {
@@ -417,7 +502,7 @@ function registerDisciplineDetailHandlers() {
           renderDisciplineDetail(currentContext.concId, currentContext.discId);
           renderSidebar();
         } else {
-          input.value = '';
+          input.value = "";
         }
       }
     }
@@ -426,7 +511,7 @@ function registerDisciplineDetailHandlers() {
   window.__saveDisciplineField = (field, value) => {
     const conc = getConcursoById(currentContext.concId);
     if (!conc) return;
-    const disc = conc.disciplines?.find(d => d.id === currentContext.discId);
+    const disc = conc.disciplines?.find((d) => d.id === currentContext.discId);
     if (!disc) return;
     disc[field] = value;
     persist();
@@ -436,28 +521,45 @@ function registerDisciplineDetailHandlers() {
   window.__saveDisciplineAllParams = () => {
     const conc = getConcursoById(currentContext.concId);
     if (!conc) return;
-    const disc = conc.disciplines?.find(d => d.id === currentContext.discId);
+    const disc = conc.disciplines?.find((d) => d.id === currentContext.discId);
     if (!disc) return;
 
-    const nameVal = document.getElementById('disc-detail-name')?.value?.trim();
+    const nameVal = document.getElementById("disc-detail-name")?.value?.trim();
     if (nameVal) disc.name = nameVal;
 
-    const weightVal = parseFloat(document.getElementById('disc-param-weight')?.value);
+    const weightVal = parseFloat(
+      document.getElementById("disc-param-weight")?.value,
+    );
     disc.weight = !isNaN(weightVal) ? weightVal : null;
 
-    const qCountVal = parseInt(document.getElementById('disc-param-qcount')?.value, 10);
+    const qCountVal = parseInt(
+      document.getElementById("disc-param-qcount")?.value,
+      10,
+    );
     disc.questionCount = !isNaN(qCountVal) ? qCountVal : null;
 
-    disc.difficultyBaseline = document.getElementById('disc-param-difficulty')?.value || 'medium';
+    disc.difficultyBaseline =
+      document.getElementById("disc-param-difficulty")?.value || "medium";
 
-    const remainingTag = document.getElementById('disc-param-tags-input')?.value?.trim().replace(/,/g, '');
+    const remainingTag = document
+      .getElementById("disc-param-tags-input")
+      ?.value?.trim()
+      .replace(/,/g, "");
     if (remainingTag && !disc.tags.includes(remainingTag)) {
       disc.tags.push(remainingTag);
     }
 
-    disc.theoryTimeMin = parseInt(document.getElementById('disc-param-theory-time')?.value, 10) || 90;
-    disc.questionsTimeMin = parseInt(document.getElementById('disc-param-questions-time')?.value, 10) || 90;
-    disc.isEliminatory = Boolean(document.getElementById('disc-param-eliminatory')?.checked);
+    disc.theoryTimeMin =
+      parseInt(document.getElementById("disc-param-theory-time")?.value, 10) ||
+      90;
+    disc.questionsTimeMin =
+      parseInt(
+        document.getElementById("disc-param-questions-time")?.value,
+        10,
+      ) || 90;
+    disc.isEliminatory = Boolean(
+      document.getElementById("disc-param-eliminatory")?.checked,
+    );
 
     persist();
     renderDisciplineDetail(currentContext.concId, currentContext.discId);
@@ -468,13 +570,13 @@ function registerDisciplineDetailHandlers() {
   window.__discAddSubjectToCurrentDiscipline = () => {
     const conc = getConcursoById(currentContext.concId);
     if (!conc) return;
-    const disc = conc.disciplines?.find(d => d.id === currentContext.discId);
+    const disc = conc.disciplines?.find((d) => d.id === currentContext.discId);
     if (!disc) return;
     if (!disc.subjects) disc.subjects = [];
 
     const order = disc.subjects.length;
     const newSub = {
-      id: 'sub_' + genId(),
+      id: "sub_" + genId(),
       name: `Novo Assunto ${order + 1}`,
       order,
       studiedDates: [],
@@ -498,48 +600,53 @@ function registerDisciplineDetailHandlers() {
         totalQuestions: 0,
         correctQuestions: 0,
         errorRate: 0.0,
-        lastStudiedType: 'theory',
+        lastStudiedType: "theory",
       },
     };
 
     disc.subjects.push(newSub);
     persist();
     renderDisciplineDetail(currentContext.concId, currentContext.discId);
-    toast('Assunto adicionado');
+    toast("Assunto adicionado");
   };
 }
 
 function buildSubjectRowInDiscDetail(conc, disc, sub, numberLabel, isSubtopic) {
   const isFinished = Boolean(sub.finished);
-  const rVal = sub.fsrs && sub.fsrs.stability > 0 ? Math.round(computeRetrievabilityToday(sub.fsrs) * 100) : null;
-  const rBadge = rVal != null
-    ? `<span class="pill ${rVal >= 90 ? 'pill-done' : rVal >= 80 ? 'pill-pending' : 'pill-alert'}" style="font-size:11px;font-weight:700;padding:4px 10px;">🧠 Retenção: ${rVal}%</span>`
-    : `<span class="pill" style="font-size:11px;color:var(--text-3);padding:4px 10px;">Sem revisões</span>`;
+  const rVal =
+    sub.fsrs && sub.fsrs.stability > 0
+      ? Math.round(computeRetrievabilityToday(sub.fsrs) * 100)
+      : null;
+  const rBadge =
+    rVal != null
+      ? `<span class="pill ${rVal >= 90 ? "pill-done" : rVal >= 80 ? "pill-pending" : "pill-alert"}" style="font-size:11px;font-weight:700;padding:4px 10px;">🧠 Retenção: ${rVal}%</span>`
+      : `<span class="pill" style="font-size:11px;color:var(--text-3);padding:4px 10px;">Sem revisões</span>`;
 
-  const subTagsHTML = (sub.tags && sub.tags.length > 0)
-    ? `<div class="papirei-tag-list mt4">
-        ${sub.tags.map(t => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join('')}
+  const subTagsHTML =
+    sub.tags && sub.tags.length > 0
+      ? `<div class="papirei-tag-list mt4">
+        ${sub.tags.map((t) => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join("")}
        </div>`
-    : '';
+      : "";
 
   return `
     <div class="disc-detail-subject-row" onclick="window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'discipline')"
-      style="padding:14px 20px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;border-radius:var(--radius);background:rgba(255,255,255,${isSubtopic ? '0.015' : '0.025'});border:1px solid var(--border);cursor:pointer;transition:all 0.15s ease;${isSubtopic ? 'margin-left:28px;' : ''}">
+      style="padding:14px 20px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;border-radius:var(--radius);background:rgba(255,255,255,${isSubtopic ? "0.015" : "0.025"});border:1px solid var(--border);cursor:pointer;transition:all 0.15s ease;${isSubtopic ? "margin-left:28px;" : ""}">
       <div class="flex items-center gap14" style="flex:1;min-width:0;">
-        ${isSubtopic ? '<span style="color:var(--text-3);font-size:13px;">↳</span>' : ''}
+        ${isSubtopic ? '<span style="color:var(--text-3);font-size:13px;">↳</span>' : ""}
         <span class="fs13 text-3 fw700" style="font-family:var(--font-mono);min-width:32px;">${numberLabel}</span>
         <div style="flex:1;min-width:0;">
           <div class="flex items-center gap8">
-            <span class="fs15 fw600 text-truncate" style="color:var(--text);">${escHtml(sub.name || 'Assunto sem nome')}</span>
-            ${isSubtopic ? '<span class="pill pill-pending" style="font-size:10px;padding:2px 6px;">Subtópico</span>' : ''}
+            <span class="fs15 fw600 text-truncate" style="color:var(--text);">${escHtml(sub.name || "Assunto sem nome")}</span>
+            ${isSubtopic ? '<span class="pill pill-pending" style="font-size:10px;padding:2px 6px;">Subtópico</span>' : ""}
           </div>
           ${subTagsHTML}
         </div>
       </div>
       <div class="flex items-center gap12 flex-shrink-0" onclick="event.stopPropagation()">
         ${rBadge}
-        <span class="pill ${isFinished ? 'pill-done' : 'pill-pending'}" style="font-size:11px;text-transform:uppercase;font-weight:700;padding:4px 10px;">
-          ${isFinished ? '✓ Finalizado' : 'Em Aberto'}
+        <span class="pill ${isFinished ? "pill-done" : "pill-pending"}" style="font-size:11px;text-transform:uppercase;font-weight:700;padding:4px 10px;">
+          ${isFinished ? "✓ Finalizado" : "Em Aberto"}
         </span>
         <button class="btn btn-xs btn-ghost" onclick="window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'discipline')" title="Ver dashboard deste item" style="font-weight:600;color:var(--primary-text);padding:5px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
           Dashboard ↗
@@ -550,6 +657,10 @@ function buildSubjectRowInDiscDetail(conc, disc, sub, numberLabel, isSubtopic) {
 }
 
 function escHtml(str) {
-  if (!str) return '';
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }

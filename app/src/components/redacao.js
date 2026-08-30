@@ -2,34 +2,37 @@
    PAPIREI — Redação
    ═══════════════════════════════════════════════ */
 
-import { S, persist } from '../state.js';
-import { openModal, closeModal, toast, confirmDialog } from './modal.js';
+import { S, persist } from "../state.js";
+import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 
 export function renderRedacao() {
-  const container = document.getElementById('page-redacao');
+  const container = document.getElementById("page-redacao");
   if (!container) return;
 
   const sessions = S.redacaoSessions || [];
   const total = sessions.length;
 
   function getRelativeDate(dateStr) {
-    if (!dateStr) return '—';
-    const d = new Date(dateStr + 'T12:00:00');
+    if (!dateStr) return "—";
+    const d = new Date(dateStr + "T12:00:00");
     const diff = Math.floor((new Date() - d) / (1000 * 60 * 60 * 24));
-    if (diff === 0) return 'hoje';
-    if (diff === 1) return 'ontem';
-    if (diff < 7) return diff + 'd atrás';
-    return Math.floor(diff / 7) + 'sem atrás';
+    if (diff === 0) return "hoje";
+    if (diff === 1) return "ontem";
+    if (diff < 7) return diff + "d atrás";
+    return Math.floor(diff / 7) + "sem atrás";
   }
 
   function getNextSunday() {
     const d = new Date();
     const dow = d.getDay();
-    if (dow === 0) return 'hoje!';
+    if (dow === 0) return "hoje!";
     const diff = 7 - dow;
     const next = new Date(d);
     next.setDate(d.getDate() + diff);
-    return next.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    return next.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+    });
   }
 
   const lastSession = total > 0 ? sessions[sessions.length - 1] : null;
@@ -42,8 +45,8 @@ export function renderRedacao() {
     </div>
     <div class="stat-card">
       <div class="stat-label">última sessão</div>
-      <div class="stat-value">${lastSession ? getRelativeDate(lastSession.date) : '—'}</div>
-      <div class="stat-sub">${lastSession ? lastSession.date : 'nenhuma ainda'}</div>
+      <div class="stat-value">${lastSession ? getRelativeDate(lastSession.date) : "—"}</div>
+      <div class="stat-sub">${lastSession ? lastSession.date : "nenhuma ainda"}</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">próxima sessão</div>
@@ -54,20 +57,24 @@ export function renderRedacao() {
 
   let listHTML;
   if (!sessions.length) {
-    listHTML = '<div class="empty-state"><div class="empty-icon">✍</div><div class="empty-text">Nenhuma sessão de redação registrada.</div></div>';
+    listHTML =
+      '<div class="empty-state"><div class="empty-icon">✍</div><div class="empty-text">Nenhuma sessão de redação registrada.</div></div>';
   } else {
-    listHTML = [...sessions].reverse().map((s, i) => {
-      const origIdx = sessions.length - 1 - i;
-      return `<div class="disc-row">
+    listHTML = [...sessions]
+      .reverse()
+      .map((s, i) => {
+        const origIdx = sessions.length - 1 - i;
+        return `<div class="disc-row">
         <span class="pill pill-red">Dom</span>
         <div style="flex:1">
           <div class="disc-name">${s.date}</div>
-          <div class="disc-subject">${s.tema || '(sem tema registrado)'}</div>
+          <div class="disc-subject">${s.tema || "(sem tema registrado)"}</div>
         </div>
-        <span class="pill ${s.nota ? 'pill-active' : 'pill-pending'}">${s.nota ? 'nota: ' + s.nota : 'sem nota'}</span>
+        <span class="pill ${s.nota ? "pill-active" : "pill-pending"}">${s.nota ? "nota: " + s.nota : "sem nota"}</span>
         <button class="errata-delete" onclick="window.__deleteRedacao(${origIdx})" title="Remover">✕</button>
       </div>`;
-    }).join('');
+      })
+      .join("");
   }
 
   container.innerHTML = `
@@ -91,7 +98,7 @@ export function renderRedacao() {
 
   window.__openRedacaoModal = () => {
     const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     openModal(`
       <div class="modal-title">Registrar sessão de redação</div>
       <div class="modal-sub">Domingo — sessão fixa de redação</div>
@@ -117,19 +124,22 @@ export function renderRedacao() {
   window.__closeModal = closeModal;
 
   window.__saveRedacao = () => {
-    const date = document.getElementById('r-date').value;
-    const tema = document.getElementById('r-tema').value;
-    const nota = document.getElementById('r-nota').value;
+    const date = document.getElementById("r-date").value;
+    const tema = document.getElementById("r-tema").value;
+    const nota = document.getElementById("r-nota").value;
     if (!date) return;
     S.redacaoSessions.push({ date, tema, nota });
     persist();
     closeModal();
     renderRedacao();
-    toast('Sessão de redação registrada!');
+    toast("Sessão de redação registrada!");
   };
 
   window.__deleteRedacao = async (idx) => {
-    const ok = await confirmDialog('Remover sessão?', 'Esta ação não pode ser desfeita.');
+    const ok = await confirmDialog(
+      "Remover sessão?",
+      "Esta ação não pode ser desfeita.",
+    );
     if (!ok) return;
     S.redacaoSessions.splice(idx, 1);
     persist();

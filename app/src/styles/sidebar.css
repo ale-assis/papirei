@@ -24,7 +24,7 @@
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.6);
+  background: rgba(0, 0, 0, 0.6);
   z-index: 40;
   backdrop-filter: blur(4px);
 }
@@ -127,7 +127,9 @@
   line-height: 1;
 }
 
-.nav-item.active .nav-icon { opacity: 1; }
+.nav-item.active .nav-icon {
+  opacity: 1;
+}
 
 .nav-badge {
   margin-left: auto;
@@ -140,9 +142,18 @@
   color: var(--b1-text);
 }
 
-.nav-badge.b2 { background: var(--b2-bg); color: var(--b2-text); }
-.nav-badge.b3 { background: var(--b3-bg); color: var(--b3-text); }
-.nav-badge.b4 { background: var(--b4-bg); color: var(--b4-text); }
+.nav-badge.b2 {
+  background: var(--b2-bg);
+  color: var(--b2-text);
+}
+.nav-badge.b3 {
+  background: var(--b3-bg);
+  color: var(--b3-text);
+}
+.nav-badge.b4 {
+  background: var(--b4-bg);
+  color: var(--b4-text);
+}
 
 /* ── Footer ── */
 .sidebar-footer {

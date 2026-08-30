@@ -2,22 +2,42 @@
    PAPIREI — Configurações
    ═══════════════════════════════════════════════ */
 
-import { S, persist, resetState, replaceState, genId, getBlockColor, exportData, importData, getBlockDisciplineCount } from '../state.js';
-import { chooseBackupFolder, reconnectBackupFolder, disconnectBackup, downloadBackup, getBackupStatus } from '../backup.js';
-import { renderSidebar } from './sidebar.js';
-import { openModal, closeModal, toast, confirmDialog } from './modal.js';
-import { navigate } from '../router.js';
+import {
+  S,
+  persist,
+  resetState,
+  replaceState,
+  genId,
+  getBlockColor,
+  exportData,
+  importData,
+  getBlockDisciplineCount,
+} from "../state.js";
+import {
+  chooseBackupFolder,
+  reconnectBackupFolder,
+  disconnectBackup,
+  downloadBackup,
+  getBackupStatus,
+} from "../backup.js";
+import { renderSidebar } from "./sidebar.js";
+import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
+import { navigate } from "../router.js";
 
 // Emit event for main.js to re-init pages (avoids circular import)
 function emitBlocksChanged() {
-  window.dispatchEvent(new CustomEvent('papirei:blocks-changed'));
+  window.dispatchEvent(new CustomEvent("papirei:blocks-changed"));
 }
 
 export function renderConfig() {
-  const container = document.getElementById('page-config');
+  const container = document.getElementById("page-config");
   if (!container) return;
 
-  const modeMap = { '2por1': '2 disc./dia', '1por1': '1 disc./dia', 'continuo': 'Contínuo' };
+  const modeMap = {
+    "2por1": "2 disc./dia",
+    "1por1": "1 disc./dia",
+    continuo: "Contínuo",
+  };
 
   container.innerHTML = `
     <div class="animate-float-in">
@@ -43,9 +63,9 @@ export function renderConfig() {
         <div class="card-header">Modo de estudo padrão</div>
         <div class="card-body">
           <div class="toggle-wrap mb12">
-            <button class="toggle-opt ${S.weekMode === '2por1' ? 'active' : ''}" onclick="window.__setCfgMode('2por1')">2 disc./dia</button>
-            <button class="toggle-opt ${S.weekMode === '1por1' ? 'active' : ''}" onclick="window.__setCfgMode('1por1')">1 disc./dia</button>
-            <button class="toggle-opt ${S.weekMode === 'continuo' ? 'active' : ''}" onclick="window.__setCfgMode('continuo')">Contínuo</button>
+            <button class="toggle-opt ${S.weekMode === "2por1" ? "active" : ""}" onclick="window.__setCfgMode('2por1')">2 disc./dia</button>
+            <button class="toggle-opt ${S.weekMode === "1por1" ? "active" : ""}" onclick="window.__setCfgMode('1por1')">1 disc./dia</button>
+            <button class="toggle-opt ${S.weekMode === "continuo" ? "active" : ""}" onclick="window.__setCfgMode('continuo')">Contínuo</button>
           </div>
           <p class="fs12 text-2">Define o padrão de rodízio entre as disciplinas.</p>
         </div>
@@ -56,9 +76,15 @@ export function renderConfig() {
         <div class="card-header">Bloco ativo</div>
         <div class="card-body">
           <div class="toggle-wrap mb12">
-            ${S.blocks.map((b, i) => `
-              <button class="toggle-opt ${S.activeBlock === i ? 'active' : ''}" onclick="window.__setActiveBlock(${i})">${escHtml(b.name)}</button>
-            `).join('') || '<span class="fs12 text-3">Nenhum bloco criado</span>'}
+            ${S.blocks
+      .map(
+        (b, i) => `
+              <button class="toggle-opt ${S.activeBlock === i ? "active" : ""}" onclick="window.__setActiveBlock(${i})">${escHtml(b.name)}</button>
+            `,
+      )
+      .join("") ||
+    '<span class="fs12 text-3">Nenhum bloco criado</span>'
+    }
           </div>
           <p class="fs12 text-2">Define qual bloco está sendo estudado no momento.</p>
         </div>
@@ -132,42 +158,43 @@ export function renderConfig() {
   };
 
   window.__saveCfgTime = () => {
-    S.cfgTeoria = parseInt(document.getElementById('cfg-teoria')?.value) || 90;
-    S.cfgQuestoes = parseInt(document.getElementById('cfg-questoes')?.value) || 90;
+    S.cfgTeoria = parseInt(document.getElementById("cfg-teoria")?.value) || 90;
+    S.cfgQuestoes =
+      parseInt(document.getElementById("cfg-questoes")?.value) || 90;
     persist();
   };
 
   // ── Data handlers ──
   window.__exportData = () => {
     exportData();
-    toast('Dados exportados com sucesso!');
+    toast("Dados exportados com sucesso!");
   };
 
   window.__importData = async (file) => {
     if (!file) return;
     try {
       await importData(file);
-      toast('Dados importados com sucesso!');
+      toast("Dados importados com sucesso!");
       renderSidebar();
       emitBlocksChanged();
-      navigate('config');
+      navigate("config");
     } catch (err) {
-      toast(err.message, 'error');
+      toast(err.message, "error");
     }
   };
 
   window.__resetAll = async () => {
     const ok = await confirmDialog(
-      'Resetar todos os dados?',
-      'Todos os grupos, blocos, disciplinas, sessões e histórico de estudos serão apagados permanentemente. Esta ação não pode ser desfeita.'
+      "Resetar todos os dados?",
+      "Todos os grupos, blocos, disciplinas, sessões e histórico de estudos serão apagados permanentemente. Esta ação não pode ser desfeita.",
     );
     if (!ok) return;
     const fresh = resetState();
     replaceState(fresh);
     renderSidebar();
     emitBlocksChanged();
-    navigate('dashboard');
-    toast('Todos os dados foram resetados.');
+    navigate("dashboard");
+    toast("Todos os dados foram resetados.");
   };
 
   // ── Backup handlers ──
@@ -176,10 +203,10 @@ export function renderConfig() {
     if (result.success) {
       toast(`Backup conectado à pasta "${result.folderName}"! 📦`);
       _refreshBackupUI();
-    } else if (result.reason === 'cancelled') {
+    } else if (result.reason === "cancelled") {
       // User cancelled, do nothing
     } else {
-      toast('Não foi possível conectar a pasta de backup.', 'error');
+      toast("Não foi possível conectar a pasta de backup.", "error");
     }
   };
 
@@ -189,41 +216,48 @@ export function renderConfig() {
       toast(`Backup reconectado à pasta "${result.folderName}"! 📦`);
       _refreshBackupUI();
     } else {
-      toast('Não foi possível reconectar. Tente escolher a pasta novamente.', 'error');
+      toast(
+        "Não foi possível reconectar. Tente escolher a pasta novamente.",
+        "error",
+      );
     }
   };
 
   window.__backupDisconnect = async () => {
     const ok = await confirmDialog(
-      'Desconectar backup automático?',
-      'O backup automático em arquivo será desativado. Seus dados continuam salvos no navegador e no IndexedDB.'
+      "Desconectar backup automático?",
+      "O backup automático em arquivo será desativado. Seus dados continuam salvos no navegador e no IndexedDB.",
     );
     if (!ok) return;
     await disconnectBackup();
-    toast('Backup desconectado.');
+    toast("Backup desconectado.");
     _refreshBackupUI();
   };
 
   window.__backupDownload = () => {
     downloadBackup();
-    toast('Backup baixado com sucesso! 📦');
+    toast("Backup baixado com sucesso! 📦");
     _refreshBackupUI();
   };
 }
 
 function escHtml(str) {
-  if (!str) return '';
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  if (!str) return "";
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function _buildBackupUI() {
   const status = getBackupStatus();
 
   const lastTime = status.lastBackupTime
-    ? new Date(status.lastBackupTime).toLocaleString('pt-BR')
-    : (S.backupSettings?.lastBackupTime
-      ? new Date(S.backupSettings.lastBackupTime).toLocaleString('pt-BR')
-      : 'Nunca');
+    ? new Date(status.lastBackupTime).toLocaleString("pt-BR")
+    : S.backupSettings?.lastBackupTime
+      ? new Date(S.backupSettings.lastBackupTime).toLocaleString("pt-BR")
+      : "Nunca";
 
   if (status.hasFileSystemAPI) {
     // Chrome/Edge: Full File System Access API support
@@ -238,7 +272,7 @@ function _buildBackupUI() {
         </div>
         <div class="backup-info">
           <div class="fs12 text-2">Último backup: <strong>${lastTime}</strong></div>
-          ${status.hasPendingChanges ? '<div class="fs11" style="color:var(--amber-text)">Alterações pendentes (serão salvas em breve)</div>' : ''}
+          ${status.hasPendingChanges ? '<div class="fs11" style="color:var(--amber-text)">Alterações pendentes (serão salvas em breve)</div>' : ""}
           <div class="fs11 text-3">Backups realizados nesta sessão: ${status.backupCount}</div>
         </div>
         <div class="flex gap8 flex-wrap mt8">
@@ -304,6 +338,6 @@ function _buildBackupUI() {
 }
 
 function _refreshBackupUI() {
-  const body = document.getElementById('backup-settings-body');
+  const body = document.getElementById("backup-settings-body");
   if (body) body.innerHTML = _buildBackupUI();
 }

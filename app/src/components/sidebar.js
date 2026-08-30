@@ -2,26 +2,36 @@
    PAPIREI — Sidebar
    ═══════════════════════════════════════════════ */
 
-import { S, getDiscCompletedCount, getActiveConcursos, getBlockDisciplineCount } from '../state.js';
-import { navigate } from '../router.js';
+import {
+  S,
+  getDiscCompletedCount,
+  getActiveConcursos,
+  getBlockDisciplineCount,
+} from "../state.js";
+import { navigate } from "../router.js";
 
 export function renderSidebar() {
-  const sidebar = document.getElementById('sidebar');
+  const sidebar = document.getElementById("sidebar");
   const now = new Date();
-  const dateStr = now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' });
+  const dateStr = now.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+  });
 
   const activeBlock = S.blocks[S.activeBlock];
-  const currentCycle = activeBlock ? activeBlock.cycle : '—';
+  const currentCycle = activeBlock ? activeBlock.cycle : "—";
   const currentBlockNum = S.activeBlock + 1;
 
   // Compute cycle progress for footer
   let totalDisc = 0;
   let doneDisc = 0;
-  S.blocks.forEach(block => {
+  S.blocks.forEach((block) => {
     totalDisc += getBlockDisciplineCount(block);
     doneDisc += getDiscCompletedCount(block);
   });
-  const progressPct = totalDisc > 0 ? Math.round((doneDisc / totalDisc) * 100) : 0;
+  const progressPct =
+    totalDisc > 0 ? Math.round((doneDisc / totalDisc) * 100) : 0;
 
   sidebar.innerHTML = `
     <div class="sidebar-logo">
@@ -61,7 +71,7 @@ export function renderSidebar() {
     <div class="sidebar-footer">
       <div class="sidebar-footer-card">
         <div class="footer-label">
-          <span>Ciclo ${currentCycle} · Bloco ${S.blocks.length > 0 ? currentBlockNum : '—'}</span>
+          <span>Ciclo ${currentCycle} · Bloco ${S.blocks.length > 0 ? currentBlockNum : "—"}</span>
           <span>${progressPct}%</span>
         </div>
         <div class="footer-progress">
@@ -76,29 +86,29 @@ export function renderSidebar() {
 }
 
 function escSidebar(str) {
-  if (!str) return '';
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (!str) return "";
+  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export function initMobileMenu() {
   // Create mobile menu button
-  const btn = document.createElement('button');
-  btn.className = 'mobile-menu-btn';
-  btn.id = 'mobile-menu-btn';
-  btn.innerHTML = '☰';
-  btn.addEventListener('click', toggleMobileSidebar);
+  const btn = document.createElement("button");
+  btn.className = "mobile-menu-btn";
+  btn.id = "mobile-menu-btn";
+  btn.innerHTML = "☰";
+  btn.addEventListener("click", toggleMobileSidebar);
   document.body.appendChild(btn);
 
   // Overlay click closes sidebar
-  document.getElementById('sidebar-overlay').addEventListener('click', () => {
-    document.getElementById('sidebar').classList.remove('open');
-    document.getElementById('sidebar-overlay').classList.remove('open');
+  document.getElementById("sidebar-overlay").addEventListener("click", () => {
+    document.getElementById("sidebar").classList.remove("open");
+    document.getElementById("sidebar-overlay").classList.remove("open");
   });
 }
 
 function toggleMobileSidebar() {
-  const sidebar = document.getElementById('sidebar');
-  const overlay = document.getElementById('sidebar-overlay');
-  sidebar.classList.toggle('open');
-  overlay.classList.toggle('open');
+  const sidebar = document.getElementById("sidebar");
+  const overlay = document.getElementById("sidebar-overlay");
+  sidebar.classList.toggle("open");
+  overlay.classList.toggle("open");
 }

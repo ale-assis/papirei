@@ -4,8 +4,12 @@
 
 /* ── Tablet (< 1100px) ── */
 @media (max-width: 1100px) {
-  .grid4 { grid-template-columns: repeat(2, 1fr); }
-  .main { padding: 36px 28px; }
+  .grid4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .main {
+    padding: 36px 28px;
+  }
 }
 
 /* ── Mobile (< 768px) ── */
@@ -32,7 +36,9 @@
     display: block;
   }
 
-  .grid2, .grid3, .grid4 {
+  .grid2,
+  .grid3,
+  .grid4 {
     grid-template-columns: 1fr;
   }
 

@@ -3,41 +3,42 @@
    ═══════════════════════════════════════════════ */
 
 export function openModal(html, options = {}) {
-  const modalEl = document.getElementById('modal');
-  const modalBody = document.getElementById('modal-body');
+  const modalEl = document.getElementById("modal");
+  const modalBody = document.getElementById("modal-body");
   if (!modalEl || !modalBody) return;
 
   const showCloseX = options.hideCloseX !== true;
   const closeXHtml = showCloseX
     ? '<button type="button" class="modal-close-x" data-modal-close aria-label="Fechar modal" title="Fechar (Esc)">✕</button>'
-    : '';
+    : "";
 
-  modalBody.className = 'modal' + (options.className ? ' ' + options.className : '');
+  modalBody.className =
+    "modal" + (options.className ? " " + options.className : "");
   modalBody.innerHTML = `${closeXHtml}${html}`;
-  modalEl.classList.add('open');
-  document.body.classList.add('modal-open');
+  modalEl.classList.add("open");
+  document.body.classList.add("modal-open");
 }
 
 export function closeModal() {
-  const modalEl = document.getElementById('modal');
+  const modalEl = document.getElementById("modal");
   if (modalEl) {
-    modalEl.classList.remove('open');
+    modalEl.classList.remove("open");
   }
-  document.body.classList.remove('modal-open');
+  document.body.classList.remove("modal-open");
 }
 
 // Expose globally so inline onclick="window.__closeModal()" or onclick="closeModal()" always works
-if (typeof window !== 'undefined') {
+if (typeof window !== "undefined") {
   window.closeModal = closeModal;
   window.__closeModal = closeModal;
 }
 
 export function initModal() {
-  const modalBackdrop = document.getElementById('modal');
+  const modalBackdrop = document.getElementById("modal");
   if (!modalBackdrop) return;
 
   // Delegated click listener for backdrop, close buttons, and elements with data-modal-close
-  modalBackdrop.addEventListener('click', function (e) {
+  modalBackdrop.addEventListener("click", function (e) {
     // Click on backdrop
     if (e.target === this) {
       closeModal();
@@ -45,7 +46,9 @@ export function initModal() {
     }
 
     // Click on any element with data-modal-close, data-close or close classes
-    const closeTrigger = e.target.closest('[data-modal-close], [data-close], .modal-close-x, .modal-close-btn');
+    const closeTrigger = e.target.closest(
+      "[data-modal-close], [data-close], .modal-close-x, .modal-close-btn",
+    );
     if (closeTrigger) {
       e.preventDefault();
       closeModal();
@@ -53,8 +56,8 @@ export function initModal() {
   });
 
   // Close on Escape key
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modalBackdrop.classList.contains('open')) {
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && modalBackdrop.classList.contains("open")) {
       closeModal();
     }
   });
@@ -64,17 +67,17 @@ export function initModal() {
 }
 
 // ── Toast notifications ──
-export function toast(message, type = 'success') {
-  const container = document.getElementById('toast-container');
+export function toast(message, type = "success") {
+  const container = document.getElementById("toast-container");
   if (!container) return;
-  const el = document.createElement('div');
+  const el = document.createElement("div");
   el.className = `toast ${type}`;
   el.innerHTML = `<span>${message}</span>`;
   container.appendChild(el);
   setTimeout(() => {
-    el.style.opacity = '0';
-    el.style.transform = 'translateY(8px)';
-    el.style.transition = 'all 0.3s ease';
+    el.style.opacity = "0";
+    el.style.transform = "translateY(8px)";
+    el.style.transition = "all 0.3s ease";
     setTimeout(() => el.remove(), 300);
   }, 3000);
 }
@@ -90,8 +93,13 @@ export function confirmDialog(title, message) {
         <button class="btn btn-danger" id="modal-confirm">Confirmar</button>
       </div>
     `);
-    document.getElementById('modal-cancel').onclick = () => { closeModal(); resolve(false); };
-    document.getElementById('modal-confirm').onclick = () => { closeModal(); resolve(true); };
+    document.getElementById("modal-cancel").onclick = () => {
+      closeModal();
+      resolve(false);
+    };
+    document.getElementById("modal-confirm").onclick = () => {
+      closeModal();
+      resolve(true);
+    };
   });
 }
-

@@ -13,10 +13,10 @@
 */
 
 // ── IndexedDB helpers ──
-const IDB_NAME = 'papirei_backup';
+const IDB_NAME = "papirei_backup";
 const IDB_VERSION = 1;
-const IDB_STORE = 'state';
-const IDB_HANDLE_STORE = 'handles';
+const IDB_STORE = "state";
+const IDB_HANDLE_STORE = "handles";
 
 function openIDB() {
   return new Promise((resolve, reject) => {
@@ -37,7 +37,7 @@ function openIDB() {
 
 function idbPut(db, store, key, value) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readwrite');
+    const tx = db.transaction(store, "readwrite");
     tx.objectStore(store).put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
@@ -46,7 +46,7 @@ function idbPut(db, store, key, value) {
 
 function idbGet(db, store, key) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readonly');
+    const tx = db.transaction(store, "readonly");
     const req = tx.objectStore(store).get(key);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -54,22 +54,22 @@ function idbGet(db, store, key) {
 }
 
 // ── Feature detection ──
-const HAS_FILE_SYSTEM_API = typeof window.showDirectoryPicker === 'function';
+const HAS_FILE_SYSTEM_API = typeof window.showDirectoryPicker === "function";
 
 // ── Backup state ──
 let _db = null;
-let _dirHandle = null;         // FileSystemDirectoryHandle (Chrome/Edge only)
+let _dirHandle = null; // FileSystemDirectoryHandle (Chrome/Edge only)
 let _debounceTimer = null;
 let _periodicTimer = null;
 let _hasPendingChanges = false;
 let _lastBackupTime = null;
 let _backupCount = 0;
 let _isConnected = false;
-let _getState = null;          // function to get current state (injected to avoid circular import)
-let _onStatusChange = null;    // callback when status changes
+let _getState = null; // function to get current state (injected to avoid circular import)
+let _onStatusChange = null; // callback when status changes
 
-const DEBOUNCE_MS = 30_000;    // 30 seconds after last change
-const PERIODIC_MS = 300_000;   // 5 minutes periodic check
+const DEBOUNCE_MS = 30_000; // 30 seconds after last change
+const PERIODIC_MS = 300_000; // 5 minutes periodic check
 const REMINDER_MS = 1_800_000; // 30 minutes reminder for Firefox
 
 // ── Public API ──
@@ -86,20 +86,20 @@ export async function initBackup(getStateFn, onStatusChangeFn) {
   try {
     _db = await openIDB();
   } catch (e) {
-    console.warn('[Backup] IndexedDB unavailable:', e);
+    console.warn("[Backup] IndexedDB unavailable:", e);
   }
 
   // Try to restore saved directory handle (Chrome/Edge)
   if (HAS_FILE_SYSTEM_API && _db) {
     try {
-      const savedHandle = await idbGet(_db, IDB_HANDLE_STORE, 'dirHandle');
+      const savedHandle = await idbGet(_db, IDB_HANDLE_STORE, "dirHandle");
       if (savedHandle) {
         _dirHandle = savedHandle;
-        // We can't verify permission here (requires user gesture), 
+        // We can't verify permission here (requires user gesture),
         // but we store the handle for quick reconnect
       }
     } catch (e) {
-      console.warn('[Backup] Could not restore directory handle:', e);
+      console.warn("[Backup] Could not restore directory handle:", e);
     }
   }
 
@@ -111,7 +111,7 @@ export async function initBackup(getStateFn, onStatusChangeFn) {
   }, PERIODIC_MS);
 
   // Save on tab close
-  window.addEventListener('beforeunload', () => {
+  window.addEventListener("beforeunload", () => {
     if (_hasPendingChanges) {
       _performBackupSync();
     }
@@ -142,18 +142,18 @@ export function notifyChange() {
  */
 export async function chooseBackupFolder() {
   if (!HAS_FILE_SYSTEM_API) {
-    return { success: false, reason: 'unsupported' };
+    return { success: false, reason: "unsupported" };
   }
 
   try {
     _dirHandle = await window.showDirectoryPicker({
-      mode: 'readwrite',
-      startIn: 'downloads',
+      mode: "readwrite",
+      startIn: "downloads",
     });
 
     // Save handle to IndexedDB for future sessions
     if (_db) {
-      await idbPut(_db, IDB_HANDLE_STORE, 'dirHandle', _dirHandle);
+      await idbPut(_db, IDB_HANDLE_STORE, "dirHandle", _dirHandle);
     }
 
     _isConnected = true;
@@ -164,11 +164,11 @@ export async function chooseBackupFolder() {
 
     return { success: true, folderName: _dirHandle.name };
   } catch (e) {
-    if (e.name === 'AbortError') {
-      return { success: false, reason: 'cancelled' };
+    if (e.name === "AbortError") {
+      return { success: false, reason: "cancelled" };
     }
-    console.error('[Backup] chooseBackupFolder error:', e);
-    return { success: false, reason: 'error', message: e.message };
+    console.error("[Backup] chooseBackupFolder error:", e);
+    return { success: false, reason: "error", message: e.message };
   }
 }
 
@@ -177,13 +177,13 @@ export async function chooseBackupFolder() {
  */
 export async function reconnectBackupFolder() {
   if (!_dirHandle) {
-    return { success: false, reason: 'no_handle' };
+    return { success: false, reason: "no_handle" };
   }
 
   try {
     // Request permission again
-    const perm = await _dirHandle.requestPermission({ mode: 'readwrite' });
-    if (perm === 'granted') {
+    const perm = await _dirHandle.requestPermission({ mode: "readwrite" });
+    if (perm === "granted") {
       _isConnected = true;
       _emitStatus();
 
@@ -194,10 +194,10 @@ export async function reconnectBackupFolder() {
 
       return { success: true, folderName: _dirHandle.name };
     }
-    return { success: false, reason: 'denied' };
+    return { success: false, reason: "denied" };
   } catch (e) {
-    console.error('[Backup] reconnect error:', e);
-    return { success: false, reason: 'error', message: e.message };
+    console.error("[Backup] reconnect error:", e);
+    return { success: false, reason: "error", message: e.message };
   }
 }
 
@@ -210,8 +210,8 @@ export async function disconnectBackup() {
 
   if (_db) {
     try {
-      const tx = _db.transaction(IDB_HANDLE_STORE, 'readwrite');
-      tx.objectStore(IDB_HANDLE_STORE).delete('dirHandle');
+      const tx = _db.transaction(IDB_HANDLE_STORE, "readwrite");
+      tx.objectStore(IDB_HANDLE_STORE).delete("dirHandle");
     } catch (e) {
       // ignore
     }
@@ -227,12 +227,12 @@ export function downloadBackup() {
   if (!_getState) return;
   const state = _getState();
   const data = JSON.stringify(state, null, 2);
-  const blob = new Blob([data], { type: 'application/json' });
+  const blob = new Blob([data], { type: "application/json" });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const a = document.createElement("a");
   a.href = url;
   const now = new Date();
-  const date = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}-${String(now.getHours()).padStart(2,'0')}-${String(now.getMinutes()).padStart(2,'0')}-${String(now.getSeconds()).padStart(2,'0')}`;
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}-${String(now.getMinutes()).padStart(2, "0")}-${String(now.getSeconds()).padStart(2, "0")}`;
   a.download = `papirei_backup_${date}.json`;
   document.body.appendChild(a);
   a.click();
@@ -266,10 +266,10 @@ export function getBackupStatus() {
 export async function restoreFromIndexedDB() {
   if (!_db) return null;
   try {
-    const data = await idbGet(_db, IDB_STORE, 'state');
+    const data = await idbGet(_db, IDB_STORE, "state");
     return data || null;
   } catch (e) {
-    console.warn('[Backup] Failed to restore from IndexedDB:', e);
+    console.warn("[Backup] Failed to restore from IndexedDB:", e);
     return null;
   }
 }
@@ -280,9 +280,9 @@ async function _saveToIndexedDB() {
   if (!_db || !_getState) return;
   try {
     const state = _getState();
-    await idbPut(_db, IDB_STORE, 'state', JSON.parse(JSON.stringify(state)));
+    await idbPut(_db, IDB_STORE, "state", JSON.parse(JSON.stringify(state)));
   } catch (e) {
-    console.warn('[Backup] IndexedDB save failed:', e);
+    console.warn("[Backup] IndexedDB save failed:", e);
   }
 }
 
@@ -300,7 +300,7 @@ async function _performBackup() {
       console.log(`[Backup] Saved to ${_dirHandle.name}/papirei_backup.json`);
       return;
     } catch (e) {
-      console.warn('[Backup] File system write failed:', e);
+      console.warn("[Backup] File system write failed:", e);
       // Permission may have been revoked
       _isConnected = false;
       _emitStatus();
@@ -322,13 +322,15 @@ async function _writeToFileSystem() {
   const data = JSON.stringify(state, null, 2);
 
   // Verify we still have permission
-  const perm = await _dirHandle.queryPermission({ mode: 'readwrite' });
-  if (perm !== 'granted') {
+  const perm = await _dirHandle.queryPermission({ mode: "readwrite" });
+  if (perm !== "granted") {
     _isConnected = false;
-    throw new Error('Permission revoked');
+    throw new Error("Permission revoked");
   }
 
-  const fileHandle = await _dirHandle.getFileHandle('papirei_backup.json', { create: true });
+  const fileHandle = await _dirHandle.getFileHandle("papirei_backup.json", {
+    create: true,
+  });
   const writable = await fileHandle.createWritable();
   await writable.write(data);
   await writable.close();
