@@ -222,6 +222,29 @@ export async function migrateLocalStorageToSupabase(user) {
     stats.redacoes = redacoesToInsert.length;
   }
 
+  // Atualiza referências em blocks e customCycle com os novos UUIDs mapeados
+  (state.blocks || []).forEach((b) => {
+    (b.disciplineRefs || []).forEach((ref) => {
+      if (ref.concursoId && idMap.grupos.has(ref.concursoId)) {
+        ref.concursoId = idMap.grupos.get(ref.concursoId);
+      }
+      if (ref.disciplineId && idMap.disciplinas.has(ref.disciplineId)) {
+        ref.disciplineId = idMap.disciplinas.get(ref.disciplineId);
+      }
+    });
+  });
+
+  if (state.customCycle && Array.isArray(state.customCycle.disciplines)) {
+    state.customCycle.disciplines.forEach((d) => {
+      if (d.disciplineId && idMap.disciplinas.has(d.disciplineId)) {
+        d.disciplineId = idMap.disciplinas.get(d.disciplineId);
+      }
+      if (d.concursoId && idMap.grupos.has(d.concursoId)) {
+        d.concursoId = idMap.grupos.get(d.concursoId);
+      }
+    });
+  }
+
   // 5. Configurações de Ciclo
   const cicloConfigPayload = {
     user_id: userId,

@@ -576,7 +576,7 @@ function registerDisciplineDetailHandlers() {
 
     const order = disc.subjects.length;
     const newSub = {
-      id: "sub_" + genId(),
+      id: genId(),
       name: `Novo Assunto ${order + 1}`,
       order,
       studiedDates: [],

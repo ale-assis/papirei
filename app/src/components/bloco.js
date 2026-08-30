@@ -11,6 +11,7 @@ import {
   resolveBlockDisciplines,
   getDisciplineById,
   persist,
+  genId,
 } from "../state.js";
 import { renderSidebar } from "./sidebar.js";
 import { toast, confirmDialog } from "./modal.js";
@@ -106,10 +107,7 @@ export function renderBloco(blockIndex) {
     // Ensure the subject at cycle index exists
     while (disc.subjects.length < b.cycle) {
       disc.subjects.push({
-        id:
-          "sub_auto_" +
-          Date.now().toString(36) +
-          Math.random().toString(36).substr(2, 3),
+        id: genId(),
         name: "",
         order: disc.subjects.length,
         studiedDates: [],

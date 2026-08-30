@@ -12,7 +12,7 @@ import {
   STATE,
 } from "./fsrs.js";
 import { getCurrentUser } from "./services/authService.js";
-import { debouncedSyncToCloud } from "./services/cloudStorageService.js";
+import { debouncedSyncToCloud, syncStateToCloud } from "./services/cloudStorageService.js";
 
 export { RATING, STATE, previewIntervals, forgettingCurve };
 
@@ -98,9 +98,94 @@ function createDefaultState() {
   };
 }
 
-// ── ID generation ──
+// ── ID generation and UUID utilities ──
+export function generateUUID() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function isUUID(str) {
+  if (!str || typeof str !== 'string') return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(str);
+}
+
 export function genId() {
-  return Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
+  return generateUUID();
+}
+
+export function ensureValidUUIDs(state) {
+  if (!state) return state;
+  const idMap = new Map();
+
+  function getOrMapUUID(id) {
+    if (!id) return generateUUID();
+    if (isUUID(id)) return id;
+    if (!idMap.has(id)) {
+      idMap.set(id, generateUUID());
+    }
+    return idMap.get(id);
+  }
+
+  // 1. Concursos / Grupos, Disciplinas, Assuntos
+  if (Array.isArray(state.concursos)) {
+    state.concursos.forEach((conc) => {
+      conc.id = getOrMapUUID(conc.id);
+      if (conc.active === undefined) {
+        conc.active = conc.status ? conc.status === 'active' : true;
+      }
+      if (Array.isArray(conc.disciplines)) {
+        conc.disciplines.forEach((disc) => {
+          disc.id = getOrMapUUID(disc.id);
+          if (Array.isArray(disc.subjects)) {
+            disc.subjects.forEach((sub) => {
+              sub.id = getOrMapUUID(sub.id);
+              if (sub.parentId) {
+                sub.parentId = getOrMapUUID(sub.parentId);
+              }
+            });
+          }
+        });
+      }
+    });
+  }
+
+  // 2. Blocks and their disciplineRefs
+  if (Array.isArray(state.blocks)) {
+    state.blocks.forEach((block) => {
+      block.id = getOrMapUUID(block.id);
+      if (Array.isArray(block.disciplineRefs)) {
+        block.disciplineRefs.forEach((ref) => {
+          if (ref.concursoId && idMap.has(ref.concursoId)) {
+            ref.concursoId = idMap.get(ref.concursoId);
+          }
+          if (ref.disciplineId && idMap.has(ref.disciplineId)) {
+            ref.disciplineId = idMap.get(ref.disciplineId);
+          }
+        });
+      }
+    });
+  }
+
+  // 3. Custom Cycle disciplines
+  if (state.customCycle && Array.isArray(state.customCycle.disciplines)) {
+    state.customCycle.disciplines.forEach((d) => {
+      d.id = getOrMapUUID(d.id);
+      if (d.disciplineId && idMap.has(d.disciplineId)) {
+        d.disciplineId = idMap.get(d.disciplineId);
+      }
+      if (d.concursoId && idMap.has(d.concursoId)) {
+        d.concursoId = idMap.get(d.concursoId);
+      }
+    });
+  }
+
+  return state;
 }
 
 // ══════════════════════════════════════════════
@@ -134,7 +219,7 @@ function migrateToNewFormat(state) {
     if (block.disciplineRefs) return; // Already migrated
 
     // Create a concurso from this block
-    const concursoId = "conc_mig_" + genId();
+    const concursoId = genId();
     const concurso = {
       id: concursoId,
       name: block.name || `Bloco ${bi + 1}`,
@@ -150,16 +235,15 @@ function migrateToNewFormat(state) {
     const refs = [];
 
     block.disciplines.forEach((disc, di) => {
-      const discId = disc.id || "disc_mig_" + genId();
+      const discId = disc.id && isUUID(disc.id) ? disc.id : genId();
 
-      // Convert subjects from old format (array of strings indexed by cycle)
-      // to new format (array of subject objects)
+      // Convert subjects from old format to new format
       const subjects = [];
       if (disc.subjects && disc.subjects.length > 0) {
         disc.subjects.forEach((subName, si) => {
           if (subName && typeof subName === "string" && subName.trim()) {
             subjects.push({
-              id: "sub_mig_" + genId(),
+              id: genId(),
               name: subName.trim(),
               order: si,
               studiedDates: [],
@@ -204,6 +288,9 @@ function migrateToNewFormat(state) {
 }
 
 function normalizeState(state) {
+  // Ensure all IDs are valid UUIDs and cross-references are maintained
+  ensureValidUUIDs(state);
+
   // Ensure backupSettings exists with all defaults
   const def = createDefaultState();
   if (!state.backupSettings) {
@@ -237,6 +324,7 @@ function normalizeState(state) {
   const todayStr = new Date().toISOString().slice(0, 10);
   (state.concursos || []).forEach((conc) => {
     if (!conc.mode) conc.mode = "exam";
+    if (conc.active === undefined) conc.active = conc.status ? conc.status === "active" : true;
     (conc.disciplines || []).forEach((disc) => {
       if (!Array.isArray(disc.tags)) disc.tags = [];
       (disc.subjects || []).forEach((sub) => {
@@ -525,7 +613,27 @@ export function resolveBlockDisciplines(block) {
   // New format: disciplineRefs
   if (block.disciplineRefs) {
     return block.disciplineRefs.map((ref, i) => {
-      const disc = getDisciplineInConcurso(ref.concursoId, ref.disciplineId);
+      let disc = getDisciplineInConcurso(ref.concursoId, ref.disciplineId);
+
+      // Auto-heal 1: Search by disciplineId across any concurso if concursoId mismatched
+      if (!disc && ref.disciplineId) {
+        const found = getDisciplineById(ref.disciplineId);
+        if (found) {
+          disc = found.discipline;
+          ref.concursoId = found.concurso.id; // heal reference in-place
+        }
+      }
+
+      // Auto-heal 2: If block has single concurso or order-based match fallback
+      if (!disc && S.concursos && S.concursos.length > 0) {
+        const allDiscs = getAllDisciplinesIncludingInactive();
+        if (allDiscs[i] && allDiscs.length === block.disciplineRefs.length) {
+          disc = allDiscs[i];
+          ref.disciplineId = disc.id;
+          ref.concursoId = disc.concursoId;
+        }
+      }
+
       if (!disc) {
         // Discipline may have been deleted — return a placeholder
         return {
@@ -1453,16 +1561,32 @@ export function exportData() {
 export function importData(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         let data = JSON.parse(e.target.result);
         let merged = Object.assign(createDefaultState(), data);
         // Run migration on imported data
         merged = migrateToNewFormat(merged);
+        // Ensure all IDs are valid UUIDs and all cross-references are linked
+        merged = ensureValidUUIDs(merged);
+        // Normalize state structures
+        merged = normalizeState(merged);
         replaceState(merged);
+        persist();
+
+        // If logged in, perform full cloud sync immediately so the database is guaranteed to have the imported data
+        const user = getCurrentUser();
+        if (user) {
+          try {
+            await syncStateToCloud(user, merged);
+          } catch (cloudErr) {
+            console.warn("[Import] Falha na sincronização imediata com o Supabase:", cloudErr);
+          }
+        }
+
         resolve(merged);
       } catch (err) {
-        reject(new Error("Arquivo JSON inválido"));
+        reject(new Error("Arquivo JSON inválido: " + err.message));
       }
     };
     reader.onerror = () => reject(new Error("Erro ao ler arquivo"));

@@ -805,7 +805,7 @@ function registerConcursoHandlers() {
 
     if (!S.concursos) S.concursos = [];
     S.concursos.push({
-      id: "conc_" + genId(),
+      id: genId(),
       name,
       mode,
       active: true,
@@ -1018,7 +1018,7 @@ function registerConcursoHandlers() {
     );
 
     const newBlock = {
-      id: "blk_" + genId(),
+      id: genId(),
       name: blockName,
       cycle: 1,
       disciplineRefs: sortedDiscs.map((d) => ({
@@ -1065,7 +1065,7 @@ function registerDisciplineHandlers() {
     if (!conc) return;
     const order = conc.disciplines.length;
     const newDisc = {
-      id: "disc_" + genId(),
+      id: genId(),
       name: `Disciplina ${order + 1}`,
       order,
       weight: null,
@@ -1208,7 +1208,7 @@ function registerSubjectHandlers() {
     const order = disc.subjects.length;
 
     const newSub = {
-      id: "sub_" + genId(),
+      id: genId(),
       name,
       order,
       studiedDates: [],

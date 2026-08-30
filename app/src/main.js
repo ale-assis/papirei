@@ -25,7 +25,7 @@ import { renderConfig } from './components/config.js';
 import { initModal } from './components/modal.js';
 import { initAuth, getCurrentUser, isGuestMode, onAuthChange } from './services/authService.js';
 import { showAuthModal } from './components/authModal.js';
-import { loadStateFromCloud, applyCloudDataToState } from './services/cloudStorageService.js';
+import { loadStateFromCloud, applyCloudDataToState, syncStateToCloud } from './services/cloudStorageService.js';
 
 // Global navigation contexts
 window.__currentDisciplineContext = { concId: null, discId: null };
@@ -164,7 +164,12 @@ async function init() {
       console.log('[Papirei] Usuário logado na nuvem:', user.email);
       const cloudData = await loadStateFromCloud(user.id);
       if (cloudData) {
-        applyCloudDataToState(cloudData, S);
+        if (cloudData.concursos && cloudData.concursos.length > 0) {
+          applyCloudDataToState(cloudData, S);
+        } else if (S.concursos && S.concursos.length > 0) {
+          console.log('[Papirei] Supabase sem catálogo salvo, preservando e sincronizando dados locais...');
+          await syncStateToCloud(user, S);
+        }
         persist();
         initPages();
         navigate('dashboard');

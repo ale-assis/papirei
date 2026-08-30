@@ -291,11 +291,11 @@ function renderBuilder(container) {
   const cc = S.customCycle;
   const allDiscs = getAllDisciplines();
 
-  // Options for dropdown — now uses discipline IDs from concursos
+  // Options for dropdown — uses discipline and concurso IDs
   const options = allDiscs
     .map(
-      (d, i) =>
-        `<option value="disc_${d.id}_${d.concursoId}">${d.concursoName} → ${d.name}</option>`,
+      (d) =>
+        `<option value="${d.id}:::${d.concursoId}">${escHtml(d.concursoName)} → ${escHtml(d.name)}</option>`,
     )
     .join("");
 
@@ -428,12 +428,10 @@ function renderBuilder(container) {
       toast("Selecione uma disciplina");
       return;
     }
-    const parts = sel.value.split("_");
-    // format: disc_<discId>_<concursoId>
-    const discId = parts[1];
-    const concursoId = parts.slice(2).join("_");
+    const rawVal = sel.value;
+    const [discId, concursoId] = rawVal.includes(":::") ? rawVal.split(":::") : rawVal.split("_").slice(1);
     const disc = allDiscs.find(
-      (d) => d.id === discId && d.concursoId === concursoId,
+      (d) => d.id === discId && (!concursoId || d.concursoId === concursoId),
     );
     if (!disc) return;
     const days = Math.max(1, parseInt(daysEl.value) || 3);
@@ -2497,3 +2495,13 @@ function setupDonutInteraction(canvasId, disciplines) {
       el.addEventListener("mouseleave", () => setHov(-1));
     });
 }
+
+function escHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+

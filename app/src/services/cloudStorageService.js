@@ -3,6 +3,7 @@
    ═══════════════════════════════════════════════ */
 
 import { supabase } from '../lib/supabaseClient.js';
+import { ensureValidUUIDs } from '../state.js';
 
 export async function loadStateFromCloud(userId) {
   if (!userId) return null;
@@ -15,6 +16,7 @@ export async function loadStateFromCloud(userId) {
         id,
         name,
         tipo,
+        mode,
         status,
         created_at,
         disciplinas (
@@ -22,12 +24,23 @@ export async function loadStateFromCloud(userId) {
           name,
           color,
           order_index,
+          tags,
+          weight,
+          question_count,
+          is_eliminatory,
           created_at,
           assuntos (
             id,
             name,
             order_index,
             notes,
+            depth,
+            parent_id,
+            finished,
+            finished_at,
+            is_priority,
+            studied_dates,
+            metrics,
             relevance_weight,
             difficulty_weight,
             tags,
@@ -113,6 +126,18 @@ export async function loadStateFromCloud(userId) {
                 name: s.name,
                 notes: s.notes || '',
                 order: s.order_index || 0,
+                depth: Number(s.depth || 0),
+                parentId: s.parent_id || null,
+                finished: Boolean(s.finished),
+                finishedAt: s.finished_at || undefined,
+                isPriority: Boolean(s.is_priority),
+                studiedDates: Array.isArray(s.studied_dates) ? s.studied_dates : [],
+                metrics: s.metrics || {
+                  totalQuestions: 0,
+                  correctQuestions: 0,
+                  errorRate: 0.0,
+                  lastStudiedType: 'theory',
+                },
                 relevanceWeight: Number(s.relevance_weight || 1.0),
                 difficultyWeight: Number(s.difficulty_weight || 1.0),
                 tags: s.tags || [],
@@ -136,6 +161,11 @@ export async function loadStateFromCloud(userId) {
             id: d.id,
             name: d.name,
             color: d.color || '#3b82f6',
+            order: d.order_index || 0,
+            weight: d.weight !== undefined && d.weight !== null ? Number(d.weight) : null,
+            questionCount: d.question_count !== undefined && d.question_count !== null ? Number(d.question_count) : null,
+            isEliminatory: Boolean(d.is_eliminatory),
+            tags: d.tags || [],
             createdAt: d.created_at,
             subjects,
           };
@@ -145,7 +175,9 @@ export async function loadStateFromCloud(userId) {
         id: g.id,
         name: g.name,
         tipo: g.tipo || 'concurso',
+        mode: g.mode || 'exam',
         status: g.status || 'active',
+        active: g.status ? g.status === 'active' : true,
         createdAt: g.created_at,
         disciplines,
       };
@@ -187,23 +219,28 @@ export function debouncedSyncToCloud(user, state, delayMs = 1500) {
 }
 
 export async function syncStateToCloud(user, state) {
-  if (!user || !user.id) return;
+  if (!user || !user.id) return { success: false, error: 'Usuário não autenticado' };
   const userId = user.id;
 
   try {
+    // Normaliza todos os IDs para UUIDs válidos antes de transmitir
+    ensureValidUUIDs(state);
+
     // 1. Grupos
     const grupos = (state.concursos || []).map((c) => ({
       id: c.id,
       user_id: userId,
       name: c.name || 'Grupo de Estudo',
       tipo: c.tipo || 'concurso',
-      status: c.status || 'active',
-      created_at: c.createdAt || new Date().toISOString(),
+      mode: c.mode || 'exam',
+      status: c.status || (c.active === false ? 'inactive' : 'active'),
+      created_at: c.createdAt ? new Date(c.createdAt).toISOString() : new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }));
 
     if (grupos.length > 0) {
-      await supabase.from('grupos').upsert(grupos);
+      const { error: gErr } = await supabase.from('grupos').upsert(grupos);
+      if (gErr) throw new Error('Erro ao salvar grupos: ' + gErr.message);
     }
 
     // 2. Disciplinas & Assuntos
@@ -220,7 +257,11 @@ export async function syncStateToCloud(user, state) {
           name: d.name,
           color: d.color || '#3b82f6',
           order_index: di,
-          created_at: d.createdAt || new Date().toISOString(),
+          tags: d.tags || [],
+          weight: d.weight !== undefined && d.weight !== null ? Number(d.weight) : null,
+          question_count: d.questionCount !== undefined && d.questionCount !== null ? Number(d.questionCount) : null,
+          is_eliminatory: Boolean(d.isEliminatory),
+          created_at: d.createdAt ? new Date(d.createdAt).toISOString() : new Date().toISOString(),
         });
 
         (d.subjects || []).forEach((s, si) => {
@@ -231,10 +272,17 @@ export async function syncStateToCloud(user, state) {
             name: s.name,
             order_index: si,
             notes: s.notes || '',
+            depth: Number(s.depth || 0),
+            parent_id: s.parentId || null,
+            finished: Boolean(s.finished),
+            finished_at: s.finishedAt ? new Date(s.finishedAt).toISOString() : null,
+            is_priority: Boolean(s.isPriority),
+            studied_dates: s.studiedDates || [],
+            metrics: s.metrics || null,
             relevance_weight: Number(s.relevanceWeight || 1.0),
             difficulty_weight: Number(s.difficultyWeight || 1.0),
             tags: s.tags || [],
-            created_at: s.createdAt || new Date().toISOString(),
+            created_at: s.createdAt ? new Date(s.createdAt).toISOString() : new Date().toISOString(),
           });
 
           if (s.fsrs) {
@@ -244,11 +292,11 @@ export async function syncStateToCloud(user, state) {
               stability: Number(s.fsrs.stability || 0),
               difficulty: Number(s.fsrs.difficulty || 0),
               retrievability: Number(s.fsrs.retrievability || 1.0),
-              due_date: s.fsrs.dueDate || new Date().toISOString(),
+              due_date: s.fsrs.dueDate ? new Date(s.fsrs.dueDate).toISOString() : new Date().toISOString(),
               reps: Number(s.fsrs.reps || 0),
               lapses: Number(s.fsrs.lapses || 0),
               state: Number(s.fsrs.state || 0),
-              last_review: s.fsrs.lastReview || null,
+              last_review: s.fsrs.lastReview ? new Date(s.fsrs.lastReview).toISOString() : null,
               updated_at: new Date().toISOString(),
             });
           }
@@ -257,15 +305,18 @@ export async function syncStateToCloud(user, state) {
     });
 
     if (disciplinas.length > 0) {
-      await supabase.from('disciplinas').upsert(disciplinas);
+      const { error: dErr } = await supabase.from('disciplinas').upsert(disciplinas);
+      if (dErr) throw new Error('Erro ao salvar disciplinas: ' + dErr.message);
     }
 
     if (assuntos.length > 0) {
-      await supabase.from('assuntos').upsert(assuntos);
+      const { error: aErr } = await supabase.from('assuntos').upsert(assuntos);
+      if (aErr) throw new Error('Erro ao salvar assuntos: ' + aErr.message);
     }
 
     if (fsrsStates.length > 0) {
-      await supabase.from('fsrs_states').upsert(fsrsStates, { onConflict: 'assunto_id' });
+      const { error: fErr } = await supabase.from('fsrs_states').upsert(fsrsStates, { onConflict: 'assunto_id' });
+      if (fErr) console.warn('[CloudStorage] Aviso ao salvar fsrs_states:', fErr.message);
     }
 
     // 3. Redações
@@ -278,11 +329,12 @@ export async function syncStateToCloud(user, state) {
     }));
 
     if (redacoes.length > 0) {
-      await supabase.from('redacoes').upsert(redacoes);
+      const { error: rErr } = await supabase.from('redacoes').upsert(redacoes);
+      if (rErr) console.warn('[CloudStorage] Aviso ao salvar redações:', rErr.message);
     }
 
     // 4. Ciclos Config
-    await supabase.from('ciclos_config').upsert({
+    const { error: cErr } = await supabase.from('ciclos_config').upsert({
       user_id: userId,
       active_block: state.activeBlock || 0,
       week_mode: state.weekMode || '2por1',
@@ -307,15 +359,17 @@ export async function syncStateToCloud(user, state) {
       custom_cycle_log: state.customCycle?.log || {},
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' });
+    if (cErr) console.warn('[CloudStorage] Aviso ao salvar ciclos_config:', cErr.message);
 
     // 5. User Settings
-    await supabase.from('user_settings').upsert({
+    const { error: sErr } = await supabase.from('user_settings').upsert({
       user_id: userId,
       cfg_teoria: state.cfgTeoria || 90,
       cfg_questoes: state.cfgQuestoes || 90,
       revisao_config: state.revisaoConfig || {},
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' });
+    if (sErr) console.warn('[CloudStorage] Aviso ao salvar user_settings:', sErr.message);
 
     // 6. User Backups
     if (state.backupSettings) {
@@ -372,7 +426,10 @@ export function applyCloudDataToState(cloudData, state) {
 
   // 1. Concursos / Grupos + Disciplinas + Assuntos + FSRS
   if (cloudData.concursos && cloudData.concursos.length > 0) {
-    state.concursos = cloudData.concursos;
+    state.concursos = cloudData.concursos.map((c) => ({
+      ...c,
+      active: c.active !== undefined ? c.active : (c.status === 'active' || true),
+    }));
   }
 
   // 2. Redações
