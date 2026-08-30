@@ -233,9 +233,24 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
       } else {
         // Load cloud state
         const cloudData = await loadStateFromCloud(resultUser.id);
-        if (cloudData && cloudData.concursos && cloudData.concursos.length > 0) {
-          S.concursos = cloudData.concursos;
+        if (cloudData) {
+          if (cloudData.concursos && cloudData.concursos.length > 0) {
+            S.concursos = cloudData.concursos;
+          }
           if (cloudData.redacaoSessions) S.redacaoSessions = cloudData.redacaoSessions;
+          if (cloudData.userBackups) {
+            if (!S.backupSettings) S.backupSettings = { enabled: true, lastBackupTime: null };
+            if (cloudData.userBackups.last_backup_time) {
+              const cloudTime = new Date(cloudData.userBackups.last_backup_time).getTime();
+              const localTime = S.backupSettings.lastBackupTime ? new Date(S.backupSettings.lastBackupTime).getTime() : 0;
+              if (cloudTime >= localTime) {
+                S.backupSettings.lastBackupTime = cloudData.userBackups.last_backup_time;
+              }
+            }
+            if (typeof cloudData.userBackups.auto_backup_enabled === 'boolean') {
+              S.backupSettings.enabled = cloudData.userBackups.auto_backup_enabled;
+            }
+          }
           persist();
         }
         closeModal();

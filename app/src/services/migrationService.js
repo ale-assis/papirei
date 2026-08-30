@@ -256,6 +256,19 @@ export async function migrateLocalStorageToSupabase(user) {
     .upsert(userSettingsPayload, { onConflict: 'user_id' });
   if (settingsError) console.warn('[Migration] Aviso ao salvar user_settings:', settingsError.message);
 
+  // 7. Backup Settings
+  if (state.backupSettings) {
+    const { error: backupError } = await supabase
+      .from('user_backups')
+      .upsert({
+        user_id: userId,
+        last_backup_time: state.backupSettings.lastBackupTime || null,
+        auto_backup_enabled: state.backupSettings.enabled ?? true,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id' });
+    if (backupError) console.warn('[Migration] Aviso ao salvar user_backups:', backupError.message);
+  }
+
   console.log('[Migration] Migração concluída com sucesso!', stats);
   return { migrated: true, stats };
 }

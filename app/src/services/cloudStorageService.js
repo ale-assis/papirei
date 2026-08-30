@@ -85,6 +85,17 @@ export async function loadStateFromCloud(userId) {
       console.warn('[CloudStorage] Erro ao carregar user_settings:', sError.message);
     }
 
+    // 5. User Backups
+    const { data: backupData, error: bError } = await supabase
+      .from('user_backups')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (bError) {
+      console.warn('[CloudStorage] Erro ao carregar user_backups:', bError.message);
+    }
+
     // Reconstitui concursos/grupos
     const concursos = (gruposData || []).map((g) => {
       const disciplines = (g.disciplinas || [])
@@ -153,6 +164,7 @@ export async function loadStateFromCloud(userId) {
       redacaoSessions,
       ciclosConfig: cicloData,
       userSettings: settingsData,
+      userBackups: backupData,
     };
   } catch (err) {
     console.error('[CloudStorage] Erro ao carregar dados do Supabase:', err);
@@ -292,6 +304,17 @@ export async function syncStateToCloud(user, state) {
       revisao_config: state.revisaoConfig || {},
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' });
+
+    // 6. User Backups
+    if (state.backupSettings) {
+      const { error: backupError } = await supabase.from('user_backups').upsert({
+        user_id: userId,
+        last_backup_time: state.backupSettings.lastBackupTime || null,
+        auto_backup_enabled: state.backupSettings.enabled ?? true,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id' });
+      if (backupError) console.warn('[CloudStorage] Aviso ao salvar user_backups:', backupError.message);
+    }
 
     console.log('[CloudStorage] Sincronização com Supabase concluída!');
   } catch (err) {

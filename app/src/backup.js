@@ -66,6 +66,7 @@ let _lastBackupTime = null;
 let _backupCount = 0;
 let _isConnected = false;
 let _getState = null; // function to get current state (injected to avoid circular import)
+let _saveState = null; // function to save state to localStorage (injected)
 let _onStatusChange = null; // callback when status changes
 
 const DEBOUNCE_MS = 30_000; // 30 seconds after last change
@@ -78,10 +79,20 @@ const REMINDER_MS = 1_800_000; // 30 minutes reminder for Firefox
  * Initialize the backup system.
  * @param {Function} getStateFn - Returns the current app state object
  * @param {Function} [onStatusChangeFn] - Called when backup status changes
+ * @param {Function} [saveStateFn] - Saves state to localStorage/persistence
  */
-export async function initBackup(getStateFn, onStatusChangeFn) {
+export async function initBackup(getStateFn, onStatusChangeFn, saveStateFn) {
   _getState = getStateFn;
   _onStatusChange = onStatusChangeFn || (() => {});
+  _saveState = saveStateFn || (() => {});
+
+  const state = _getState ? _getState() : null;
+  if (state?.backupSettings?.lastBackupTime) {
+    const d = new Date(state.backupSettings.lastBackupTime);
+    if (!isNaN(d.getTime())) {
+      _lastBackupTime = d;
+    }
+  }
 
   try {
     _db = await openIDB();
@@ -226,12 +237,28 @@ export async function disconnectBackup() {
 export function downloadBackup() {
   if (!_getState) return;
   const state = _getState();
+  const now = new Date();
+  const iso = now.toISOString();
+
+  // Atualiza a data do backup no estado do app
+  if (state) {
+    if (!state.backupSettings) {
+      state.backupSettings = { enabled: true, lastBackupTime: null };
+    }
+    state.backupSettings.lastBackupTime = iso;
+  }
+
+  // Persiste no localStorage e no IndexedDB
+  if (_saveState && state) {
+    _saveState(state);
+  }
+  _saveToIndexedDB();
+
   const data = JSON.stringify(state, null, 2);
   const blob = new Blob([data], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}-${String(now.getMinutes()).padStart(2, "0")}-${String(now.getSeconds()).padStart(2, "0")}`;
   a.download = `papirei_backup_${date}.json`;
   document.body.appendChild(a);
@@ -239,7 +266,7 @@ export function downloadBackup() {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  _lastBackupTime = new Date();
+  _lastBackupTime = now;
   _hasPendingChanges = false;
   _backupCount++;
   _emitStatus();
@@ -249,12 +276,23 @@ export function downloadBackup() {
  * Get current backup status.
  */
 export function getBackupStatus() {
+  let effectiveLastTime = _lastBackupTime;
+  if (!effectiveLastTime && _getState) {
+    const state = _getState();
+    if (state?.backupSettings?.lastBackupTime) {
+      const d = new Date(state.backupSettings.lastBackupTime);
+      if (!isNaN(d.getTime())) {
+        effectiveLastTime = d;
+      }
+    }
+  }
+
   return {
     hasFileSystemAPI: HAS_FILE_SYSTEM_API,
     isConnected: _isConnected,
     hasSavedHandle: !!_dirHandle,
     folderName: _dirHandle?.name || null,
-    lastBackupTime: _lastBackupTime,
+    lastBackupTime: effectiveLastTime,
     hasPendingChanges: _hasPendingChanges,
     backupCount: _backupCount,
   };
@@ -292,9 +330,24 @@ async function _performBackup() {
   // Try File System Access API first
   if (_isConnected && _dirHandle) {
     try {
+      const now = new Date();
+      const iso = now.toISOString();
+      const state = _getState();
+      if (state) {
+        if (!state.backupSettings) {
+          state.backupSettings = { enabled: true, lastBackupTime: null };
+        }
+        state.backupSettings.lastBackupTime = iso;
+      }
+
+      if (_saveState && state) {
+        _saveState(state);
+      }
+      _saveToIndexedDB();
+
       await _writeToFileSystem();
       _hasPendingChanges = false;
-      _lastBackupTime = new Date();
+      _lastBackupTime = now;
       _backupCount++;
       _emitStatus();
       console.log(`[Backup] Saved to ${_dirHandle.name}/papirei_backup.json`);

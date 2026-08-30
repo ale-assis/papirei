@@ -204,8 +204,20 @@ function migrateToNewFormat(state) {
 }
 
 function normalizeState(state) {
-  // Ensure revisaoConfig exists with all defaults
+  // Ensure backupSettings exists with all defaults
   const def = createDefaultState();
+  if (!state.backupSettings) {
+    state.backupSettings = { ...def.backupSettings };
+  } else {
+    if (typeof state.backupSettings.enabled !== "boolean") {
+      state.backupSettings.enabled = true;
+    }
+    if (state.backupSettings.lastBackupTime === undefined) {
+      state.backupSettings.lastBackupTime = null;
+    }
+  }
+
+  // Ensure revisaoConfig exists with all defaults
   if (!state.revisaoConfig) {
     state.revisaoConfig = { ...def.revisaoConfig };
   } else {
@@ -1420,12 +1432,18 @@ export function undoSubjectReview(
 // ══════════════════════════════════════════════
 
 export function exportData() {
+  const now = new Date();
+  if (!S.backupSettings) {
+    S.backupSettings = { enabled: true, lastBackupTime: null };
+  }
+  S.backupSettings.lastBackupTime = now.toISOString();
+  saveState(S);
+
   const data = JSON.stringify(S, null, 2);
   const blob = new Blob([data], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  const now = new Date();
   const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   a.download = `papirei_backup_${dateStr}.json`;
   a.click();

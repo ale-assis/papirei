@@ -311,11 +311,14 @@ function escHtml(str) {
 function _buildBackupUI() {
   const status = getBackupStatus();
 
-  const lastTime = status.lastBackupTime
-    ? new Date(status.lastBackupTime).toLocaleString("pt-BR")
-    : S.backupSettings?.lastBackupTime
-      ? new Date(S.backupSettings.lastBackupTime).toLocaleString("pt-BR")
-      : "Nunca";
+  const rawTime = status.lastBackupTime || S.backupSettings?.lastBackupTime;
+  let lastTime = "Nunca";
+  if (rawTime) {
+    const d = new Date(rawTime);
+    if (!isNaN(d.getTime())) {
+      lastTime = d.toLocaleString("pt-BR");
+    }
+  }
 
   if (status.hasFileSystemAPI) {
     // Chrome/Edge: Full File System Access API support

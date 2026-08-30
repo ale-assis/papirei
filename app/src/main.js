@@ -9,7 +9,7 @@ import './styles/forms.css';
 import './styles/responsive.css';
 import './styles/auth.css';
 
-import { S, setBackupNotifier, persist } from './state.js';
+import { S, setBackupNotifier, persist, saveState } from './state.js';
 import { initBackup, notifyChange as backupNotify } from './backup.js';
 import { registerPage, navigate } from './router.js';
 import { renderSidebar, initMobileMenu } from './components/sidebar.js';
@@ -146,7 +146,11 @@ async function init() {
 
   // Initialize backup system
   setBackupNotifier(backupNotify);
-  initBackup(() => S).catch(e => console.warn('[Backup] Init failed:', e));
+  initBackup(
+    () => S,
+    null,
+    (state) => saveState(state || S),
+  ).catch((e) => console.warn("[Backup] Init failed:", e));
 
   // Listen for blocks-changed from config (avoids circular import)
   window.addEventListener('papirei:blocks-changed', () => {
@@ -159,9 +163,26 @@ async function init() {
     if (user) {
       console.log('[Papirei] Usuário logado na nuvem:', user.email);
       const cloudData = await loadStateFromCloud(user.id);
-      if (cloudData && cloudData.concursos && cloudData.concursos.length > 0) {
-        S.concursos = cloudData.concursos;
-        if (cloudData.redacaoSessions) S.redacaoSessions = cloudData.redacaoSessions;
+      if (cloudData) {
+        if (cloudData.concursos && cloudData.concursos.length > 0) {
+          S.concursos = cloudData.concursos;
+        }
+        if (cloudData.redacaoSessions) {
+          S.redacaoSessions = cloudData.redacaoSessions;
+        }
+        if (cloudData.userBackups) {
+          if (!S.backupSettings) S.backupSettings = { enabled: true, lastBackupTime: null };
+          if (cloudData.userBackups.last_backup_time) {
+            const cloudTime = new Date(cloudData.userBackups.last_backup_time).getTime();
+            const localTime = S.backupSettings.lastBackupTime ? new Date(S.backupSettings.lastBackupTime).getTime() : 0;
+            if (cloudTime >= localTime) {
+              S.backupSettings.lastBackupTime = cloudData.userBackups.last_backup_time;
+            }
+          }
+          if (typeof cloudData.userBackups.auto_backup_enabled === 'boolean') {
+            S.backupSettings.enabled = cloudData.userBackups.auto_backup_enabled;
+          }
+        }
         persist();
         initPages();
         navigate('dashboard');
