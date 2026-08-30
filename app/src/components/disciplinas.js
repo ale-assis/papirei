@@ -1575,12 +1575,12 @@ function registerBlockHandlers() {
     const block = S.blocks[bi];
     if (!block) return;
     const ref = block.disciplineRefs ? block.disciplineRefs[di] : null;
-    const discId = ref ? ref.disciplineId : null;
     const resolved = resolveBlockDisciplines(block);
-    const discName = resolved[di]?.name || "Disciplina";
+    const discName = resolved[di]?.name || ref?.name || "Disciplina";
+    const discId = ref ? ref.disciplineId : resolved[di]?.id;
 
-    // 1. Bloqueio se estiver em ciclo de estudos ativo
-    if (isDisciplineInActiveCycle(discId)) {
+    // 1. Bloqueio se estiver em ciclo de estudos ativo (por ID ou nome)
+    if (isDisciplineInActiveCycle(discId, discName)) {
       openModal(`
         <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
           <span>⚠️</span> Disciplina Vinculada ao Ciclo

@@ -760,25 +760,54 @@ export function isDisciplineFinishedInBlock(block, discIndexOrId) {
 
 /**
  * Check if a discipline is part of an active study cycle.
+ * Resilient to legacy data: checks by disciplineId, item id, and normalized name.
  */
-export function isDisciplineInActiveCycle(disciplineId) {
-  if (!disciplineId || !S.customCycle || !S.customCycle.active) return false;
+export function isDisciplineInActiveCycle(disciplineId, disciplineName = null) {
+  if (!S.customCycle || !S.customCycle.active) return false;
   const cycleDiscs = S.customCycle.disciplines || [];
-  return cycleDiscs.some(
-    (d) => d.disciplineId === disciplineId || d.id === disciplineId,
-  );
+  if (cycleDiscs.length === 0) return false;
+
+  let nameToMatch = (disciplineName || "").trim().toLowerCase();
+  if (!nameToMatch && disciplineId) {
+    const discInfo = getDisciplineById(disciplineId);
+    if (discInfo?.discipline?.name) {
+      nameToMatch = discInfo.discipline.name.trim().toLowerCase();
+    }
+  }
+
+  return cycleDiscs.some((d) => {
+    if (disciplineId && (d.disciplineId === disciplineId || d.id === disciplineId)) {
+      return true;
+    }
+    if (nameToMatch && d.name && d.name.trim().toLowerCase() === nameToMatch) {
+      return true;
+    }
+    return false;
+  });
 }
 
 /**
  * Find all blocks that contain a given disciplineId.
  * Returns array of { block, blockIndex, discIndex, ref }
  */
-export function getBlocksContainingDiscipline(disciplineId) {
-  if (!disciplineId || !S.blocks) return [];
+export function getBlocksContainingDiscipline(disciplineId, disciplineName = null) {
+  if (!disciplineId && !disciplineName) return [];
+  if (!S.blocks) return [];
+
+  let nameToMatch = (disciplineName || "").trim().toLowerCase();
+  if (!nameToMatch && disciplineId) {
+    const discInfo = getDisciplineById(disciplineId);
+    if (discInfo?.discipline?.name) {
+      nameToMatch = discInfo.discipline.name.trim().toLowerCase();
+    }
+  }
+
   const results = [];
   S.blocks.forEach((block, bi) => {
     (block.disciplineRefs || []).forEach((ref, di) => {
-      if (ref.disciplineId === disciplineId) {
+      const matchId = disciplineId && (ref.disciplineId === disciplineId || ref.id === disciplineId);
+      const matchName = nameToMatch && ref.name && ref.name.trim().toLowerCase() === nameToMatch;
+      if (matchId || matchName) {
         results.push({
           block,
           blockIndex: bi,
@@ -825,19 +854,32 @@ export function toggleGroupDisciplineFinished(concursoId, disciplineId, forceVal
 /**
  * Check if a discipline is finished ANYWHERE (in group or in any block).
  */
-export function isDisciplineAnywhereFinished(disciplineId, concursoId = null) {
-  if (!disciplineId) return false;
-  // 1. Group level
-  const found = getDisciplineById(disciplineId);
-  if (found && found.discipline && found.discipline.isFinished === true) {
-    return true;
+export function isDisciplineAnywhereFinished(disciplineId, concursoId = null, disciplineName = null) {
+  if (!disciplineId && !disciplineName) return false;
+
+  let nameToMatch = (disciplineName || "").trim().toLowerCase();
+  if (!nameToMatch && disciplineId) {
+    const discInfo = getDisciplineById(disciplineId);
+    if (discInfo?.discipline?.name) {
+      nameToMatch = discInfo.discipline.name.trim().toLowerCase();
+    }
   }
+
+  // 1. Group level
+  if (disciplineId) {
+    const found = getDisciplineById(disciplineId);
+    if (found?.discipline?.isFinished === true) return true;
+  }
+
   // 2. Block level
   if (S.blocks) {
     for (const block of S.blocks) {
       for (let i = 0; i < (block.disciplineRefs || []).length; i++) {
         const ref = block.disciplineRefs[i];
-        if (ref && ref.disciplineId === disciplineId) {
+        if (!ref) continue;
+        const matchesId = disciplineId && (ref.disciplineId === disciplineId || ref.id === disciplineId);
+        const matchesName = nameToMatch && ref.name && ref.name.trim().toLowerCase() === nameToMatch;
+        if (matchesId || matchesName) {
           if (ref.isFinished === true) return true;
           const cycle = block.cycle || 1;
           if (ref.cycleDone && ref.cycleDone[cycle - 1] === true) return true;
@@ -845,6 +887,7 @@ export function isDisciplineAnywhereFinished(disciplineId, concursoId = null) {
       }
     }
   }
+
   return false;
 }
 
@@ -855,7 +898,7 @@ export function getFinishedDisciplinesInList(disciplinesList) {
   if (!disciplinesList || !Array.isArray(disciplinesList)) return [];
   return disciplinesList.filter((d) => {
     const discId = d.disciplineId || d.id;
-    return isDisciplineAnywhereFinished(discId, d.concursoId);
+    return isDisciplineAnywhereFinished(discId, d.concursoId, d.name);
   });
 }
 

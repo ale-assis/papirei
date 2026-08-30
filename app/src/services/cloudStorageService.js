@@ -420,6 +420,7 @@ export async function syncStateToCloud(user, state) {
         interleaving: state.interleaving || {},
         customMicroblock: state.customMicroblock || [],
         customCycleDetails: {
+          name: state.customCycle?.name || "Ciclo de Estudo Personalizado",
           disciplines: state.customCycle?.disciplines || [],
           startDate: state.customCycle?.startDate || null,
           active: state.customCycle?.active || false,
@@ -541,6 +542,7 @@ export function applyCloudDataToState(cloudData, state) {
       if (ccData.rotation_state.customCycleDetails) {
         if (!state.customCycle) state.customCycle = {};
         const ccd = ccData.rotation_state.customCycleDetails;
+        if (ccd.name) state.customCycle.name = ccd.name;
         if (Array.isArray(ccd.disciplines)) state.customCycle.disciplines = ccd.disciplines;
         if (ccd.startDate !== undefined) state.customCycle.startDate = ccd.startDate;
         if (typeof ccd.active === 'boolean') state.customCycle.active = ccd.active;

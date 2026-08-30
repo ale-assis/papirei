@@ -552,6 +552,7 @@ function renderHub(container) {
     document.getElementById("btn-delete-cycle-confirm").onclick = () => {
       closeModal();
       S.customCycle = {
+        name: "Ciclo de Estudo Personalizado",
         active: false,
         disciplines: [],
         log: {},
@@ -615,8 +616,27 @@ function renderBuilder(container) {
       ← Voltar para Ciclos
     </button>
     <div class="page-header">
-      <div class="page-title">Criar Ciclo de estudo</div>
-      <div class="page-sub">Monte seu ciclo escolhendo disciplinas e definindo os dias de estudo para cada uma</div>
+      <div class="page-title">Editar Ciclo de estudo</div>
+      <div class="page-sub">Configure o nome, monte as disciplinas e defina os dias de estudo para cada uma</div>
+    </div>
+
+    <!-- Edição do Nome do Ciclo -->
+    <div class="card mb16" style="background:rgba(255,255,255,0.02);border:1px solid var(--border);">
+      <div class="card-body" style="padding:16px 20px;">
+        <label class="form-label" style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-2);margin-bottom:8px;display:block;">
+          Nome do Ciclo de Estudos
+        </label>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <input type="text" class="form-input" id="cycle-name-input"
+            value="${escHtml(cc.name || "Ciclo de Estudo Personalizado")}"
+            placeholder="Ex: Ciclo TJSP - Escrevente"
+            onchange="window.__cycleSaveName(this.value)"
+            style="font-size:14px;font-weight:600;flex:1;">
+          <button class="btn btn-sm btn-ghost" onclick="window.__cycleSaveName(document.getElementById('cycle-name-input').value)" style="border:1px solid var(--border);font-weight:600;white-space:nowrap;">
+            Salvar Nome
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Banner de Criação Rápida a partir de Grupo ou Bloco -->
@@ -725,6 +745,14 @@ function renderBuilder(container) {
   `;
 
   // ── Handlers ──
+  window.__cycleSaveName = (newName) => {
+    if (!S.customCycle) S.customCycle = {};
+    const val = (newName || "").trim() || "Ciclo de Estudo Personalizado";
+    S.customCycle.name = val;
+    persist();
+    toast(`Nome do ciclo salvo: "${val}"`);
+  };
+
   window.__cycleAddFromBlock = () => {
     const sel = document.getElementById("cycle-disc-select");
     const daysEl = document.getElementById("cycle-disc-days");
@@ -1447,7 +1475,7 @@ function renderActiveCycle(container) {
       ← Voltar para Ciclos
     </button>
     <div class="page-header">
-      <div class="page-title">Ciclo de estudo</div>
+      <div class="page-title">${escHtml(cc.name || "Ciclo de estudo")}</div>
       <div class="page-sub">Acompanhe seu progresso diário e mantenha a consistência</div>
     </div>
 

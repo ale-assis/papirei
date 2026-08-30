@@ -123,11 +123,11 @@ export function renderBloco(blockIndex) {
     const block = S.blocks[bi];
     if (!block) return;
     const ref = block.disciplineRefs ? block.disciplineRefs[di] : null;
-    const discId = ref ? ref.disciplineId : null;
     const resolved = resolveBlockDisciplines(block);
-    const name = resolved[di]?.name || "Disciplina";
+    const name = resolved[di]?.name || ref?.name || "Disciplina";
+    const discId = ref ? ref.disciplineId : resolved[di]?.id;
 
-    if (isDisciplineInActiveCycle(discId)) {
+    if (isDisciplineInActiveCycle(discId, name)) {
       openModal(`
         <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
           <span>⚠️</span> Disciplina Vinculada ao Ciclo
