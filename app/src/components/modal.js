@@ -2,7 +2,7 @@
    PAPIREI — Modal & Feedback System
    ═══════════════════════════════════════════════ */
 
-export function openModal(html, options = {}) {
+export function openModal(content, options = {}) {
   const modalEl = document.getElementById("modal");
   const modalBody = document.getElementById("modal-body");
   if (!modalEl || !modalBody) return;
@@ -14,7 +14,13 @@ export function openModal(html, options = {}) {
 
   modalBody.className =
     "modal" + (options.className ? " " + options.className : "");
-  modalBody.innerHTML = `${closeXHtml}${html}`;
+  
+  if (typeof content === "string") {
+    modalBody.innerHTML = `${closeXHtml}${content}`;
+  } else if (content instanceof HTMLElement) {
+    modalBody.innerHTML = closeXHtml;
+    modalBody.appendChild(content);
+  }
   modalEl.classList.add("open");
   document.body.classList.add("modal-open");
 }

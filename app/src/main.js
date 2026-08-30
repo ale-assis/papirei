@@ -7,8 +7,9 @@ import './styles/sidebar.css';
 import './styles/cards.css';
 import './styles/forms.css';
 import './styles/responsive.css';
+import './styles/auth.css';
 
-import { S, setBackupNotifier } from './state.js';
+import { S, setBackupNotifier, persist } from './state.js';
 import { initBackup, notifyChange as backupNotify } from './backup.js';
 import { registerPage, navigate } from './router.js';
 import { renderSidebar, initMobileMenu } from './components/sidebar.js';
@@ -22,6 +23,9 @@ import { renderRevisao } from './components/revisao.js';
 import { renderCiclo } from './components/ciclo.js';
 import { renderConfig } from './components/config.js';
 import { initModal } from './components/modal.js';
+import { initAuth, getCurrentUser, isGuestMode, onAuthChange } from './services/authService.js';
+import { showAuthModal } from './components/authModal.js';
+import { loadStateFromCloud } from './services/cloudStorageService.js';
 
 // Global navigation contexts
 window.__currentDisciplineContext = { concId: null, discId: null };
@@ -133,7 +137,7 @@ export function initPages() {
 }
 
 // ── Boot ──
-function init() {
+async function init() {
   initModal();
   initMobileMenu();
   initPages();
@@ -147,6 +151,38 @@ function init() {
   // Listen for blocks-changed from config (avoids circular import)
   window.addEventListener('papirei:blocks-changed', () => {
     initPages();
+  });
+
+  // Initialize Supabase Auth and Guest State
+  try {
+    const { user, isGuest } = await initAuth();
+    if (user) {
+      console.log('[Papirei] Usuário logado na nuvem:', user.email);
+      const cloudData = await loadStateFromCloud(user.id);
+      if (cloudData && cloudData.concursos && cloudData.concursos.length > 0) {
+        S.concursos = cloudData.concursos;
+        if (cloudData.redacaoSessions) S.redacaoSessions = cloudData.redacaoSessions;
+        persist();
+        initPages();
+        navigate('dashboard');
+      }
+    } else if (!isGuest) {
+      // First visit or not logged in: show the Auth / Guest Modal
+      showAuthModal('login');
+    }
+    renderSidebar();
+  } catch (err) {
+    console.error('[Papirei] Falha no fluxo de inicialização de autenticação:', err);
+  }
+
+  // Subscribe to auth state changes to update sidebar and active views
+  onAuthChange(() => {
+    renderSidebar();
+    const activeNav = document.querySelector('.nav-item.active');
+    const currentPage = activeNav?.getAttribute('data-page');
+    if (currentPage === 'config') {
+      renderConfig();
+    }
   });
 }
 

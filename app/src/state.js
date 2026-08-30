@@ -11,6 +11,8 @@ import {
   RATING,
   STATE,
 } from "./fsrs.js";
+import { getCurrentUser } from "./services/authService.js";
+import { debouncedSyncToCloud } from "./services/cloudStorageService.js";
 
 export { RATING, STATE, previewIntervals, forgettingCurve };
 
@@ -302,6 +304,12 @@ export function persist() {
   saveState(S);
   // Notify backup system of change (debounced)
   if (_notifyBackupChange) _notifyBackupChange();
+
+  // Se o usuário estiver autenticado na nuvem, sincroniza automaticamente
+  const user = getCurrentUser();
+  if (user) {
+    debouncedSyncToCloud(user, S);
+  }
 }
 
 // ══════════════════════════════════════════════

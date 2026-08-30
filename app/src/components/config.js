@@ -20,6 +20,9 @@ import {
   downloadBackup,
   getBackupStatus,
 } from "../backup.js";
+import { getCurrentUser, getUserDisplayName } from "../services/authService.js";
+import { showAuthModal, showLogoutConfirmModal, showAccountModal } from "./authModal.js";
+import { syncStateToCloud } from "../services/cloudStorageService.js";
 import { renderSidebar } from "./sidebar.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 import { navigate } from "../router.js";
@@ -32,6 +35,9 @@ function emitBlocksChanged() {
 export function renderConfig() {
   const container = document.getElementById("page-config");
   if (!container) return;
+
+  const user = getCurrentUser();
+  const displayName = getUserDisplayName(user);
 
   const modeMap = {
     "2por1": "2 disc./dia",
@@ -47,6 +53,30 @@ export function renderConfig() {
     </div>
 
     <div class="stack">
+      <!-- Conta -->
+      <div class="card">
+        <div class="card-header"><span>👤</span> Conta</div>
+        <div class="card-body">
+          ${user ? `
+            <div class="flex items-center justify-between mb12" style="gap: 12px; flex-wrap: wrap;">
+              <div>
+                <div class="fw600 fs14 text-1">
+                  ${escHtml(displayName)} 
+                  <span class="fs12 text-3 fw400">(${escHtml(user.email)})</span>
+                </div>
+              </div>
+            </div>
+            <div class="flex gap8 flex-wrap">
+              <button class="btn btn-sm" onclick="window.__openAccountModal()">Gerenciar Conta</button>
+              <button class="btn btn-sm btn-ghost" onclick="window.__openLogoutModal()" style="color:var(--red-text)">Sair da Conta</button>
+            </div>
+          ` : `
+            <p class="fs12 text-2 mb12">Você está usando o Papirei no modo Convidado. Crie uma conta ou faça login para salvar seus estudos.</p>
+            <button class="btn btn-primary btn-sm" onclick="window.__openAuthModal('signup')">Entrar / Criar Conta</button>
+          `}
+        </div>
+      </div>
+
       <!-- Link para Disciplinas -->
       <div class="card">
         <div class="card-header"><span>📁</span> Grupos e Disciplinas</div>
@@ -238,6 +268,34 @@ export function renderConfig() {
     downloadBackup();
     toast("Backup baixado com sucesso! 📦");
     _refreshBackupUI();
+  };
+
+  // ── Account & Cloud handlers ──
+  window.__openAccountModal = () => showAccountModal();
+  window.__openLogoutModal = () => showLogoutConfirmModal();
+  window.__openAuthModal = (tab) => showAuthModal(tab);
+  window.__manualSyncCloud = async (btn) => {
+    const u = getCurrentUser();
+    if (!u) return;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<div class="auth-spinner" style="width: 12px; height: 12px; border-width: 2px; display:inline-block; vertical-align:middle; margin-right:4px;"></div> Salvando...`;
+    }
+    try {
+      await syncStateToCloud(u, S);
+      toast("Configurações salvas com sucesso! ☁️");
+      if (btn) btn.innerHTML = `Salvo!`;
+    } catch (e) {
+      toast("Erro ao salvar configurações.", "error");
+      if (btn) btn.innerHTML = `Salvar configurações`;
+    } finally {
+      setTimeout(() => {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = `Salvar configurações`;
+        }
+      }, 2000);
+    }
   };
 }
 

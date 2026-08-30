@@ -9,6 +9,8 @@ import {
   getBlockDisciplineCount,
 } from "../state.js";
 import { navigate } from "../router.js";
+import { getCurrentUser, isGuestMode, getUserDisplayName } from "../services/authService.js";
+import { showAuthModal, showLogoutConfirmModal, showAccountModal } from "./authModal.js";
 
 export function renderSidebar() {
   const sidebar = document.getElementById("sidebar");
@@ -33,6 +35,10 @@ export function renderSidebar() {
   const progressPct =
     totalDisc > 0 ? Math.round((doneDisc / totalDisc) * 100) : 0;
 
+  const user = getCurrentUser();
+  const guest = isGuestMode();
+  const displayName = getUserDisplayName(user);
+
   sidebar.innerHTML = `
     <div class="sidebar-logo">
       <div class="logo-mark">
@@ -41,6 +47,22 @@ export function renderSidebar() {
       <div class="logo-text">
         <span class="logo-title">Papirei</span>
         <span class="logo-sub">${dateStr}</span>
+      </div>
+    </div>
+
+    <div class="sidebar-auth-status">
+      <div class="auth-status-row">
+        <div class="auth-user-badge ${user ? 'cloud' : 'guest'}" id="sidebar-auth-user" style="cursor: pointer;" title="${user ? 'Gerenciar Conta: ' + escSidebar(displayName) + (user.email ? ' (' + escSidebar(user.email) + ')' : '') : 'Entrar / Criar Conta'}">
+          <span>👤</span>
+          <span>
+            ${escSidebar(displayName)}
+          </span>
+        </div>
+        ${user ? `
+          <button class="auth-action-link" id="sidebar-auth-logout" title="Sair da conta">Sair</button>
+        ` : `
+          <button class="auth-action-link" id="sidebar-auth-login" title="Entrar na conta">Entrar</button>
+        `}
       </div>
     </div>
 
@@ -80,6 +102,24 @@ export function renderSidebar() {
       </div>
     </div>
   `;
+
+  // Attach auth listeners
+  document.getElementById('sidebar-auth-user')?.addEventListener('click', () => {
+    const u = getCurrentUser();
+    if (u) {
+      showAccountModal();
+    } else {
+      showAuthModal('login');
+    }
+  });
+
+  document.getElementById('sidebar-auth-login')?.addEventListener('click', () => {
+    showAuthModal('signup');
+  });
+
+  document.getElementById('sidebar-auth-logout')?.addEventListener('click', () => {
+    showLogoutConfirmModal();
+  });
 
   // Setup global nav function
   window.__nav = (page) => navigate(page);
