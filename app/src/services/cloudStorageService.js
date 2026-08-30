@@ -286,10 +286,22 @@ export async function syncStateToCloud(user, state) {
       user_id: userId,
       active_block: state.activeBlock || 0,
       week_mode: state.weekMode || '2por1',
-      rotation_state: state.rotation || {},
+      rotation_state: {
+        ...(state.rotation || {}),
+        blocks: state.blocks || [],
+        customCycleDetails: {
+          disciplines: state.customCycle?.disciplines || [],
+          startDate: state.customCycle?.startDate || null,
+          active: state.customCycle?.active || false,
+          includeSundays: state.customCycle?.includeSundays ?? true,
+          autoRepeat: state.customCycle?.autoRepeat || false,
+          startFromIndex: state.customCycle?.startFromIndex || 0,
+        },
+      },
       lei_seca_config: {
         leiSeca: state.customCycle?.leiSeca || false,
         leiSecaStartDate: state.customCycle?.leiSecaStartDate || null,
+        leiSecaStartsWithStudy: state.customCycle?.leiSecaStartsWithStudy !== false,
         leiSecaSegments: state.customCycle?.leiSecaSegments || [],
       },
       custom_cycle_log: state.customCycle?.log || {},
@@ -317,7 +329,114 @@ export async function syncStateToCloud(user, state) {
     }
 
     console.log('[CloudStorage] Sincronização com Supabase concluída!');
+    return {
+      success: true,
+      stats: {
+        grupos: grupos.length,
+        disciplinas: disciplinas.length,
+        assuntos: assuntos.length,
+        fsrs: fsrsStates.length,
+        redacoes: redacoes.length,
+      },
+    };
   } catch (err) {
     console.error('[CloudStorage] Erro ao sincronizar estado com Supabase:', err);
+    return { success: false, error: err.message };
+  }
+}
+
+export async function forceFullCloudSync(user, state) {
+  if (!user || !user.id) {
+    return { success: false, error: 'Você precisa estar logado para sincronizar com a nuvem.' };
+  }
+
+  try {
+    const syncResult = await syncStateToCloud(user, state);
+    if (!syncResult.success) {
+      return syncResult;
+    }
+
+    state._lastCloudSyncTime = new Date().toISOString();
+    return {
+      success: true,
+      stats: syncResult.stats,
+      timestamp: state._lastCloudSyncTime,
+    };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export function applyCloudDataToState(cloudData, state) {
+  if (!cloudData || !state) return;
+
+  // 1. Concursos / Grupos + Disciplinas + Assuntos + FSRS
+  if (cloudData.concursos && cloudData.concursos.length > 0) {
+    state.concursos = cloudData.concursos;
+  }
+
+  // 2. Redações
+  if (cloudData.redacaoSessions) {
+    state.redacaoSessions = cloudData.redacaoSessions;
+  }
+
+  // 3. Ciclos Config & Calendário
+  if (cloudData.ciclosConfig) {
+    const ccData = cloudData.ciclosConfig;
+    if (typeof ccData.active_block === 'number') state.activeBlock = ccData.active_block;
+    if (ccData.week_mode) state.weekMode = ccData.week_mode;
+    if (ccData.rotation_state) {
+      state.rotation = { ...(state.rotation || {}), ...ccData.rotation_state };
+      if (Array.isArray(ccData.rotation_state.blocks) && ccData.rotation_state.blocks.length > 0) {
+        state.blocks = ccData.rotation_state.blocks;
+      }
+      if (ccData.rotation_state.customCycleDetails) {
+        if (!state.customCycle) state.customCycle = {};
+        const ccd = ccData.rotation_state.customCycleDetails;
+        if (Array.isArray(ccd.disciplines)) state.customCycle.disciplines = ccd.disciplines;
+        if (ccd.startDate !== undefined) state.customCycle.startDate = ccd.startDate;
+        if (typeof ccd.active === 'boolean') state.customCycle.active = ccd.active;
+        if (typeof ccd.includeSundays === 'boolean') state.customCycle.includeSundays = ccd.includeSundays;
+        if (typeof ccd.autoRepeat === 'boolean') state.customCycle.autoRepeat = ccd.autoRepeat;
+        if (typeof ccd.startFromIndex === 'number') state.customCycle.startFromIndex = ccd.startFromIndex;
+      }
+    }
+    if (ccData.custom_cycle_log) {
+      if (!state.customCycle) state.customCycle = {};
+      state.customCycle.log = { ...(state.customCycle.log || {}), ...ccData.custom_cycle_log };
+    }
+    if (ccData.lei_seca_config) {
+      if (!state.customCycle) state.customCycle = {};
+      const ls = ccData.lei_seca_config;
+      if (typeof ls.leiSeca === 'boolean') state.customCycle.leiSeca = ls.leiSeca;
+      if (ls.leiSecaStartDate !== undefined) state.customCycle.leiSecaStartDate = ls.leiSecaStartDate;
+      if (typeof ls.leiSecaStartsWithStudy === 'boolean') state.customCycle.leiSecaStartsWithStudy = ls.leiSecaStartsWithStudy;
+      if (Array.isArray(ls.leiSecaSegments)) state.customCycle.leiSecaSegments = ls.leiSecaSegments;
+    }
+  }
+
+  // 4. User Settings & FSRS Weights
+  if (cloudData.userSettings) {
+    const us = cloudData.userSettings;
+    if (typeof us.cfg_teoria === 'number') state.cfgTeoria = us.cfg_teoria;
+    if (typeof us.cfg_questoes === 'number') state.cfgQuestoes = us.cfg_questoes;
+    if (us.revisao_config) {
+      state.revisaoConfig = { ...(state.revisaoConfig || {}), ...us.revisao_config };
+    }
+  }
+
+  // 5. User Backups
+  if (cloudData.userBackups) {
+    if (!state.backupSettings) state.backupSettings = { enabled: true, lastBackupTime: null };
+    if (cloudData.userBackups.last_backup_time) {
+      const cloudTime = new Date(cloudData.userBackups.last_backup_time).getTime();
+      const localTime = state.backupSettings.lastBackupTime ? new Date(state.backupSettings.lastBackupTime).getTime() : 0;
+      if (cloudTime >= localTime) {
+        state.backupSettings.lastBackupTime = cloudData.userBackups.last_backup_time;
+      }
+    }
+    if (typeof cloudData.userBackups.auto_backup_enabled === 'boolean') {
+      state.backupSettings.enabled = cloudData.userBackups.auto_backup_enabled;
+    }
   }
 }

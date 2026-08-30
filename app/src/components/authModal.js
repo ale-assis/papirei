@@ -4,7 +4,7 @@
 
 import { signIn, signUp, signOut, setGuestMode, getCurrentUser, isGuestMode, getUserDisplayName, updateProfile } from '../services/authService.js';
 import { hasLocalDataToMigrate, migrateLocalStorageToSupabase } from '../services/migrationService.js';
-import { loadStateFromCloud, syncStateToCloud } from '../services/cloudStorageService.js';
+import { loadStateFromCloud, syncStateToCloud, applyCloudDataToState, forceFullCloudSync } from '../services/cloudStorageService.js';
 import { S, persist } from '../state.js';
 import { openModal, closeModal, toast } from './modal.js';
 import { renderSidebar } from './sidebar.js';
@@ -234,23 +234,7 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
         // Load cloud state
         const cloudData = await loadStateFromCloud(resultUser.id);
         if (cloudData) {
-          if (cloudData.concursos && cloudData.concursos.length > 0) {
-            S.concursos = cloudData.concursos;
-          }
-          if (cloudData.redacaoSessions) S.redacaoSessions = cloudData.redacaoSessions;
-          if (cloudData.userBackups) {
-            if (!S.backupSettings) S.backupSettings = { enabled: true, lastBackupTime: null };
-            if (cloudData.userBackups.last_backup_time) {
-              const cloudTime = new Date(cloudData.userBackups.last_backup_time).getTime();
-              const localTime = S.backupSettings.lastBackupTime ? new Date(S.backupSettings.lastBackupTime).getTime() : 0;
-              if (cloudTime >= localTime) {
-                S.backupSettings.lastBackupTime = cloudData.userBackups.last_backup_time;
-              }
-            }
-            if (typeof cloudData.userBackups.auto_backup_enabled === 'boolean') {
-              S.backupSettings.enabled = cloudData.userBackups.auto_backup_enabled;
-            }
-          }
+          applyCloudDataToState(cloudData, S);
           persist();
         }
         closeModal();
@@ -444,7 +428,7 @@ export function showAccountModal() {
 
       <div class="account-action-buttons">
         <button type="button" class="btn-sync-action" id="btn-manual-sync">
-          Salvar configurações
+          🔄 Forçar Sincronização Completa
         </button>
         <button type="button" class="btn-logout-trigger" id="btn-trigger-logout">
           Sair da Conta
@@ -510,15 +494,22 @@ export function showAccountModal() {
   document.getElementById('btn-manual-sync')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    btn.innerHTML = `<div class="auth-spinner" style="width: 14px; height: 14px; border-width: 2px;"></div> Salvando...`;
+    btn.innerHTML = `<div class="auth-spinner" style="width: 14px; height: 14px; border-width: 2px;"></div> Sincronizando...`;
     try {
-      await syncStateToCloud(user, S);
-      toast('Configurações salvas com sucesso!');
-      closeModal();
+      const res = await forceFullCloudSync(user, S);
+      if (res.success) {
+        toast('✓ Sincronização completa com o banco de dados concluída! ✨');
+        persist();
+        closeModal();
+      } else {
+        toast(`Erro ao sincronizar: ${res.error}`, 'error');
+        btn.disabled = false;
+        btn.innerHTML = `🔄 Forçar Sincronização Completa`;
+      }
     } catch (err) {
-      toast('Erro ao salvar configurações.', 'error');
+      toast('Erro ao sincronizar dados.', 'error');
       btn.disabled = false;
-      btn.innerHTML = `Salvar configurações`;
+      btn.innerHTML = `🔄 Forçar Sincronização Completa`;
     }
   });
 

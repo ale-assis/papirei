@@ -22,10 +22,25 @@ import {
 } from "../backup.js";
 import { getCurrentUser, getUserDisplayName } from "../services/authService.js";
 import { showAuthModal, showLogoutConfirmModal, showAccountModal } from "./authModal.js";
-import { syncStateToCloud } from "../services/cloudStorageService.js";
+import { syncStateToCloud, forceFullCloudSync } from "../services/cloudStorageService.js";
 import { renderSidebar } from "./sidebar.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 import { navigate } from "../router.js";
+
+// Formata data e hora da sincronização
+function formatSyncDate(isoStr) {
+  if (!isoStr) return '';
+  try {
+    const d = new Date(isoStr);
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const hours = String(d.getHours()).padStart(2, '0');
+    const mins = String(d.getMinutes()).padStart(2, '0');
+    return `${day}/${month} às ${hours}:${mins}`;
+  } catch (e) {
+    return isoStr;
+  }
+}
 
 // Emit event for main.js to re-init pages (avoids circular import)
 function emitBlocksChanged() {
@@ -76,6 +91,33 @@ export function renderConfig() {
           `}
         </div>
       </div>
+
+      <!-- Sincronização na Nuvem (Supabase) -->
+      ${user ? `
+        <div class="card" style="border: 1px solid rgba(59, 130, 246, 0.28); background: rgba(59, 130, 246, 0.03);">
+          <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="display:flex;align-items:center;gap:8px;">
+              <span>☁️</span> Sincronização com o Banco de Dados
+            </span>
+            <span class="account-badge-pill synced" style="display:flex;align-items:center;gap:6px;font-size:0.75rem;padding:2px 8px;border-radius:9999px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:#34d399;">
+              <span class="status-dot" style="width:6px;height:6px;border-radius:50%;background:#34d399;box-shadow:0 0 6px #34d399;"></span> Ativo
+            </span>
+          </div>
+          <div class="card-body">
+            <p class="fs12 text-2 mb12">
+              Seus dados de estudo (disciplinas, ciclo de estudos, calendário diário, revisões FSRS, redações e configurações) são salvos no banco de dados. Use o botão abaixo para forçar o envio e a validação completa de todos os dados agora.
+            </p>
+            <div class="flex items-center gap12 flex-wrap">
+              <button class="btn btn-primary" id="btn-force-cloud-sync" onclick="window.__forceCloudSync()" style="font-weight:600;letter-spacing:-0.01em;">
+                🔄 Forçar Sincronização Completa
+              </button>
+              <div class="fs11 text-3" id="sync-last-timestamp" style="font-weight:500;">
+                ${S._lastCloudSyncTime ? `Última sincronização completa: ${formatSyncDate(S._lastCloudSyncTime)}` : 'Sincronização contínua automática ativa'}
+              </div>
+            </div>
+          </div>
+        </div>
+      ` : ''}
 
       <!-- Link para Disciplinas -->
       <div class="card">
@@ -192,6 +234,44 @@ export function renderConfig() {
     S.cfgQuestoes =
       parseInt(document.getElementById("cfg-questoes")?.value) || 90;
     persist();
+  };
+
+  // ── Cloud Sync handler ──
+  window.__forceCloudSync = async () => {
+    const u = getCurrentUser();
+    if (!u) {
+      toast('Você precisa estar logado para sincronizar com a nuvem.', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('btn-force-cloud-sync');
+    const originalText = btn ? btn.innerHTML : '🔄 Forçar Sincronização Completa';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<span class="auth-spinner" style="width:13px;height:13px;border-width:2px;display:inline-block;vertical-align:middle;margin-right:6px;"></span> Sincronizando com o Supabase...`;
+    }
+
+    try {
+      const res = await forceFullCloudSync(u, S);
+      if (res.success) {
+        toast('✓ Sincronização completa com o banco de dados realizada com sucesso! ✨');
+        const timeEl = document.getElementById('sync-last-timestamp');
+        if (timeEl) {
+          timeEl.textContent = `Última sincronização completa: ${formatSyncDate(res.timestamp)}`;
+        }
+        persist();
+      } else {
+        toast(`Erro na sincronização: ${res.error || 'Falha ao conectar com o Supabase'}`, 'error');
+      }
+    } catch (err) {
+      console.error('[Config] Erro ao sincronizar:', err);
+      toast(`Erro ao sincronizar: ${err.message}`, 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = originalText;
+      }
+    }
   };
 
   // ── Data handlers ──

@@ -227,10 +227,22 @@ export async function migrateLocalStorageToSupabase(user) {
     user_id: userId,
     active_block: state.activeBlock || 0,
     week_mode: state.weekMode || '2por1',
-    rotation_state: state.rotation || {},
+    rotation_state: {
+      ...(state.rotation || {}),
+      blocks: state.blocks || [],
+      customCycleDetails: {
+        disciplines: state.customCycle?.disciplines || [],
+        startDate: state.customCycle?.startDate || null,
+        active: state.customCycle?.active || false,
+        includeSundays: state.customCycle?.includeSundays ?? true,
+        autoRepeat: state.customCycle?.autoRepeat || false,
+        startFromIndex: state.customCycle?.startFromIndex || 0,
+      },
+    },
     lei_seca_config: {
       leiSeca: state.customCycle?.leiSeca || false,
       leiSecaStartDate: state.customCycle?.leiSecaStartDate || null,
+      leiSecaStartsWithStudy: state.customCycle?.leiSecaStartsWithStudy !== false,
       leiSecaSegments: state.customCycle?.leiSecaSegments || [],
     },
     custom_cycle_log: state.customCycle?.log || {},
