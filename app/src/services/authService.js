@@ -88,13 +88,30 @@ export async function signIn(email, password) {
   return { user: data.user, session: data.session };
 }
 
-export async function signUp(email, password) {
-  const { data, error } = await supabase.auth.signUp({
+export async function signUp(email, password, displayName = '') {
+  const trimmedName = (displayName || '').trim();
+  const signUpPayload = {
     email,
     password,
-  });
+  };
+
+  if (trimmedName) {
+    signUpPayload.options = {
+      data: {
+        display_name: trimmedName,
+        name: trimmedName,
+        username: trimmedName,
+      },
+    };
+  }
+
+  const { data, error } = await supabase.auth.signUp(signUpPayload);
 
   if (error) throw error;
+
+  if (trimmedName) {
+    localStorage.setItem('papirei_display_name', trimmedName);
+  }
 
   if (data.session) {
     currentUser = data.user;
@@ -119,6 +136,7 @@ export function getUserDisplayName(user = currentUser) {
     return (
       user.user_metadata?.display_name ||
       user.user_metadata?.name ||
+      user.user_metadata?.username ||
       localName ||
       user.email?.split('@')[0] ||
       'Estudante'
@@ -131,7 +149,7 @@ export async function updateProfile(displayName) {
   const name = (displayName || '').trim();
   if (currentUser) {
     const { data, error } = await supabase.auth.updateUser({
-      data: { display_name: name, name: name }
+      data: { display_name: name, name: name, username: name }
     });
     if (error) throw error;
     if (data.user) {

@@ -13,6 +13,11 @@ import { navigate } from '../router.js';
 let activeTab = 'login'; // 'login' | 'signup'
 let isSubmitting = false;
 let errorMessage = '';
+let formState = {
+  username: '',
+  email: '',
+  password: '',
+};
 
 function escAuth(str) {
   if (!str) return '';
@@ -80,6 +85,23 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
     </div>
 
     <form class="auth-form" id="auth-form">
+      ${activeTab === 'signup' ? `
+        <div class="auth-field">
+          <label class="auth-label" for="auth-username">Nome de Usuário</label>
+          <div class="auth-input-container">
+            <input 
+              type="text" 
+              id="auth-username" 
+              class="auth-input" 
+              placeholder="Nome de usuário" 
+              value="${escAuth(formState.username)}"
+              maxlength="30"
+              autocomplete="name"
+            />
+          </div>
+        </div>
+      ` : ''}
+
       <div class="auth-field">
         <label class="auth-label" for="auth-email">E-mail</label>
         <div class="auth-input-container">
@@ -88,6 +110,7 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
             id="auth-email" 
             class="auth-input" 
             placeholder="seuemail@exemplo.com" 
+            value="${escAuth(formState.email)}"
             required 
             autocomplete="email"
           />
@@ -102,6 +125,7 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
             id="auth-password" 
             class="auth-input" 
             placeholder="${activeTab === 'signup' ? 'Mínimo de 6 caracteres' : 'Sua senha'}" 
+            value="${escAuth(formState.password)}"
             required 
             autocomplete="${activeTab === 'signup' ? 'new-password' : 'current-password'}"
           />
@@ -131,14 +155,25 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
 
   openModal(html, { className: 'modal-auth' });
 
+  const captureInputs = () => {
+    const u = document.getElementById('auth-username');
+    const em = document.getElementById('auth-email');
+    const pw = document.getElementById('auth-password');
+    if (u) formState.username = u.value;
+    if (em) formState.email = em.value;
+    if (pw) formState.password = pw.value;
+  };
+
   // Setup tab listeners
   document.getElementById('tab-btn-login')?.addEventListener('click', () => {
+    captureInputs();
     activeTab = 'login';
     errorMessage = '';
     renderAuthModalContent();
   });
 
   document.getElementById('tab-btn-signup')?.addEventListener('click', () => {
+    captureInputs();
     activeTab = 'signup';
     errorMessage = '';
     renderAuthModalContent();
@@ -147,8 +182,10 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
   // Setup form submit listener
   document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const email = document.getElementById('auth-email')?.value.trim();
-    const password = document.getElementById('auth-password')?.value;
+    captureInputs();
+    const email = formState.email.trim();
+    const password = formState.password;
+    const username = formState.username.trim();
 
     if (!email || !password) return;
 
@@ -165,7 +202,7 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
         resultUser = res.user;
         session = res.session;
       } else {
-        const res = await signUp(email, password);
+        const res = await signUp(email, password, username);
         resultUser = res.user;
         session = res.session;
       }
@@ -325,7 +362,7 @@ export function showAccountModal() {
 
   const userEmail = user.email || 'Usuário';
   const displayName = getUserDisplayName(user);
-  const rawCustomName = user.user_metadata?.display_name || user.user_metadata?.name || localStorage.getItem('papirei_display_name') || '';
+  const rawCustomName = user.user_metadata?.display_name || user.user_metadata?.name || user.user_metadata?.username || localStorage.getItem('papirei_display_name') || '';
   const initial = displayName.charAt(0).toUpperCase() || 'U';
   const createdAt = user.created_at ? new Date(user.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : null;
 
