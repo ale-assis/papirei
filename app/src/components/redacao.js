@@ -2,7 +2,7 @@
    PAPIREI — Redação
    ═══════════════════════════════════════════════ */
 
-import { S, persist } from "../state.js";
+import { S, persist, genId } from "../state.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 
 export function renderRedacao() {
@@ -64,13 +64,16 @@ export function renderRedacao() {
       .reverse()
       .map((s, i) => {
         const origIdx = sessions.length - 1 - i;
+        const themeText = s.tema || s.theme || "(sem tema registrado)";
+        const scoreText = s.nota ? "nota: " + s.nota : (s.score !== null && s.score !== undefined ? "nota: " + s.score : "sem nota");
+        const hasScore = Boolean(s.nota || (s.score !== null && s.score !== undefined));
         return `<div class="disc-row">
         <span class="pill pill-red">Dom</span>
         <div style="flex:1">
           <div class="disc-name">${s.date}</div>
-          <div class="disc-subject">${s.tema || "(sem tema registrado)"}</div>
+          <div class="disc-subject">${escHtml(themeText)}</div>
         </div>
-        <span class="pill ${s.nota ? "pill-active" : "pill-pending"}">${s.nota ? "nota: " + s.nota : "sem nota"}</span>
+        <span class="pill ${hasScore ? "pill-active" : "pill-pending"}">${escHtml(scoreText)}</span>
         <button class="errata-delete" onclick="window.__deleteRedacao(${origIdx})" title="Remover">✕</button>
       </div>`;
       })
@@ -124,11 +127,19 @@ export function renderRedacao() {
   window.__closeModal = closeModal;
 
   window.__saveRedacao = () => {
-    const date = document.getElementById("r-date").value;
-    const tema = document.getElementById("r-tema").value;
-    const nota = document.getElementById("r-nota").value;
+    const date = document.getElementById("r-date")?.value;
+    const tema = document.getElementById("r-tema")?.value?.trim();
+    const nota = document.getElementById("r-nota")?.value?.trim();
     if (!date) return;
-    S.redacaoSessions.push({ date, tema, nota });
+    if (!S.redacaoSessions) S.redacaoSessions = [];
+    S.redacaoSessions.push({
+      id: genId(),
+      date,
+      tema: tema || "",
+      theme: tema || "",
+      nota: nota || "",
+      score: nota ? parseFloat(nota) : null,
+    });
     persist();
     closeModal();
     renderRedacao();
@@ -146,3 +157,13 @@ export function renderRedacao() {
     renderRedacao();
   };
 }
+
+function escHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+

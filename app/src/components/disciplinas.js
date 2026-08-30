@@ -808,6 +808,7 @@ function registerConcursoHandlers() {
       id: genId(),
       name,
       mode,
+      tipo: mode === "general" ? "geral" : "concurso",
       active: true,
       createdAt: new Date().toISOString().slice(0, 10),
       source: "manual",
@@ -920,6 +921,7 @@ function registerConcursoHandlers() {
     if (!conc) return;
     const newMode = window.__selectedEditGroupMode || "exam";
     conc.mode = newMode;
+    conc.tipo = newMode === "general" ? "geral" : "concurso";
     persist();
     closeModal();
     renderDisciplinas();
@@ -941,6 +943,7 @@ function registerConcursoHandlers() {
     const conc = getConcursoById(concId);
     if (!conc) return;
     conc.active = !conc.active;
+    conc.status = conc.active ? "active" : "inactive";
     persist();
     renderDisciplinas();
     renderSidebar();

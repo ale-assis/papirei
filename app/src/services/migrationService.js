@@ -72,7 +72,7 @@ export async function migrateLocalStorageToSupabase(user) {
       id: newGroupId,
       user_id: userId,
       name: conc.name || 'Grupo de Estudo',
-      tipo: conc.tipo || 'concurso',
+      tipo: conc.mode === 'general' ? 'geral' : (conc.tipo || 'concurso'),
       status: conc.status || 'active',
       created_at: conc.createdAt || new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -208,9 +208,9 @@ export async function migrateLocalStorageToSupabase(user) {
     redacoesToInsert.push({
       id: crypto.randomUUID(),
       user_id: userId,
-      theme: red.theme || 'Tema Livre',
+      theme: red.theme || red.tema || 'Tema Livre',
       date: red.date || new Date().toISOString().split('T')[0],
-      score: red.score ? Number(red.score) : null,
+      score: (red.score !== undefined && red.score !== null) ? Number(red.score) : (red.nota ? Number(red.nota) : null),
       notes: red.notes || '',
       created_at: new Date().toISOString(),
     });

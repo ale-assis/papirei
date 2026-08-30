@@ -9,60 +9,53 @@ export async function loadStateFromCloud(userId) {
   if (!userId) return null;
 
   try {
-    // 1. Grupos + Disciplinas + Assuntos + FSRS
+    // 1. Grupos (colunas base garantidas pelo schema)
     const { data: gruposData, error: gError } = await supabase
       .from('grupos')
-      .select(`
-        id,
-        name,
-        tipo,
-        mode,
-        status,
-        created_at,
-        disciplinas (
-          id,
-          name,
-          color,
-          order_index,
-          tags,
-          weight,
-          question_count,
-          is_eliminatory,
-          created_at,
-          assuntos (
-            id,
-            name,
-            order_index,
-            notes,
-            depth,
-            parent_id,
-            finished,
-            finished_at,
-            is_priority,
-            studied_dates,
-            metrics,
-            relevance_weight,
-            difficulty_weight,
-            tags,
-            created_at,
-            fsrs_states (
-              stability,
-              difficulty,
-              retrievability,
-              due_date,
-              reps,
-              lapses,
-              state,
-              last_review
-            )
-          )
-        )
-      `)
+      .select('id, name, tipo, status, created_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: true });
 
     if (gError) {
-      console.warn('[CloudStorage] Erro ao carregar catálogo:', gError.message);
+      console.warn('[CloudStorage] Erro ao carregar grupos:', gError.message);
+    }
+
+    // 1.1 Disciplinas + Assuntos + FSRS (busca todas as disciplinas do usuário, auto-curando grupo_id NULL)
+    const { data: allDisciplinasData, error: dError } = await supabase
+      .from('disciplinas')
+      .select(`
+        id,
+        grupo_id,
+        name,
+        color,
+        order_index,
+        created_at,
+        assuntos (
+          id,
+          name,
+          order_index,
+          notes,
+          relevance_weight,
+          difficulty_weight,
+          tags,
+          created_at,
+          fsrs_states (
+            stability,
+            difficulty,
+            retrievability,
+            due_date,
+            reps,
+            lapses,
+            state,
+            last_review
+          )
+        )
+      `)
+      .eq('user_id', userId)
+      .order('order_index', { ascending: true });
+
+    if (dError) {
+      console.warn('[CloudStorage] Erro ao carregar disciplinas:', dError.message);
     }
 
     // 2. Redações
@@ -109,86 +102,130 @@ export async function loadStateFromCloud(userId) {
       console.warn('[CloudStorage] Erro ao carregar user_backups:', bError.message);
     }
 
-    // Reconstitui concursos/grupos
-    const concursos = (gruposData || []).map((g) => {
-      const disciplines = (g.disciplinas || [])
-        .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
-        .map((d) => {
-          const subjects = (d.assuntos || [])
-            .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
-            .map((s) => {
-              const fsrs = Array.isArray(s.fsrs_states)
-                ? s.fsrs_states[0]
-                : s.fsrs_states;
+    // Metadados complementares preservados no rotation_state JSONB
+    const rotationState = cicloData?.rotation_state || {};
+    const groupModes = rotationState.groupModes || {};
+    const disciplineMeta = rotationState.disciplineMeta || {};
+    const subjectMeta = rotationState.subjectMeta || {};
 
-              return {
-                id: s.id,
-                name: s.name,
-                notes: s.notes || '',
-                order: s.order_index || 0,
-                depth: Number(s.depth || 0),
-                parentId: s.parent_id || null,
-                finished: Boolean(s.finished),
-                finishedAt: s.finished_at || undefined,
-                isPriority: Boolean(s.is_priority),
-                studiedDates: Array.isArray(s.studied_dates) ? s.studied_dates : [],
-                metrics: s.metrics || {
-                  totalQuestions: 0,
-                  correctQuestions: 0,
-                  errorRate: 0.0,
-                  lastStudiedType: 'theory',
-                },
-                relevanceWeight: Number(s.relevance_weight || 1.0),
-                difficultyWeight: Number(s.difficulty_weight || 1.0),
-                tags: s.tags || [],
-                createdAt: s.created_at,
-                fsrs: fsrs
-                  ? {
-                      stability: Number(fsrs.stability || 0),
-                      difficulty: Number(fsrs.difficulty || 0),
-                      retrievability: Number(fsrs.retrievability || 1.0),
-                      dueDate: fsrs.due_date,
-                      reps: Number(fsrs.reps || 0),
-                      lapses: Number(fsrs.lapses || 0),
-                      state: Number(fsrs.state || 0),
-                      lastReview: fsrs.last_review,
-                    }
-                  : undefined,
-              };
-            });
+    // Mapeia disciplinas por grupo_id
+    const disciplinesByGroup = new Map();
+    const orphanDisciplines = [];
+
+    (allDisciplinasData || []).forEach((d) => {
+      const dMeta = disciplineMeta[d.id] || {};
+      const subjects = (d.assuntos || [])
+        .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+        .map((s) => {
+          const sMeta = subjectMeta[s.id] || {};
+          const fsrs = Array.isArray(s.fsrs_states)
+            ? s.fsrs_states[0]
+            : s.fsrs_states;
 
           return {
-            id: d.id,
-            name: d.name,
-            color: d.color || '#3b82f6',
-            order: d.order_index || 0,
-            weight: d.weight !== undefined && d.weight !== null ? Number(d.weight) : null,
-            questionCount: d.question_count !== undefined && d.question_count !== null ? Number(d.question_count) : null,
-            isEliminatory: Boolean(d.is_eliminatory),
-            tags: d.tags || [],
-            createdAt: d.created_at,
-            subjects,
+            id: s.id,
+            name: s.name,
+            notes: s.notes || '',
+            order: s.order_index || 0,
+            depth: Number(sMeta.depth !== undefined ? sMeta.depth : (s.depth || 0)),
+            parentId: sMeta.parentId || s.parent_id || null,
+            finished: Boolean(sMeta.finished !== undefined ? sMeta.finished : s.finished),
+            finishedAt: sMeta.finishedAt || s.finished_at || undefined,
+            isPriority: Boolean(sMeta.isPriority !== undefined ? sMeta.isPriority : s.is_priority),
+            studiedDates: Array.isArray(sMeta.studiedDates) ? sMeta.studiedDates : (Array.isArray(s.studied_dates) ? s.studied_dates : []),
+            metrics: sMeta.metrics || s.metrics || {
+              totalQuestions: 0,
+              correctQuestions: 0,
+              errorRate: 0.0,
+              lastStudiedType: 'theory',
+            },
+            relevanceWeight: Number(s.relevance_weight || 1.0),
+            difficultyWeight: Number(s.difficulty_weight || 1.0),
+            tags: Array.isArray(s.tags) && s.tags.length > 0 ? s.tags : (Array.isArray(sMeta.tags) ? sMeta.tags : []),
+            createdAt: s.created_at,
+            fsrs: fsrs
+              ? {
+                  stability: Number(fsrs.stability || 0),
+                  difficulty: Number(fsrs.difficulty || 0),
+                  retrievability: Number(fsrs.retrievability || 1.0),
+                  dueDate: fsrs.due_date,
+                  reps: Number(fsrs.reps || 0),
+                  lapses: Number(fsrs.lapses || 0),
+                  state: Number(fsrs.state || 0),
+                  lastReview: fsrs.last_review,
+                }
+              : undefined,
           };
         });
 
+      const formattedDisc = {
+        id: d.id,
+        name: d.name,
+        color: d.color || '#3b82f6',
+        order: d.order_index || 0,
+        weight: dMeta.weight !== undefined && dMeta.weight !== null ? Number(dMeta.weight) : null,
+        questionCount: dMeta.questionCount !== undefined && dMeta.questionCount !== null ? Number(dMeta.questionCount) : null,
+        isEliminatory: Boolean(dMeta.isEliminatory),
+        tags: Array.isArray(dMeta.tags) && dMeta.tags.length > 0 ? dMeta.tags : (Array.isArray(d.tags) ? d.tags : []),
+        createdAt: d.created_at,
+        subjects,
+      };
+
+      if (d.grupo_id) {
+        if (!disciplinesByGroup.has(d.grupo_id)) {
+          disciplinesByGroup.set(d.grupo_id, []);
+        }
+        disciplinesByGroup.get(d.grupo_id).push(formattedDisc);
+      } else {
+        orphanDisciplines.push(formattedDisc);
+      }
+    });
+
+    // Reconstitui concursos/grupos
+    let concursos = (gruposData || []).map((g) => {
+      const disciplines = disciplinesByGroup.get(g.id) || [];
       return {
         id: g.id,
         name: g.name,
-        tipo: g.tipo || 'concurso',
-        mode: g.mode || 'exam',
-        status: g.status || 'active',
-        active: g.status ? g.status === 'active' : true,
+        tipo: g.tipo || (groupModes[g.id] === 'general' ? 'geral' : 'concurso'),
+        mode: (g.tipo === 'geral' || groupModes[g.id] === 'general') ? 'general' : 'exam',
+        status: g.status === 'inactive' ? 'inactive' : 'active',
+        active: g.status !== 'inactive',
         createdAt: g.created_at,
         disciplines,
       };
     });
 
+    // Auto-cura de disciplinas órfãs (grupo_id NULL): anexa ao primeiro grupo
+    if (orphanDisciplines.length > 0) {
+      if (concursos.length === 0) {
+        concursos.push({
+          id: crypto.randomUUID(),
+          name: 'Meu Estudo',
+          tipo: 'concurso',
+          mode: 'exam',
+          status: 'active',
+          active: true,
+          createdAt: new Date().toISOString(),
+          disciplines: orphanDisciplines,
+        });
+      } else {
+        // Vincula as disciplinas órfãs ao primeiro concurso ativo
+        concursos[0].disciplines = [
+          ...(concursos[0].disciplines || []),
+          ...orphanDisciplines,
+        ];
+      }
+    }
+
     const redacaoSessions = (redacoesData || []).map((r) => ({
       id: r.id,
       theme: r.theme,
+      tema: r.theme,
       date: r.date,
       score: r.score,
-      notes: r.notes,
+      nota: r.score !== null && r.score !== undefined ? String(r.score) : '',
+      notes: r.notes || '',
     }));
 
     return {
@@ -226,14 +263,13 @@ export async function syncStateToCloud(user, state) {
     // Normaliza todos os IDs para UUIDs válidos antes de transmitir
     ensureValidUUIDs(state);
 
-    // 1. Grupos
+    // 1. Grupos (apenas colunas existentes no schema)
     const grupos = (state.concursos || []).map((c) => ({
       id: c.id,
       user_id: userId,
       name: c.name || 'Grupo de Estudo',
-      tipo: c.tipo || 'concurso',
-      mode: c.mode || 'exam',
-      status: c.status || (c.active === false ? 'inactive' : 'active'),
+      tipo: (c.mode === 'general' || c.tipo === 'geral') ? 'geral' : 'concurso',
+      status: (c.active === false || c.status === 'inactive') ? 'inactive' : 'active',
       created_at: c.createdAt ? new Date(c.createdAt).toISOString() : new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }));
@@ -241,15 +277,34 @@ export async function syncStateToCloud(user, state) {
     if (grupos.length > 0) {
       const { error: gErr } = await supabase.from('grupos').upsert(grupos);
       if (gErr) throw new Error('Erro ao salvar grupos: ' + gErr.message);
+
+      // Sincroniza exclusões de grupos
+      const currentGroupIds = grupos.map((g) => g.id);
+      await supabase.from('grupos').delete().eq('user_id', userId).not('id', 'in', `(${currentGroupIds.join(',')})`);
+    } else {
+      await supabase.from('grupos').delete().eq('user_id', userId);
     }
 
-    // 2. Disciplinas & Assuntos
+    // 2. Disciplinas & Assuntos (apenas colunas existentes no schema)
     const disciplinas = [];
     const assuntos = [];
     const fsrsStates = [];
 
+    const groupModes = {};
+    const disciplineMeta = {};
+    const subjectMeta = {};
+
     (state.concursos || []).forEach((c) => {
+      groupModes[c.id] = c.mode || (c.tipo === 'geral' ? 'general' : 'exam');
+
       (c.disciplines || []).forEach((d, di) => {
+        disciplineMeta[d.id] = {
+          tags: d.tags || [],
+          weight: d.weight !== undefined ? d.weight : null,
+          questionCount: d.questionCount !== undefined ? d.questionCount : null,
+          isEliminatory: Boolean(d.isEliminatory),
+        };
+
         disciplinas.push({
           id: d.id,
           user_id: userId,
@@ -257,14 +312,21 @@ export async function syncStateToCloud(user, state) {
           name: d.name,
           color: d.color || '#3b82f6',
           order_index: di,
-          tags: d.tags || [],
-          weight: d.weight !== undefined && d.weight !== null ? Number(d.weight) : null,
-          question_count: d.questionCount !== undefined && d.questionCount !== null ? Number(d.questionCount) : null,
-          is_eliminatory: Boolean(d.isEliminatory),
           created_at: d.createdAt ? new Date(d.createdAt).toISOString() : new Date().toISOString(),
         });
 
         (d.subjects || []).forEach((s, si) => {
+          subjectMeta[s.id] = {
+            depth: Number(s.depth || 0),
+            parentId: s.parentId || null,
+            finished: Boolean(s.finished),
+            finishedAt: s.finishedAt || null,
+            isPriority: Boolean(s.isPriority),
+            studiedDates: s.studiedDates || [],
+            metrics: s.metrics || null,
+            tags: s.tags || [],
+          };
+
           assuntos.push({
             id: s.id,
             user_id: userId,
@@ -272,13 +334,6 @@ export async function syncStateToCloud(user, state) {
             name: s.name,
             order_index: si,
             notes: s.notes || '',
-            depth: Number(s.depth || 0),
-            parent_id: s.parentId || null,
-            finished: Boolean(s.finished),
-            finished_at: s.finishedAt ? new Date(s.finishedAt).toISOString() : null,
-            is_priority: Boolean(s.isPriority),
-            studied_dates: s.studiedDates || [],
-            metrics: s.metrics || null,
             relevance_weight: Number(s.relevanceWeight || 1.0),
             difficulty_weight: Number(s.difficultyWeight || 1.0),
             tags: s.tags || [],
@@ -307,11 +362,21 @@ export async function syncStateToCloud(user, state) {
     if (disciplinas.length > 0) {
       const { error: dErr } = await supabase.from('disciplinas').upsert(disciplinas);
       if (dErr) throw new Error('Erro ao salvar disciplinas: ' + dErr.message);
+
+      const currentDiscIds = disciplinas.map((d) => d.id);
+      await supabase.from('disciplinas').delete().eq('user_id', userId).not('id', 'in', `(${currentDiscIds.join(',')})`);
+    } else {
+      await supabase.from('disciplinas').delete().eq('user_id', userId);
     }
 
     if (assuntos.length > 0) {
       const { error: aErr } = await supabase.from('assuntos').upsert(assuntos);
       if (aErr) throw new Error('Erro ao salvar assuntos: ' + aErr.message);
+
+      const currentSubIds = assuntos.map((s) => s.id);
+      await supabase.from('assuntos').delete().eq('user_id', userId).not('id', 'in', `(${currentSubIds.join(',')})`);
+    } else {
+      await supabase.from('assuntos').delete().eq('user_id', userId);
     }
 
     if (fsrsStates.length > 0) {
@@ -321,19 +386,25 @@ export async function syncStateToCloud(user, state) {
 
     // 3. Redações
     const redacoes = (state.redacaoSessions || []).map((r) => ({
+      id: r.id || genId(),
       user_id: userId,
-      theme: r.theme || 'Tema Livre',
+      theme: r.theme || r.tema || 'Tema Livre',
       date: r.date || new Date().toISOString().split('T')[0],
-      score: r.score ? Number(r.score) : null,
+      score: (r.score !== undefined && r.score !== null && !isNaN(Number(r.score))) ? Number(r.score) : (r.nota !== undefined && r.nota !== '' && r.nota !== null && !isNaN(parseFloat(r.nota)) ? parseFloat(r.nota) : null),
       notes: r.notes || '',
     }));
 
     if (redacoes.length > 0) {
       const { error: rErr } = await supabase.from('redacoes').upsert(redacoes);
       if (rErr) console.warn('[CloudStorage] Aviso ao salvar redações:', rErr.message);
+
+      const currentRedacaoIds = redacoes.map((r) => r.id);
+      await supabase.from('redacoes').delete().eq('user_id', userId).not('id', 'in', `(${currentRedacaoIds.join(',')})`);
+    } else {
+      await supabase.from('redacoes').delete().eq('user_id', userId);
     }
 
-    // 4. Ciclos Config
+    // 4. Ciclos Config (salva rotation_state com blocks, erros, weekSessions, interleaving, etc.)
     const { error: cErr } = await supabase.from('ciclos_config').upsert({
       user_id: userId,
       active_block: state.activeBlock || 0,
@@ -341,6 +412,13 @@ export async function syncStateToCloud(user, state) {
       rotation_state: {
         ...(state.rotation || {}),
         blocks: state.blocks || [],
+        groupModes,
+        disciplineMeta,
+        subjectMeta,
+        erros: state.erros || [],
+        weekSessions: state.weekSessions || {},
+        interleaving: state.interleaving || {},
+        customMicroblock: state.customMicroblock || [],
         customCycleDetails: {
           disciplines: state.customCycle?.disciplines || [],
           startDate: state.customCycle?.startDate || null,
@@ -428,7 +506,8 @@ export function applyCloudDataToState(cloudData, state) {
   if (cloudData.concursos && cloudData.concursos.length > 0) {
     state.concursos = cloudData.concursos.map((c) => ({
       ...c,
-      active: c.active !== undefined ? c.active : (c.status === 'active' || true),
+      status: (c.status === 'inactive' || c.active === false) ? 'inactive' : 'active',
+      active: c.status !== 'inactive' && c.active !== false,
     }));
   }
 
@@ -437,7 +516,7 @@ export function applyCloudDataToState(cloudData, state) {
     state.redacaoSessions = cloudData.redacaoSessions;
   }
 
-  // 3. Ciclos Config & Calendário
+  // 3. Ciclos Config & Calendário & Erros
   if (cloudData.ciclosConfig) {
     const ccData = cloudData.ciclosConfig;
     if (typeof ccData.active_block === 'number') state.activeBlock = ccData.active_block;
@@ -446,6 +525,18 @@ export function applyCloudDataToState(cloudData, state) {
       state.rotation = { ...(state.rotation || {}), ...ccData.rotation_state };
       if (Array.isArray(ccData.rotation_state.blocks) && ccData.rotation_state.blocks.length > 0) {
         state.blocks = ccData.rotation_state.blocks;
+      }
+      if (Array.isArray(ccData.rotation_state.erros)) {
+        state.erros = ccData.rotation_state.erros;
+      }
+      if (ccData.rotation_state.weekSessions) {
+        state.weekSessions = { ...(state.weekSessions || {}), ...ccData.rotation_state.weekSessions };
+      }
+      if (ccData.rotation_state.interleaving) {
+        state.interleaving = { ...(state.interleaving || {}), ...ccData.rotation_state.interleaving };
+      }
+      if (Array.isArray(ccData.rotation_state.customMicroblock)) {
+        state.customMicroblock = ccData.rotation_state.customMicroblock;
       }
       if (ccData.rotation_state.customCycleDetails) {
         if (!state.customCycle) state.customCycle = {};

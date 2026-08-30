@@ -164,11 +164,16 @@ async function init() {
       console.log('[Papirei] Usuário logado na nuvem:', user.email);
       const cloudData = await loadStateFromCloud(user.id);
       if (cloudData) {
-        if (cloudData.concursos && cloudData.concursos.length > 0) {
+        const cloudHasDisciplines = (cloudData.concursos || []).some((c) => (c.disciplines || []).length > 0);
+        const localHasDisciplines = (S.concursos || []).some((c) => (c.disciplines || []).length > 0);
+
+        if (cloudHasDisciplines) {
           applyCloudDataToState(cloudData, S);
-        } else if (S.concursos && S.concursos.length > 0) {
-          console.log('[Papirei] Supabase sem catálogo salvo, preservando e sincronizando dados locais...');
+        } else if (localHasDisciplines) {
+          console.log('[Papirei] Supabase sem disciplinas salvas, preservando e sincronizando dados locais...');
           await syncStateToCloud(user, S);
+        } else if (cloudData.concursos && cloudData.concursos.length > 0) {
+          applyCloudDataToState(cloudData, S);
         }
         persist();
         initPages();
