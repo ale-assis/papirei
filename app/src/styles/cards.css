@@ -266,8 +266,9 @@
   color: var(--text-2);
 }
 .pill-done {
-  background: rgba(212, 148, 60, 0.15);
-  color: var(--primary-text);
+  background: rgba(16, 185, 129, 0.15);
+  color: #10B981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
 }
 .pill-pending {
   background: rgba(255, 255, 255, 0.04);
@@ -3867,7 +3868,7 @@ body.modal-open {
 }
 
 /* ═══════════════════════════════════════════════
-   DISCIPLINAS — Block Discipline Items
+   DISCIPLINAS — Block Discipline Items & Status Buttons
    ═══════════════════════════════════════════════ */
 
 .disc-block-card-item {
@@ -3876,15 +3877,71 @@ body.modal-open {
   gap: 12px;
   padding: 12px 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  transition: background 0.15s;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
 }
 
 .disc-block-card-item:hover {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.disc-block-card-item:has(.btn-block-status:hover) {
+  background: rgba(16, 185, 129, 0.045);
+}
+
+.disc-block-card-item:has(.btn-block-status:hover) .disc-name {
+  color: #FFFFFF !important;
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.15);
 }
 
 .disc-block-card-item:last-child {
   border-bottom: none;
+}
+
+/* Status Button in Blocks */
+.btn-block-status {
+  font-size: 10.5px;
+  padding: 5px 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: var(--radius-sm);
+  min-width: 130px;
+  justify-content: center;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.btn-block-status.status-pending {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-3);
+}
+
+.btn-block-status.status-pending:hover {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #10B981;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.22);
+  transform: translateY(-1px);
+}
+
+.btn-block-status.status-done {
+  background: #10B981;
+  border: 1px solid #10B981;
+  color: #FFFFFF;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
+}
+
+.btn-block-status.status-done:hover {
+  background: #059669;
+  border-color: #059669;
+  color: #FFFFFF;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.45);
+  transform: translateY(-1px);
 }
 
 /* ═══════════════════════════════════════════════

@@ -10,11 +10,13 @@ import {
   getBlockDisciplineCount,
   resolveBlockDisciplines,
   getDisciplineById,
+  toggleBlockDisciplineFinished,
+  isDisciplineInActiveCycle,
   persist,
   genId,
 } from "../state.js";
 import { renderSidebar } from "./sidebar.js";
-import { toast, confirmDialog } from "./modal.js";
+import { toast, confirmDialog, openModal } from "./modal.js";
 
 export function renderBloco(blockIndex) {
   // Determine which block index based on page name
@@ -41,30 +43,26 @@ export function renderBloco(blockIndex) {
       const subjects = d.subjects || [];
       // Get the subject for the current cycle (by index)
       const curSubject = subjects[cycle - 1]?.name || "";
-      const cycleDone = d.cycleDone && d.cycleDone[cycle - 1];
+      const isFinished = Boolean(d.isFinished);
       const concLabel = isMixed
         ? ` <span class="fs11 text-3">(${d.concursoName})</span>`
         : "";
 
-      return `<div class="disc-row" style="flex-direction:column;align-items:stretch;gap:10px;padding:14px 20px;">
+      return `<div class="disc-row" style="flex-direction:column;align-items:stretch;gap:10px;padding:14px 20px;border-bottom:1px solid rgba(255,255,255,0.04);">
       <div style="display:flex;align-items:center;gap:12px;">
         <div class="disc-badge ${cls}">D${i + 1}</div>
-        <div class="disc-name fw600">${d.name}${concLabel}</div>
-        ${
-          cycleDone
-            ? '<span class="pill pill-done ml-auto">assunto finalizado</span>'
-            : '<span class="pill pill-pending ml-auto">em andamento</span>'
-        }
+        <div class="disc-name fw600" style="flex:1;transition:color 0.2s;">${d.name}${concLabel}</div>
+        <button class="btn btn-xs btn-block-status ${isFinished ? "status-done" : "status-pending"}"
+          onclick="window.__toggleCycleDone(${blockIndex},${i})"
+          title="${isFinished ? "Disciplina finalizada (clique para alternar para em andamento)" : "Clique para marcar disciplina como finalizada"}"
+        >
+          ${isFinished ? "✓ FINALIZADA" : "EM ANDAMENTO"}
+        </button>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <input class="assunto-input" placeholder="Assunto ${cycle} (ex: Princípios constitucionais)"
           value="${escHtml(curSubject)}"
           onchange="window.__saveSubject(${blockIndex},${i},this.value)" style="flex:1;">
-        ${
-          cycleDone
-            ? `<button class="btn btn-sm btn-success" onclick="window.__toggleCycleDone(${blockIndex},${i},false)">✓ Feito</button>`
-            : `<button class="btn btn-sm btn-primary" onclick="window.__toggleCycleDone(${blockIndex},${i},true)">Finalizar</button>`
-        }
       </div>
     </div>`;
     })
@@ -121,21 +119,35 @@ export function renderBloco(blockIndex) {
     persist();
   };
 
-  window.__toggleCycleDone = (bi, di, val) => {
-    const b = S.blocks[bi];
-    if (!b || !b.disciplineRefs) return;
-    const ref = b.disciplineRefs[di];
-    if (!ref) return;
-    if (!ref.cycleDone) ref.cycleDone = [];
-    ref.cycleDone[b.cycle - 1] = val;
-    persist();
+  window.__toggleCycleDone = (bi, di) => {
+    const block = S.blocks[bi];
+    if (!block) return;
+    const ref = block.disciplineRefs ? block.disciplineRefs[di] : null;
+    const discId = ref ? ref.disciplineId : null;
+    const resolved = resolveBlockDisciplines(block);
+    const name = resolved[di]?.name || "Disciplina";
+
+    if (isDisciplineInActiveCycle(discId)) {
+      openModal(`
+        <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
+          <span>⚠️</span> Disciplina Vinculada ao Ciclo
+        </div>
+        <div class="modal-sub" style="margin-bottom:20px;line-height:1.5;">
+          A disciplina <strong>${escHtml(name)}</strong> está vinculada ao <strong>Ciclo de Estudos em andamento</strong>.<br><br>
+          Quando um ciclo está ativo, o status de finalização das matérias é <strong>gerenciado automaticamente pelo cumprimento dos dias no calendário do ciclo</strong>.<br><br>
+          Para alterar manualmente o status desta matéria, pause ou encerre o ciclo de estudos primeiro.
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" data-modal-close onclick="window.__closeModal()">Entendi</button>
+        </div>
+      `);
+      return;
+    }
+
+    const newStatus = toggleBlockDisciplineFinished(bi, di);
     renderBloco(bi);
     renderSidebar();
-    if (val) {
-      const result = getDisciplineById(ref.disciplineId);
-      const name = result?.discipline?.name || "Disciplina";
-      toast(`"${name}" finalizado!`);
-    }
+    toast(newStatus ? `"${name}" finalizada! ✓` : `"${name}" em andamento`);
   };
 }
 

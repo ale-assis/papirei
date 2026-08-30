@@ -10,9 +10,15 @@ import {
   getActiveConcursos,
   getConcursoById,
   getDisciplineById,
+  getDisciplineInConcurso,
   resolveBlockDisciplines,
   getBlockDisciplineCount,
   getDiscCompletedCount,
+  toggleBlockDisciplineFinished,
+  isDisciplineInActiveCycle,
+  getBlocksContainingDiscipline,
+  isGroupDisciplineFinished,
+  toggleGroupDisciplineFinished,
   markSubjectStudied,
   unmarkSubjectStudied,
   getAllTags,
@@ -551,6 +557,7 @@ function buildSubtopicItem(
 }
 
 // ══════════════════════════════════════════════
+// ══════════════════════════════════════════════
 // BLOCOS DE ESTUDO SECTION (COLLAPSIBLE)
 // ══════════════════════════════════════════════
 
@@ -570,35 +577,14 @@ function buildBlocosSection() {
     `;
   }
 
-  const studiedDiscIds = new Set();
-  if (S.customCycle?.log) {
-    Object.values(S.customCycle.log).forEach((entry) => {
-      if (entry && entry.status === "completed" && entry.disciplineId) {
-        studiedDiscIds.add(entry.disciplineId);
-      }
-    });
-  }
-
   return S.blocks
     .map((block, bi) => {
       const isBlockOpen = !closedBlocos.has(bi);
       const cls = getBlockColor(bi);
       const resolved = resolveBlockDisciplines(block);
       const total = resolved.length;
-
-      let studiedCount = 0;
-      resolved.forEach((d) => {
-        const hasSubjectStudied = (d.subjects || []).some(
-          (s) => s.studiedDates && s.studiedDates.length > 0,
-        );
-        const isLogged = studiedDiscIds.has(d.id);
-        const isCycleDone = d.cycleDone && d.cycleDone.some(Boolean);
-        if (hasSubjectStudied || isLogged || isCycleDone) {
-          studiedCount++;
-        }
-      });
-
-      const pct = total > 0 ? Math.round((studiedCount / total) * 100) : 0;
+      const done = getDiscCompletedCount(block);
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
       const discRows = resolved
         .map((disc, di) => {
@@ -612,23 +598,21 @@ function buildBlocosSection() {
               ? `<div class="papirei-tag-list" style="margin:0 6px;">${disc.tags.map((t) => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join("")}</div>`
               : "";
 
-          const isStudied =
-            studiedDiscIds.has(disc.id) ||
-            (disc.subjects || []).some(
-              (s) => s.studiedDates && s.studiedDates.length > 0,
-            ) ||
-            (disc.cycleDone && disc.cycleDone.some(Boolean));
+          const isFinished = Boolean(disc.isFinished);
 
           return `
         <div class="disc-block-card-item">
           <div class="disc-badge ${cls}">D${di + 1}</div>
-          <div class="disc-name fw600" style="flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div class="disc-name fw600" style="flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;transition:color 0.2s;">
             <span>${escHtml(disc.name)}${concLabel}</span>
             ${discTagsHTML}
           </div>
-          <span class="pill ${isStudied ? "pill-done" : "pill-pending"}" style="text-transform:uppercase;font-size:10px;font-weight:700;letter-spacing:0.04em;">
-            ${isStudied ? "concluída" : "em andamento"}
-          </span>
+          <button class="btn btn-xs btn-block-status ${isFinished ? "status-done" : "status-pending"}"
+            onclick="window.__discToggleBlockDiscFinished(${bi}, ${di})"
+            title="${isFinished ? "Disciplina finalizada (clique para alternar para em andamento)" : "Clique para marcar disciplina como finalizada"}"
+          >
+            ${isFinished ? "✓ FINALIZADA" : "EM ANDAMENTO"}
+          </button>
           <button class="errata-delete" onclick="window.__discRemoveFromBlock(${bi}, ${di})" title="Remover do bloco">✕</button>
         </div>
       `;
@@ -648,7 +632,7 @@ function buildBlocosSection() {
             onchange="window.__discRenameBlock(${bi}, this.value)"
             placeholder="Nome do bloco"
             style="background:transparent;border:none;color:inherit;font-weight:600;font-size:13px;padding:0;flex:1;">
-          <span class="nav-badge ${cls}" style="margin-right:4px;">${studiedCount}/${total}</span>
+          <span class="nav-badge ${cls}" style="margin-right:4px;">${done}/${total}</span>
           <button class="btn btn-xs ${isActive ? "btn-success" : "btn-ghost"}"
             onclick="event.stopPropagation(); window.__discToggleBlockActive(${bi})"
             title="${isActive ? "Bloco ativo no ciclo" : "Definir como bloco ativo"}"
@@ -663,14 +647,14 @@ function buildBlocosSection() {
           <div style="padding:14px 20px 10px;border-bottom:1px solid var(--border);">
             <div class="progress-label" style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--text-2);">
               <span>Progresso do bloco</span>
-              <span style="font-weight:600;color:var(--text);font-family:var(--font-heading);">${studiedCount}/${total} finalizadas</span>
+              <span style="font-weight:600;color:var(--text);font-family:var(--font-heading);">${done}/${total} finalizadas</span>
             </div>
             <div class="progress-bar" style="height:6px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
               <div class="progress-fill fill-${cls}" style="width:${pct}%;height:100%;transition:width 0.3s var(--ease);"></div>
             </div>
           </div>
 
-          <div style="padding:6px 0;">
+          <div style="padding:4px 0;">
             ${discRows || '<div class="subject-empty">Nenhuma disciplina neste bloco</div>'}
           </div>
 
@@ -1490,6 +1474,142 @@ function registerBlockHandlers() {
     toast(`"${name}" removida do ${block.name}`);
   };
 
+  window.__discToggleGroupDiscFinished = (concId, discId) => {
+    const disc =
+      getDisciplineInConcurso(concId, discId) ||
+      getDisciplineById(discId)?.discipline;
+    const discName = disc?.name || "Disciplina";
+
+    // 1. Bloqueio se estiver em ciclo de estudos ativo
+    if (isDisciplineInActiveCycle(discId)) {
+      openModal(`
+        <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
+          <span>⚠️</span> Disciplina Vinculada ao Ciclo
+        </div>
+        <div class="modal-sub" style="margin-bottom:20px;line-height:1.5;">
+          A disciplina <strong>${escHtml(discName)}</strong> está vinculada ao <strong>Ciclo de Estudos em andamento</strong>.<br><br>
+          Quando um ciclo está ativo, o status de finalização das matérias é <strong>gerenciado automaticamente pelo cumprimento dos dias no calendário do ciclo</strong>.<br><br>
+          Para alterar manualmente o status desta matéria, pause ou encerre o ciclo de estudos primeiro.
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" data-modal-close onclick="window.__closeModal()">Entendi</button>
+        </div>
+      `);
+      return;
+    }
+
+    const isCurrentlyDone = isGroupDisciplineFinished(concId, discId);
+
+    if (!isCurrentlyDone) {
+      // Marcando como Finalizada: verificar se está em algum bloco
+      const linkedBlocks = getBlocksContainingDiscipline(discId);
+      if (linkedBlocks.length > 0) {
+        const blockNames = linkedBlocks
+          .map((b) => escHtml(b.block.name))
+          .join(", ");
+        openModal(`
+          <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
+            <span>🔄</span> Sincronizar com Bloco de Estudos
+          </div>
+          <div class="modal-sub" style="margin-bottom:20px;line-height:1.5;">
+            A disciplina <strong>${escHtml(discName)}</strong> também está presente no(s) bloco(s): <strong>${blockNames}</strong>.<br><br>
+            Deseja marcá-la como <strong>finalizada</strong> no(s) bloco(s) também?
+          </div>
+          <div class="modal-actions" style="flex-direction:column;gap:8px;">
+            <button class="btn btn-primary" id="btn-sync-finish-both" style="width:100%;font-weight:700;">
+              ✓ Sim, finalizar no(s) bloco(s) também
+            </button>
+            <button class="btn" id="btn-sync-finish-group-only" style="width:100%;">
+              Não, finalizar apenas no grupo
+            </button>
+            <button class="btn btn-ghost" data-modal-close onclick="window.__closeModal()" style="width:100%;">
+              Cancelar
+            </button>
+          </div>
+        `);
+
+        document.getElementById("btn-sync-finish-both").onclick = () => {
+          closeModal();
+          toggleGroupDisciplineFinished(concId, discId, true);
+          linkedBlocks.forEach((lb) =>
+            toggleBlockDisciplineFinished(lb.blockIndex, lb.discIndex, true),
+          );
+          renderDisciplinas();
+          renderSidebar();
+          emitBlocksChanged();
+          toast(`"${discName}" finalizada no grupo e no(s) bloco(s)! ✓`);
+        };
+
+        document.getElementById("btn-sync-finish-group-only").onclick = () => {
+          closeModal();
+          toggleGroupDisciplineFinished(concId, discId, true);
+          renderDisciplinas();
+          renderSidebar();
+          emitBlocksChanged();
+          toast(`"${discName}" finalizada apenas no grupo! ✓`);
+        };
+        return;
+      }
+
+      // Se não estiver em blocos
+      toggleGroupDisciplineFinished(concId, discId, true);
+      renderDisciplinas();
+      renderSidebar();
+      emitBlocksChanged();
+      toast(`"${discName}" marcada como finalizada! ✓`);
+    } else {
+      // Desmarcando (voltando para em andamento)
+      toggleGroupDisciplineFinished(concId, discId, false);
+      const linkedBlocks = getBlocksContainingDiscipline(discId);
+      linkedBlocks.forEach((lb) =>
+        toggleBlockDisciplineFinished(lb.blockIndex, lb.discIndex, false),
+      );
+      renderDisciplinas();
+      renderSidebar();
+      emitBlocksChanged();
+      toast(`"${discName}" marcada como em andamento`);
+    }
+  };
+
+  window.__discToggleBlockDiscFinished = (bi, di) => {
+    const block = S.blocks[bi];
+    if (!block) return;
+    const ref = block.disciplineRefs ? block.disciplineRefs[di] : null;
+    const discId = ref ? ref.disciplineId : null;
+    const resolved = resolveBlockDisciplines(block);
+    const discName = resolved[di]?.name || "Disciplina";
+
+    // 1. Bloqueio se estiver em ciclo de estudos ativo
+    if (isDisciplineInActiveCycle(discId)) {
+      openModal(`
+        <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
+          <span>⚠️</span> Disciplina Vinculada ao Ciclo
+        </div>
+        <div class="modal-sub" style="margin-bottom:20px;line-height:1.5;">
+          A disciplina <strong>${escHtml(discName)}</strong> está vinculada ao <strong>Ciclo de Estudos em andamento</strong>.<br><br>
+          Quando um ciclo está ativo, o status de finalização das matérias é <strong>gerenciado automaticamente pelo cumprimento dos dias no calendário do ciclo</strong>.<br><br>
+          Para alterar manualmente o status desta matéria, pause ou encerre o ciclo de estudos primeiro.
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" data-modal-close onclick="window.__closeModal()">Entendi</button>
+        </div>
+      `);
+      return;
+    }
+
+    const newStatus = toggleBlockDisciplineFinished(bi, di);
+
+    renderDisciplinas();
+    renderSidebar();
+    emitBlocksChanged();
+
+    toast(
+      newStatus
+        ? `"${discName}" marcada como finalizada! ✓`
+        : `"${discName}" marcada como em andamento`,
+    );
+  };
+
   window.__openBlockCycle = (bi) => {
     const block = S.blocks[bi];
     if (!block) return;
@@ -1515,6 +1635,9 @@ function registerBlockHandlers() {
       persist();
     }
 
+    if (window.__setCycleView) {
+      window.__setCycleView("active");
+    }
     window.__nav("ciclo");
   };
 

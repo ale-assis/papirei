@@ -7,9 +7,35 @@ import {
   persist,
   genId,
   getAllDisciplines,
+  getConcursoById,
+  resolveBlockDisciplines,
+  getBlockDisciplineCount,
+  getDisciplineById,
+  getDisciplineCycleProgress,
   getBlockColor,
+  getFinishedDisciplinesInList,
+  isDisciplineAnywhereFinished,
 } from "../state.js";
+import { renderSidebar } from "./sidebar.js";
 import { toast, openModal, closeModal } from "./modal.js";
+
+function showFinishedDisciplinesBlockModal(finishedDiscs) {
+  const names = finishedDiscs.map((d) => escHtml(d.name)).join(", ");
+  openModal(`
+    <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
+      <span>⚠️</span> Disciplina já Finalizada
+    </div>
+    <div class="modal-sub" style="margin-bottom:20px;line-height:1.5;">
+      Não é possível iniciar o ciclo com disciplinas que já estão marcadas como <strong>Finalizadas</strong> no(s) bloco(s):<br><br>
+      • <strong>${names}</strong><br><br>
+      Para incluir esta(s) matéria(s) em um novo ciclo de estudos, acesse a aba <strong>Blocos de estudo</strong> e desmarque-a(s) para <strong>Em andamento</strong> antes de criar o ciclo.
+    </div>
+    <div class="modal-actions" style="gap:10px;">
+      <button class="btn" data-modal-close onclick="window.__closeModal()">Fechar</button>
+      <button class="btn btn-primary" onclick="window.__closeModal(); window.__openDisciplinasTab ? window.__openDisciplinasTab('blocos') : window.__nav('disciplinas');">Ir para Blocos</button>
+    </div>
+  `);
+}
 
 // ── Rich color palette ─ each discipline gets a unique color ──
 const CHART_PALETTE = [
@@ -270,20 +296,278 @@ function computeCycleState() {
   };
 }
 
+// ── View State: 'hub' | 'active' | 'builder' | 'startPicker' ──
+let currentCycleView = "hub";
+
+window.__setCycleView = (view) => {
+  currentCycleView = view;
+};
+
 // ── Render ──
 export function renderCiclo() {
   const container = document.getElementById("page-ciclo");
   if (!container) return;
 
-  const cc = S.customCycle;
+  const cc = S.customCycle || {};
 
-  if (cc._showStartPicker) {
+  if (cc._showStartPicker || currentCycleView === "startPicker") {
     renderStartPicker(container);
-  } else if (!cc.active || cc.disciplines.length === 0) {
+  } else if (currentCycleView === "builder") {
     renderBuilder(container);
+  } else if (currentCycleView === "active") {
+    if (cc.active && cc.disciplines && cc.disciplines.length > 0) {
+      renderActiveCycle(container);
+    } else {
+      currentCycleView = "hub";
+      renderHub(container);
+    }
   } else {
-    renderActiveCycle(container);
+    // Default: renderHub
+    renderHub(container);
   }
+}
+
+// ═══ HUB VIEW (TELA INICIAL DE CICLOS) ═══
+function renderHub(container) {
+  const cc = S.customCycle || {};
+  const hasDisciplines = Boolean(cc.disciplines && cc.disciplines.length > 0);
+  const isActive = Boolean(hasDisciplines && cc.active);
+  const state = hasDisciplines ? computeCycleState() : null;
+
+  let totalDays = 0;
+  let effectiveDaysCompleted = 0;
+  let pct = 0;
+  let currentDisc = null;
+  let finished = false;
+  let daysIntoCurrentDisc = 0;
+
+  if (state) {
+    totalDays = state.totalDays;
+    effectiveDaysCompleted = state.effectiveDaysCompleted;
+    pct = totalDays > 0 ? Math.min(100, Math.round((effectiveDaysCompleted / totalDays) * 100)) : 0;
+    currentDisc = state.currentDisc;
+    finished = state.finished;
+    daysIntoCurrentDisc = state.daysIntoCurrentDisc;
+  } else if (hasDisciplines) {
+    totalDays = cc.disciplines.reduce((s, d) => s + (d.days || 0), 0);
+    currentDisc = cc.disciplines[0];
+  }
+
+  let statusBadge = "";
+  if (finished) {
+    statusBadge = '<span class="pill pill-done" style="font-weight:700;">✓ Concluído</span>';
+  } else if (isActive) {
+    statusBadge = '<span class="pill pill-active" style="display:inline-flex;align-items:center;gap:5px;font-weight:700;"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#10B981;"></span> Em andamento</span>';
+  } else if (hasDisciplines) {
+    statusBadge = '<span class="pill pill-pending" style="font-weight:700;">⏸ Não iniciado</span>';
+  }
+
+  // Preview badges of disciplines
+  const discBadgesHTML = (cc.disciplines || [])
+    .map((d, i) => {
+      const color = getDiscColor(d, i);
+      const isCur = currentDisc && (d.id === currentDisc.id || d.disciplineId === currentDisc.disciplineId);
+      const prog = getDisciplineCycleProgress(d.disciplineId || d.id);
+      const isDone = prog.isFinished;
+
+      return `
+      <div style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:var(--radius-md);background:${isCur ? "rgba(212,148,60,0.15)" : isDone ? "rgba(16,185,129,0.1)" : "rgba(255,255,255,0.03)"};border:1px solid ${isCur ? "rgba(212,148,60,0.4)" : isDone ? "rgba(16,185,129,0.3)" : "var(--border)"};">
+        <span style="font-size:11px;font-weight:700;color:${color.fill};">D${i + 1}</span>
+        <span style="font-size:12px;font-weight:600;color:var(--text);">${escHtml(d.name)}</span>
+        <span style="font-size:11px;color:var(--text-3);font-family:var(--font-mono);">${d.days}d</span>
+        ${isDone ? '<span style="font-size:10px;color:#10B981;font-weight:700;">✓</span>' : ""}
+      </div>`;
+    })
+    .join("");
+
+  const formatKeyDate = (k) => {
+    if (!k) return "";
+    const [y, m, d] = k.split("-");
+    return `${d}/${m}/${y}`;
+  };
+
+  const cycleCardHTML = hasDisciplines
+    ? `
+    <div class="card" style="border:1px solid rgba(212,148,60,0.3);background:linear-gradient(145deg, rgba(255,255,255,0.02) 0%, rgba(212,148,60,0.04) 100%);">
+      <div style="padding:20px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div style="width:44px;height:44px;border-radius:12px;background:rgba(212,148,60,0.15);border:1px solid rgba(212,148,60,0.3);display:flex;align-items:center;justify-content:center;font-size:22px;">
+            🔄
+          </div>
+          <div>
+            <div style="font-size:16px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span>Ciclo de Estudo Personalizado</span>
+              ${statusBadge}
+            </div>
+            <div class="fs12 text-3" style="margin-top:2px;">
+              ${cc.startDate ? `Iniciado em ${formatKeyDate(cc.startDate)}` : "Configurado e pronto para iniciar"} · ${cc.disciplines.length} disciplinas · ${totalDays} dias de duração
+            </div>
+          </div>
+        </div>
+        <div class="flex gap8">
+          <button class="btn btn-primary" onclick="window.__cycleOpenActive()" style="display:inline-flex;align-items:center;gap:8px;font-weight:700;padding:8px 18px;">
+            ${isActive ? "▶ Acessar Ciclo" : "🚀 Iniciar Ciclo"}
+          </button>
+          <button class="btn btn-ghost" onclick="window.__cycleOpenBuilder()" title="Editar disciplinas do ciclo">
+            ✏ Editar
+          </button>
+        </div>
+      </div>
+
+      <div class="card-body" style="padding:22px 24px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;margin-bottom:20px;">
+          <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-md);padding:14px 16px;">
+            <div class="fs11 text-3" style="text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-bottom:6px;">Progresso de Estudo</div>
+            <div style="font-size:18px;font-weight:700;color:var(--text);font-family:var(--font-heading);">
+              ${effectiveDaysCompleted}/${totalDays} dias <span class="fs12 text-2" style="font-weight:500;">(${pct}%)</span>
+            </div>
+            <div class="progress-bar" style="margin-top:8px;height:6px;">
+              <div class="progress-fill" style="width:${pct}%;background:#10B981;"></div>
+            </div>
+          </div>
+
+          <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-md);padding:14px 16px;">
+            <div class="fs11 text-3" style="text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-bottom:6px;">Disciplina em Foco</div>
+            <div style="font-size:15px;font-weight:700;color:var(--primary-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${currentDisc ? escHtml(currentDisc.name) : "—"}
+            </div>
+            <div class="fs11 text-3" style="margin-top:4px;">
+              ${isActive && currentDisc ? `Dia ${daysIntoCurrentDisc + 1} de ${currentDisc.days}` : "Aguardando início"}
+            </div>
+          </div>
+
+          <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-md);padding:14px 16px;">
+            <div class="fs11 text-3" style="text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-bottom:6px;">Configuração</div>
+            <div class="fs12 fw600" style="color:var(--text);margin-top:2px;">
+              ${cc.autoRepeat ? "🔁 Repete automaticamente" : "⏹ 1 Volta única"}
+            </div>
+            <div class="fs11 text-3" style="margin-top:4px;">
+              ${cc.leiSeca ? "📜 Lei Seca Ativa" : "📘 Estudo Contínuo"} · ${cc.includeSundays ? "Com Domingos" : "Domingos Livres"}
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-bottom:20px;">
+          <div class="fs12 fw600 text-2" style="margin-bottom:10px;">Sequência das Disciplinas no Ciclo:</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${discBadgesHTML}
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.04);flex-wrap:wrap;">
+          <div class="flex gap8">
+            <button class="btn btn-xs btn-ghost" onclick="window.__cycleRestart()" style="color:var(--text-2);">
+              🔄 Reiniciar Ciclo
+            </button>
+            ${isActive ? `<button class="btn btn-xs btn-ghost" onclick="window.__cycleStop()" style="color:var(--text-3);">⏹ Pausar Ciclo</button>` : ""}
+            <button class="btn btn-xs btn-ghost" onclick="window.__cycleConfirmDelete()" style="color:var(--red-text);">
+              🗑 Excluir Ciclo
+            </button>
+          </div>
+          <button class="btn btn-sm btn-primary" onclick="window.__cycleOpenActive()" style="font-weight:700;">
+            ${isActive ? "Abrir Calendário & Registro ➔" : "Iniciar Ciclo de Estudos ➔"}
+          </button>
+        </div>
+      </div>
+    </div>`
+    : `
+    <div class="card" style="padding:48px 24px;text-align:center;border:1px dashed rgba(255,255,255,0.12);background:rgba(255,255,255,0.01);">
+      <div style="width:64px;height:64px;border-radius:50%;background:rgba(212,148,60,0.1);border:1px solid rgba(212,148,60,0.25);display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 18px;">
+        📜
+      </div>
+      <h3 style="font-size:18px;font-weight:700;color:var(--text);margin-bottom:8px;font-family:var(--font-heading);">
+        Nenhum ciclo de estudos criado
+      </h3>
+      <p style="font-size:13.5px;color:var(--text-2);max-width:460px;margin:0 auto 24px;line-height:1.5;">
+        Crie um ciclo de estudos para organizar a quantidade de dias dedicados a cada matéria em um calendário rotativo e intuitivo.
+      </p>
+      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="window.__cycleOpenImportModal()" style="display:inline-flex;align-items:center;gap:8px;font-weight:700;padding:10px 20px;">
+          ⚡ Criar a partir de Grupo ou Bloco
+        </button>
+        <button class="btn" onclick="window.__cycleOpenBuilder()" style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;">
+          + Montar Ciclo do Zero
+        </button>
+      </div>
+    </div>`;
+
+  const headerActionsHTML = hasDisciplines
+    ? `
+    <div class="flex gap8" style="flex-wrap:wrap;">
+      <button class="btn" onclick="window.__cycleOpenImportModal()" style="display:inline-flex;align-items:center;gap:6px;">
+        ⚡ Criar a partir de Grupo / Bloco
+      </button>
+      <button class="btn btn-primary" onclick="window.__cycleOpenBuilder()" style="display:inline-flex;align-items:center;gap:6px;">
+        + Novo ciclo
+      </button>
+    </div>`
+    : "";
+
+  container.innerHTML = `
+    <div class="animate-float-in">
+      <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px;">
+        <div>
+          <div class="page-title">Ciclo de estudos</div>
+          <div class="page-sub">Gerencie seus cronogramas de estudo, acompanhe o progresso e configure novos ciclos</div>
+        </div>
+        ${headerActionsHTML}
+      </div>
+
+      ${cycleCardHTML}
+    </div>
+  `;
+
+  // Hub-level handlers
+  window.__cycleGoToHub = () => {
+    currentCycleView = "hub";
+    renderCiclo();
+  };
+
+  window.__cycleOpenBuilder = () => {
+    currentCycleView = "builder";
+    renderCiclo();
+  };
+
+  window.__cycleOpenActive = () => {
+    if (!S.customCycle) S.customCycle = {};
+    if (!S.customCycle.active && S.customCycle.disciplines && S.customCycle.disciplines.length >= 2) {
+      S.customCycle._showStartPicker = true;
+    }
+    currentCycleView = "active";
+    renderCiclo();
+  };
+
+  window.__cycleConfirmDelete = () => {
+    openModal(`
+      <div class="modal-title">🗑 Excluir Ciclo de Estudos</div>
+      <div class="modal-sub" style="margin-bottom:20px">
+        Tem certeza de que deseja excluir o ciclo de estudos atual? Todos os registros de dias deste ciclo serão apagados.
+      </div>
+      <div class="modal-actions">
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-danger" id="btn-delete-cycle-confirm">Excluir Ciclo</button>
+      </div>
+    `);
+
+    document.getElementById("btn-delete-cycle-confirm").onclick = () => {
+      closeModal();
+      S.customCycle = {
+        active: false,
+        disciplines: [],
+        log: {},
+        startDate: null,
+        leiSeca: false,
+        leiSecaStartDate: null,
+        leiSecaStartsWithStudy: true,
+        leiSecaSegments: [],
+      };
+      currentCycleView = "hub";
+      persist();
+      renderCiclo();
+      renderSidebar();
+      toast("Ciclo de estudos excluído");
+    };
+  };
 }
 
 // ═══ BUILDER VIEW ═══
@@ -327,13 +611,33 @@ function renderBuilder(container) {
 
   container.innerHTML = `
     <div class="animate-float-in">
+    <button class="btn btn-sm btn-ghost mb16" onclick="window.__cycleGoToHub()" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-weight:600;">
+      ← Voltar para Ciclos
+    </button>
     <div class="page-header">
-      <div class="page-title">Ciclo de estudo</div>
+      <div class="page-title">Criar Ciclo de estudo</div>
       <div class="page-sub">Monte seu ciclo escolhendo disciplinas e definindo os dias de estudo para cada uma</div>
     </div>
 
+    <!-- Banner de Criação Rápida a partir de Grupo ou Bloco -->
+    <div class="card mb16" style="background:linear-gradient(135deg, rgba(212,148,60,0.09) 0%, rgba(139,92,246,0.09) 100%);border:1px solid rgba(212,148,60,0.3);">
+      <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px;">
+        <div style="flex:1;min-width:240px;">
+          <div style="font-size:14.5px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+            <span>⚡</span> Criar ciclo a partir de Grupo ou Bloco existente
+          </div>
+          <div style="font-size:12px;color:var(--text-2);line-height:1.4;">
+            Importe todas as disciplinas de um grupo ou bloco de uma só vez e defina a quantidade de dias para cada uma.
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="window.__cycleOpenImportModal()" style="display:inline-flex;align-items:center;gap:8px;font-weight:700;padding:10px 18px;">
+          ⚡ Criar a partir de Grupo / Bloco
+        </button>
+      </div>
+    </div>
+
     <div class="card mb16">
-      <div class="card-header"><span>📚</span> Adicionar disciplina ao ciclo</div>
+      <div class="card-header"><span>📚</span> Adicionar disciplina avulsa ao ciclo</div>
       <div class="card-body">
         <div class="form-row mb12">
           <div class="form-group">
@@ -510,12 +814,337 @@ function renderBuilder(container) {
       toast("Adicione pelo menos 2 disciplinas");
       return;
     }
+
+    // Bloqueio se alguma matéria já estiver finalizada
+    const finishedDiscs = getFinishedDisciplinesInList(S.customCycle.disciplines);
+    if (finishedDiscs.length > 0) {
+      showFinishedDisciplinesBlockModal(finishedDiscs);
+      return;
+    }
+
     // Show the start picker screen instead of starting immediately
     S.customCycle._showStartPicker = true;
     persist();
     renderCiclo();
   };
 }
+
+// ══════════════════════════════════════════════
+// MODAL CRIAR A PARTIR DE GRUPO OU BLOCO (ETAPA 1 & 2)
+// ══════════════════════════════════════════════
+
+window.__cycleOpenImportModal = () => {
+    const activeConcs = S.concursos || [];
+    const blocks = S.blocks || [];
+
+    if (activeConcs.length === 0 && blocks.length === 0) {
+      toast("Nenhum grupo ou bloco cadastrado para importar");
+      return;
+    }
+
+    let selectedSourceType = activeConcs.length > 0 ? "group" : "block";
+    let selectedGroupId = activeConcs.length > 0 ? activeConcs[0].id : "";
+    let selectedBlockIndex = blocks.length > 0 ? 0 : 0;
+
+    const groupsOptions = activeConcs
+      .map((c) => {
+        const discCount = (c.disciplines || []).length;
+        return `<option value="${c.id}">${escHtml(c.name)} (${discCount} disciplina${discCount !== 1 ? "s" : ""})</option>`;
+      })
+      .join("");
+
+    const blocksOptions = blocks
+      .map((b, idx) => {
+        const discCount = getBlockDisciplineCount(b);
+        return `<option value="${idx}">${escHtml(b.name)} (${discCount} disciplina${discCount !== 1 ? "s" : ""})</option>`;
+      })
+      .join("");
+
+    const isGroupActive = selectedSourceType === "group";
+
+    openModal(`
+      <div class="modal-title">⚡ Criar Ciclo a partir de Grupo ou Bloco</div>
+      <div class="modal-sub" style="margin-bottom:18px;">
+        Escolha se deseja importar as disciplinas de um <strong>Grupo de Estudos</strong> ou de um <strong>Bloco</strong>:
+      </div>
+
+      <div class="form-group mb20">
+        <!-- Opção 1: Grupo de Estudos -->
+        <label class="import-option-card" id="import-card-group" onclick="window.__selectImportSource('group')"
+          style="cursor:pointer;background:${isGroupActive ? "rgba(212,148,60,0.08)" : "rgba(255,255,255,0.03)"};border:${isGroupActive ? "2px solid var(--primary)" : "1px solid var(--border)"};border-radius:var(--radius-lg);padding:14px 18px;display:block;margin-bottom:12px;transition:all 0.2s;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <span style="font-weight:700;font-size:14px;color:${isGroupActive ? "var(--primary-text)" : "var(--text)"};display:flex;align-items:center;gap:8px;">
+              <input type="radio" name="cycle-source-type" value="group" ${isGroupActive ? "checked" : ""} style="accent-color:var(--primary);">
+              🎯 Grupo de Estudos
+            </span>
+            <span class="pill pill-pending" style="font-size:10px;">${activeConcs.length} disponível${activeConcs.length !== 1 ? "is" : ""}</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-2);margin-bottom:10px;line-height:1.4;">
+            Carrega todas as matérias cadastradas no grupo de estudo selecionado.
+          </div>
+          <select class="form-input" id="import-select-group" onchange="window.__changeSelectedGroup(this.value)" onclick="event.stopPropagation()">
+            ${groupsOptions || '<option value="">Nenhum grupo cadastrado</option>'}
+          </select>
+        </label>
+
+        <!-- Opção 2: Bloco de Estudos -->
+        <label class="import-option-card" id="import-card-block" onclick="window.__selectImportSource('block')"
+          style="cursor:pointer;background:${!isGroupActive ? "rgba(212,148,60,0.08)" : "rgba(255,255,255,0.03)"};border:${!isGroupActive ? "2px solid var(--primary)" : "1px solid var(--border)"};border-radius:var(--radius-lg);padding:14px 18px;display:block;transition:all 0.2s;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <span style="font-weight:700;font-size:14px;color:${!isGroupActive ? "var(--primary-text)" : "var(--text)"};display:flex;align-items:center;gap:8px;">
+              <input type="radio" name="cycle-source-type" value="block" ${!isGroupActive ? "checked" : ""} style="accent-color:var(--primary);">
+              📋 Bloco de Estudos
+            </span>
+            <span class="pill pill-pending" style="font-size:10px;">${blocks.length} disponível${blocks.length !== 1 ? "is" : ""}</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-2);margin-bottom:10px;line-height:1.4;">
+            Carrega as disciplinas e ordem vinculadas ao bloco selecionado.
+          </div>
+          <select class="form-input" id="import-select-block" onchange="window.__changeSelectedBlock(this.value)" onclick="event.stopPropagation()">
+            ${blocksOptions || '<option value="">Nenhum bloco cadastrado</option>'}
+          </select>
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-primary" id="btn-import-advance" onclick="window.__advanceImportStep()">Avançar ➔</button>
+      </div>
+    `);
+
+    window.__selectImportSource = (type) => {
+      selectedSourceType = type;
+      const cardGroup = document.getElementById("import-card-group");
+      const cardBlock = document.getElementById("import-card-block");
+      const radioGroup = cardGroup?.querySelector('input[type="radio"]');
+      const radioBlock = cardBlock?.querySelector('input[type="radio"]');
+      const titleGroup = cardGroup?.querySelector("span");
+      const titleBlock = cardBlock?.querySelector("span");
+
+      if (type === "group") {
+        if (cardGroup) {
+          cardGroup.style.border = "2px solid var(--primary)";
+          cardGroup.style.background = "rgba(212,148,60,0.08)";
+        }
+        if (cardBlock) {
+          cardBlock.style.border = "1px solid var(--border)";
+          cardBlock.style.background = "rgba(255,255,255,0.03)";
+        }
+        if (radioGroup) radioGroup.checked = true;
+        if (radioBlock) radioBlock.checked = false;
+        if (titleGroup) titleGroup.style.color = "var(--primary-text)";
+        if (titleBlock) titleBlock.style.color = "var(--text)";
+      } else {
+        if (cardBlock) {
+          cardBlock.style.border = "2px solid var(--primary)";
+          cardBlock.style.background = "rgba(212,148,60,0.08)";
+        }
+        if (cardGroup) {
+          cardGroup.style.border = "1px solid var(--border)";
+          cardGroup.style.background = "rgba(255,255,255,0.03)";
+        }
+        if (radioBlock) radioBlock.checked = true;
+        if (radioGroup) radioGroup.checked = false;
+        if (titleBlock) titleBlock.style.color = "var(--primary-text)";
+        if (titleGroup) titleGroup.style.color = "var(--text)";
+      }
+    };
+
+    window.__changeSelectedGroup = (val) => {
+      selectedGroupId = val;
+      window.__selectImportSource("group");
+    };
+
+    window.__changeSelectedBlock = (val) => {
+      selectedBlockIndex = parseInt(val, 10);
+      window.__selectImportSource("block");
+    };
+
+    window.__advanceImportStep = () => {
+      if (selectedSourceType === "group") {
+        const gId = document.getElementById("import-select-group")?.value || selectedGroupId;
+        const group = getConcursoById(gId);
+        if (!group) {
+          toast("Selecione um grupo válido");
+          return;
+        }
+        if (!group.disciplines || group.disciplines.length === 0) {
+          toast(`O grupo "${group.name}" não possui disciplinas`);
+          return;
+        }
+        window.__cycleOpenDaysConfigModal("group", gId);
+      } else {
+        const bIdxStr = document.getElementById("import-select-block")?.value;
+        const bIdx = bIdxStr !== undefined && bIdxStr !== "" ? parseInt(bIdxStr, 10) : selectedBlockIndex;
+        const block = S.blocks[bIdx];
+        if (!block) {
+          toast("Selecione um bloco válido");
+          return;
+        }
+        const count = getBlockDisciplineCount(block);
+        if (count === 0) {
+          toast(`O bloco "${block.name}" não possui disciplinas`);
+          return;
+        }
+        window.__cycleOpenDaysConfigModal("block", bIdx);
+      }
+    };
+  };
+
+  window.__cycleOpenDaysConfigModal = (sourceType, sourceId) => {
+    let sourceName = "";
+    let rawDisciplines = []; // [{ disciplineId, concursoId, name, concursoName }]
+
+    if (sourceType === "group") {
+      const group = getConcursoById(sourceId);
+      if (!group) return;
+      sourceName = group.name;
+      rawDisciplines = (group.disciplines || []).map((d) => ({
+        disciplineId: d.id,
+        concursoId: group.id,
+        name: d.name,
+        concursoName: group.name,
+      }));
+    } else {
+      const block = S.blocks[sourceId];
+      if (!block) return;
+      sourceName = block.name;
+      const resolved = resolveBlockDisciplines(block);
+      rawDisciplines = resolved.map((d) => ({
+        disciplineId: d.id,
+        concursoId: d.concursoId,
+        name: d.name,
+        concursoName: d.concursoName,
+      }));
+    }
+
+    // Bloqueio se alguma matéria já estiver finalizada
+    const finishedDiscs = getFinishedDisciplinesInList(rawDisciplines);
+    if (finishedDiscs.length > 0) {
+      showFinishedDisciplinesBlockModal(finishedDiscs);
+      return;
+    }
+
+    if (rawDisciplines.length === 0) {
+      toast("Nenhuma disciplina encontrada");
+      return;
+    }
+
+    // Initial days per discipline (default: 3)
+    const defaultDays = 3;
+    const daysMap = new Map();
+    rawDisciplines.forEach((d, idx) => {
+      daysMap.set(idx, defaultDays);
+    });
+
+    function renderDaysModal() {
+      let totalDays = 0;
+      daysMap.forEach((v) => (totalDays += v));
+
+      const rowsHTML = rawDisciplines
+        .map((d, idx) => {
+          const currentDays = daysMap.get(idx) || defaultDays;
+          return `
+          <div class="disc-config-row" style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:var(--radius-md);margin-bottom:8px;">
+            <div class="disc-badge" style="width:28px;height:28px;font-size:12px;font-weight:700;border-radius:8px;background:rgba(212,148,60,0.15);color:var(--primary-text);border:1px solid rgba(212,148,60,0.3);display:flex;align-items:center;justify-content:center;">D${idx + 1}</div>
+            <div style="flex:1;min-width:0;">
+              <div class="fw600" style="font-size:13.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(d.name)}</div>
+              ${sourceType === "block" && d.concursoName ? `<div class="fs11 text-3">${escHtml(d.concursoName)}</div>` : ""}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="btn btn-xs btn-ghost" onclick="window.__adjustImportDiscDays(${idx}, -1)" style="width:28px;height:28px;padding:0;font-size:16px;font-weight:700;justify-content:center;">−</button>
+              <input type="number" min="1" max="99" value="${currentDays}" id="import-days-input-${idx}"
+                onchange="window.__setImportDiscDays(${idx}, this.value)"
+                style="width:52px;height:28px;text-align:center;font-size:13px;font-weight:700;background:rgba(255,255,255,0.06);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);">
+              <button class="btn btn-xs btn-ghost" onclick="window.__adjustImportDiscDays(${idx}, 1)" style="width:28px;height:28px;padding:0;font-size:16px;font-weight:700;justify-content:center;">+</button>
+              <span class="fs11 text-3" id="import-days-label-${idx}" style="min-width:24px;">dia${currentDays > 1 ? "s" : ""}</span>
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      openModal(`
+        <div class="modal-title">📅 Definir Dias por Disciplina</div>
+        <div class="modal-sub" style="margin-bottom:14px;">
+          Origem: <strong>${escHtml(sourceName)}</strong> (${sourceType === "group" ? "Grupo" : "Bloco"}) · Defina os dias de estudo de cada matéria:
+        </div>
+
+        <div class="import-disc-scroll" style="max-height:360px;overflow-y:auto;padding-right:4px;margin-bottom:14px;">
+          ${rowsHTML}
+        </div>
+
+        <!-- Resumo do Ciclo -->
+        <div style="background:rgba(212,148,60,0.08);border:1px solid rgba(212,148,60,0.25);border-radius:var(--radius-md);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+          <span class="fs12 text-2">Resumo do novo ciclo:</span>
+          <span style="font-weight:700;font-size:13.5px;color:var(--primary-text);font-family:var(--font-heading);" id="import-total-summary">
+            ${rawDisciplines.length} disciplinas · ${totalDays} dias
+          </span>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-ghost" onclick="window.__cycleOpenImportModal()">← Voltar</button>
+          <button class="btn btn-primary" onclick="window.__cycleConfirmCreateFromSource('${sourceType}', '${sourceId}')">🚀 Definir Ciclo</button>
+        </div>
+      `);
+    }
+
+    window.__adjustImportDiscDays = (idx, delta) => {
+      const current = daysMap.get(idx) || defaultDays;
+      const nextVal = Math.max(1, current + delta);
+      daysMap.set(idx, nextVal);
+      const inp = document.getElementById(`import-days-input-${idx}`);
+      if (inp) inp.value = nextVal;
+      const lbl = document.getElementById(`import-days-label-${idx}`);
+      if (lbl) lbl.innerText = nextVal > 1 ? "dias" : "dia";
+
+      let total = 0;
+      daysMap.forEach((v) => (total += v));
+      const sumEl = document.getElementById("import-total-summary");
+      if (sumEl) sumEl.innerText = `${rawDisciplines.length} disciplinas · ${total} dias`;
+    };
+
+    window.__setImportDiscDays = (idx, val) => {
+      const num = Math.max(1, parseInt(val, 10) || 1);
+      daysMap.set(idx, num);
+      const inp = document.getElementById(`import-days-input-${idx}`);
+      if (inp) inp.value = num;
+      const lbl = document.getElementById(`import-days-label-${idx}`);
+      if (lbl) lbl.innerText = num > 1 ? "dias" : "dia";
+
+      let total = 0;
+      daysMap.forEach((v) => (total += v));
+      const sumEl = document.getElementById("import-total-summary");
+      if (sumEl) sumEl.innerText = `${rawDisciplines.length} disciplinas · ${total} dias`;
+    };
+
+    window.__cycleConfirmCreateFromSource = (sTyp, sId) => {
+      closeModal();
+
+      if (!S.customCycle) S.customCycle = {};
+
+      S.customCycle.disciplines = rawDisciplines.map((d, idx) => ({
+        id: genId(),
+        name: d.name,
+        days: daysMap.get(idx) || defaultDays,
+        source: sTyp === "block" ? "block" : "group",
+        disciplineId: d.disciplineId,
+        concursoId: d.concursoId,
+      }));
+
+      // Reset log and start state so the user can choose start discipline
+      S.customCycle.log = {};
+      S.customCycle.active = false;
+      S.customCycle.startDate = null;
+      S.customCycle._showStartPicker = true;
+
+      persist();
+      renderCiclo();
+      renderSidebar();
+      toast(`Ciclo criado a partir de "${sourceName}"! Escolha por qual disciplina deseja iniciar 🚀`);
+    };
+
+    renderDaysModal();
+  };
 
 // ═══ START PICKER VIEW ═══
 function renderStartPicker(container) {
@@ -543,6 +1172,9 @@ function renderStartPicker(container) {
 
   container.innerHTML = `
     <div class="animate-float-in">
+    <button class="btn btn-sm btn-ghost mb16" onclick="window.__cycleGoToHub()" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-weight:600;">
+      ← Voltar para Ciclos
+    </button>
     <div class="page-header">
       <div class="page-title">Ciclo de estudo</div>
       <div class="page-sub">Escolha por qual disciplina deseja iniciar o ciclo</div>
@@ -758,11 +1390,24 @@ function renderActiveCycle(container) {
       const debtWarning = d.skippedDebt
         ? ' <span title="Disciplina pulada no ciclo — ainda não foi estudada nenhum dia" style="cursor:help">⚠️</span>'
         : "";
+
+      // Resolve live name from concurso catalog if available
+      const liveDisc = d.disciplineId
+        ? getDisciplineById(d.disciplineId)?.discipline
+        : null;
+      const displayName = liveDisc?.name || d.name;
+
+      const prog = getDisciplineCycleProgress(d.disciplineId || d.id);
+      const isDone = prog.isFinished;
+
       return `
-      <div class="cycle-legend-item" data-disc-index="${i}">
+      <div class="cycle-legend-item ${isDone ? "is-legend-done" : ""}" data-disc-index="${i}">
         <div class="cycle-legend-swatch" style="background:${fillColor}"></div>
-        <span class="fs12 fw500" style="flex:1">${d.name}${debtWarning}</span>
-        <span class="fs11 mono text-2">${displayDays}d · ${pct}%</span>
+        <span class="fs12 fw500" style="flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span>${escHtml(displayName)}${debtWarning}</span>
+          ${isDone ? '<span class="pill pill-done" style="font-size:9px;padding:1px 6px;font-weight:700;text-transform:uppercase;letter-spacing:0.02em;">✓ Concluída</span>' : ""}
+        </span>
+        <span class="fs11 mono text-2">${prog.completedDays}/${displayDays}d · ${pct}%</span>
       </div>`;
     })
     .join("");
@@ -798,6 +1443,9 @@ function renderActiveCycle(container) {
 
   container.innerHTML = `
     <div class="animate-float-in">
+    <button class="btn btn-sm btn-ghost mb16" onclick="window.__cycleGoToHub()" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-weight:600;">
+      ← Voltar para Ciclos
+    </button>
     <div class="page-header">
       <div class="page-title">Ciclo de estudo</div>
       <div class="page-sub">Acompanhe seu progresso diário e mantenha a consistência</div>
@@ -879,7 +1527,8 @@ function renderActiveCycle(container) {
       </div>
     </div>
 
-    <div class="flex gap8" style="justify-content:flex-end">
+    <div class="flex gap8" style="justify-content:flex-end;flex-wrap:wrap;">
+      <button class="btn btn-sm" onclick="window.__cycleOpenImportModal()">⚡ Criar a partir de Grupo / Bloco</button>
       <button class="btn btn-sm" onclick="window.__cycleReset()">📝 Montar novo ciclo</button>
       ${!finished ? `<button class="btn btn-sm btn-danger" onclick="window.__cycleStop()">⏹ Parar ciclo</button>` : ""}
     </div>
@@ -891,6 +1540,12 @@ function renderActiveCycle(container) {
     d.skippedDebt ? { ...d, days: 1 } : d,
   );
   requestAnimationFrame(() => setupDonutInteraction(donutId, donutDiscs));
+
+  function notifyCycleChange() {
+    persist();
+    renderSidebar();
+    window.dispatchEvent(new CustomEvent("papirei:blocks-changed"));
+  }
 
   // ── Handlers ──
   window.__cycleLogDay = (status) => {
@@ -905,12 +1560,12 @@ function renderActiveCycle(container) {
     if (status === "studied_lei_seca") {
       // Lei seca day — use special discipline ID
       cc.log[key] = { status, disciplineId: LEI_SECA_DISC_ID };
-      persist();
+      notifyCycleChange();
       renderCiclo();
       toast("📜 Lei Seca registrada ✓");
     } else {
       cc.log[key] = { status, disciplineId: st.currentDisc.id };
-      persist();
+      notifyCycleChange();
       renderCiclo();
       toast(
         status === "studied"
@@ -960,7 +1615,7 @@ function renderActiveCycle(container) {
     document.getElementById("btn-date-studied").onclick = () => {
       closeModal();
       cc.log[dateKey] = { status: "studied", disciplineId: st.currentDisc.id };
-      persist();
+      notifyCycleChange();
       renderCiclo();
       toast(`Dia ${formattedDate} registrado como estudado ✓`);
     };
@@ -968,7 +1623,7 @@ function renderActiveCycle(container) {
     document.getElementById("btn-date-skipped").onclick = () => {
       closeModal();
       cc.log[dateKey] = { status: "skipped", disciplineId: st.currentDisc.id };
-      persist();
+      notifyCycleChange();
       renderCiclo();
       toast(`Dia ${formattedDate} registrado como não estudado ✗`);
     };
@@ -977,7 +1632,7 @@ function renderActiveCycle(container) {
       document.getElementById("btn-date-undo").onclick = () => {
         closeModal();
         delete cc.log[dateKey];
-        persist();
+        notifyCycleChange();
         renderCiclo();
         toast(`Registro do dia ${formattedDate} removido ↩`);
       };
@@ -988,7 +1643,7 @@ function renderActiveCycle(container) {
     const key = toKey(new Date());
     if (!cc.log[key]) return;
     delete cc.log[key];
-    persist();
+    notifyCycleChange();
     renderCiclo();
     toast("Registro de hoje desfeito ↩");
   };
@@ -1409,7 +2064,7 @@ function renderActiveCycle(container) {
         st.daysIntoCurrentDisc + (status === "studied" ? 1 : 0);
       disc.days = completedSoFar;
 
-      persist();
+      notifyCycleChange();
       renderCiclo();
       toast(
         `Disciplina "${disc.name}" concluída antecipadamente! Próxima: ${nextDisc.name} 🚀`,
@@ -1458,7 +2113,7 @@ function renderActiveCycle(container) {
         disc.days = st.daysIntoCurrentDisc;
       }
       // Don't log today — it stays open for the NEW discipline
-      persist();
+      notifyCycleChange();
       renderCiclo();
       toast(`Ciclo rodado! ${nextDisc.name} começa hoje ⏭`);
     };

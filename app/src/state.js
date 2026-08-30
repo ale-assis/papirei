@@ -598,14 +598,291 @@ export function unmarkSubjectStudied(disciplineId, subjectId, dateStr) {
 // ══════════════════════════════════════════════
 // BLOCK HELPERS (resolve refs to actual data)
 // ══════════════════════════════════════════════
+// BLOCK & CYCLE INTEGRATION HELPERS
+// ══════════════════════════════════════════════
 
 export function getActiveBlock() {
   return S.blocks[S.activeBlock] || null;
 }
 
 /**
+ * Calculate progress and completion of a discipline in the active study cycle.
+ * Returns { inCycle, totalDays, completedDays, isFinished, pct, disc }
+ */
+export function getDisciplineCycleProgress(disciplineId) {
+  const cc = S.customCycle;
+  if (!cc || !cc.disciplines || cc.disciplines.length === 0) {
+    return { inCycle: false, totalDays: 0, completedDays: 0, isFinished: false, pct: 0 };
+  }
+
+  // Match discipline in cycle (by disciplineId, cycle item id, or name fallback)
+  let cDiscIndex = cc.disciplines.findIndex(
+    (d) => d.disciplineId === disciplineId || d.id === disciplineId,
+  );
+  if (cDiscIndex === -1 && disciplineId) {
+    const discInfo = getDisciplineById(disciplineId);
+    if (discInfo?.discipline?.name) {
+      cDiscIndex = cc.disciplines.findIndex(
+        (d) =>
+          d.name &&
+          d.name.trim().toLowerCase() ===
+            discInfo.discipline.name.trim().toLowerCase(),
+      );
+    }
+  }
+
+  if (cDiscIndex === -1) {
+    return { inCycle: false, totalDays: 0, completedDays: 0, isFinished: false, pct: 0 };
+  }
+
+  const cDisc = cc.disciplines[cDiscIndex];
+  const totalDays = cDisc.skippedDebt ? 1 : Math.max(0, cDisc.days ?? 0);
+
+  // If cycle is not active or hasn't started, return configured days with 0 completed
+  if (!cc.active || !cc.startDate) {
+    return { inCycle: true, totalDays, completedDays: 0, isFinished: false, pct: 0, disc: cDisc };
+  }
+
+  // Count effective studied days from log (excluding lei seca days)
+  const LEI_SECA_DISC_ID = "__lei_seca__";
+  const logEntries = Object.values(cc.log || {});
+  let effectiveDaysCompleted = 0;
+  logEntries.forEach((entry) => {
+    if (
+      entry &&
+      entry.status === "studied" &&
+      entry.disciplineId !== LEI_SECA_DISC_ID
+    ) {
+      effectiveDaysCompleted++;
+    }
+  });
+
+  const totalCycleDays = cc.disciplines.reduce(
+    (s, d) => s + (d.skippedDebt ? 1 : Math.max(0, d.days ?? 0)),
+    0,
+  );
+
+  if (cc.autoRepeat && totalCycleDays > 0 && effectiveDaysCompleted >= totalCycleDays) {
+    effectiveDaysCompleted = effectiveDaysCompleted % totalCycleDays;
+  }
+
+  // Compute rotated order of disciplines
+  const N = cc.disciplines.length;
+  const offset = cc.startFromIndex || 0;
+  const order = [];
+  for (let i = 0; i < N; i++) {
+    order.push((offset + i) % N);
+  }
+
+  const posInOrder = order.indexOf(cDiscIndex);
+  if (posInOrder === -1) {
+    return { inCycle: true, totalDays, completedDays: 0, isFinished: false, pct: 0, disc: cDisc };
+  }
+
+  // Accumulate days of disciplines before this one in rotated order
+  let accBefore = 0;
+  for (let i = 0; i < posInOrder; i++) {
+    const d = cc.disciplines[order[i]];
+    accBefore += d.skippedDebt ? 1 : Math.max(0, d.days ?? 0);
+  }
+  const accUpTo = accBefore + totalDays;
+
+  let completedDays = 0;
+  let isFinished = false;
+
+  if (totalDays === 0) {
+    isFinished = Boolean(
+      cDisc.earlyCompleted ||
+        (cDisc.originalDays !== undefined && cDisc.originalDays > 0),
+    );
+    completedDays = 0;
+  } else if (effectiveDaysCompleted >= accUpTo) {
+    completedDays = totalDays;
+    isFinished = true;
+  } else if (effectiveDaysCompleted > accBefore) {
+    completedDays = effectiveDaysCompleted - accBefore;
+    isFinished = false;
+  } else {
+    completedDays = 0;
+    isFinished = false;
+  }
+
+  const pct =
+    totalDays > 0
+      ? Math.min(100, Math.round((completedDays / totalDays) * 100))
+      : isFinished
+        ? 100
+        : 0;
+
+  return {
+    inCycle: true,
+    totalDays,
+    completedDays,
+    isFinished,
+    pct,
+    disc: cDisc,
+  };
+}
+
+/**
+ * Check if a discipline is finished in a block (combining cycle completion + block flags).
+ */
+export function isDisciplineFinishedInBlock(block, discIndexOrId) {
+  if (!block) return false;
+  let ref = null;
+  let discId = null;
+
+  if (typeof discIndexOrId === "number") {
+    ref = block.disciplineRefs ? block.disciplineRefs[discIndexOrId] : null;
+    discId = ref ? ref.disciplineId : null;
+  } else if (typeof discIndexOrId === "string") {
+    discId = discIndexOrId;
+    ref = (block.disciplineRefs || []).find((r) => r.disciplineId === discId);
+  }
+
+  // 1. Manual finish flag or cycleDone array in block
+  if (ref) {
+    if (ref.isFinished === true) return true;
+    const cycle = block.cycle || 1;
+    if (ref.cycleDone && ref.cycleDone[cycle - 1] === true) return true;
+  }
+
+  // 2. Automated cycle completion calculation
+  if (discId) {
+    const cycleProg = getDisciplineCycleProgress(discId);
+    if (cycleProg.inCycle && cycleProg.isFinished) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Check if a discipline is part of an active study cycle.
+ */
+export function isDisciplineInActiveCycle(disciplineId) {
+  if (!disciplineId || !S.customCycle || !S.customCycle.active) return false;
+  const cycleDiscs = S.customCycle.disciplines || [];
+  return cycleDiscs.some(
+    (d) => d.disciplineId === disciplineId || d.id === disciplineId,
+  );
+}
+
+/**
+ * Find all blocks that contain a given disciplineId.
+ * Returns array of { block, blockIndex, discIndex, ref }
+ */
+export function getBlocksContainingDiscipline(disciplineId) {
+  if (!disciplineId || !S.blocks) return [];
+  const results = [];
+  S.blocks.forEach((block, bi) => {
+    (block.disciplineRefs || []).forEach((ref, di) => {
+      if (ref.disciplineId === disciplineId) {
+        results.push({
+          block,
+          blockIndex: bi,
+          discIndex: di,
+          ref,
+        });
+      }
+    });
+  });
+  return results;
+}
+
+/**
+ * Check if a discipline is marked as finished at the Group (concurso) level.
+ */
+export function isGroupDisciplineFinished(concursoId, disciplineId) {
+  const found = getDisciplineInConcurso(concursoId, disciplineId);
+  if (found && found.isFinished === true) {
+    return true;
+  }
+  // Check active cycle completion if in active cycle
+  if (disciplineId) {
+    const cycleProg = getDisciplineCycleProgress(disciplineId);
+    if (cycleProg.inCycle && cycleProg.isFinished) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Toggle or set the finished state of a discipline at the Group level.
+ */
+export function toggleGroupDisciplineFinished(concursoId, disciplineId, forceVal = null) {
+  const disc = getDisciplineInConcurso(concursoId, disciplineId);
+  if (!disc) return false;
+  const currentStatus = Boolean(disc.isFinished);
+  const newStatus = forceVal !== null ? Boolean(forceVal) : !currentStatus;
+  disc.isFinished = newStatus;
+  persist();
+  return newStatus;
+}
+
+/**
+ * Check if a discipline is finished ANYWHERE (in group or in any block).
+ */
+export function isDisciplineAnywhereFinished(disciplineId, concursoId = null) {
+  if (!disciplineId) return false;
+  // 1. Group level
+  const found = getDisciplineById(disciplineId);
+  if (found && found.discipline && found.discipline.isFinished === true) {
+    return true;
+  }
+  // 2. Block level
+  if (S.blocks) {
+    for (const block of S.blocks) {
+      for (let i = 0; i < (block.disciplineRefs || []).length; i++) {
+        const ref = block.disciplineRefs[i];
+        if (ref && ref.disciplineId === disciplineId) {
+          if (ref.isFinished === true) return true;
+          const cycle = block.cycle || 1;
+          if (ref.cycleDone && ref.cycleDone[cycle - 1] === true) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Return any disciplines from a list that are currently marked as finished.
+ */
+export function getFinishedDisciplinesInList(disciplinesList) {
+  if (!disciplinesList || !Array.isArray(disciplinesList)) return [];
+  return disciplinesList.filter((d) => {
+    const discId = d.disciplineId || d.id;
+    return isDisciplineAnywhereFinished(discId, d.concursoId);
+  });
+}
+
+/**
+ * Toggle or set the finished state of a discipline in a block.
+ */
+export function toggleBlockDisciplineFinished(blockIndex, discIndex, forceVal = null) {
+  const block = S.blocks[blockIndex];
+  if (!block || !block.disciplineRefs) return false;
+  const ref = block.disciplineRefs[discIndex];
+  if (!ref) return false;
+
+  const currentStatus = isDisciplineFinishedInBlock(block, discIndex);
+  const newStatus = forceVal !== null ? Boolean(forceVal) : !currentStatus;
+
+  ref.isFinished = newStatus;
+  const cycle = block.cycle || 1;
+  if (!ref.cycleDone) ref.cycleDone = [];
+  ref.cycleDone[cycle - 1] = newStatus;
+
+  persist();
+  return newStatus;
+}
+
+/**
  * Resolve a block's disciplineRefs to full discipline objects.
- * Returns array of { ...discipline, concursoId, concursoName, cycleDone, refIndex }
+ * Returns array of { ...discipline, concursoId, concursoName, cycleDone, refIndex, isFinished, cycleProgress }
  */
 export function resolveBlockDisciplines(block) {
   if (!block) return [];
@@ -645,6 +922,9 @@ export function resolveBlockDisciplines(block) {
         }
       }
 
+      const isFinished = isDisciplineFinishedInBlock(block, i);
+      const cycleProgress = getDisciplineCycleProgress(ref.disciplineId);
+
       if (!disc) {
         // Discipline may have been deleted — return a placeholder
         return {
@@ -656,6 +936,8 @@ export function resolveBlockDisciplines(block) {
           concursoName: "?",
           cycleDone: ref.cycleDone || [],
           refIndex: i,
+          isFinished,
+          cycleProgress,
           _deleted: true,
         };
       }
@@ -665,19 +947,27 @@ export function resolveBlockDisciplines(block) {
         concursoName: getConcursoById(ref.concursoId)?.name || disc.concursoName || "?",
         cycleDone: ref.cycleDone || [],
         refIndex: i,
+        isFinished,
+        cycleProgress,
       };
     });
   }
 
-  // Fallback for truly old data (shouldn't happen after migration)
+  // Fallback for truly old data
   if (block.disciplines) {
-    return block.disciplines.map((d, i) => ({
-      ...d,
-      concursoId: null,
-      concursoName: block.name,
-      cycleDone: d.cycleDone || [],
-      refIndex: i,
-    }));
+    return block.disciplines.map((d, i) => {
+      const isFinished = isDisciplineFinishedInBlock(block, i);
+      const cycleProgress = getDisciplineCycleProgress(d.id);
+      return {
+        ...d,
+        concursoId: null,
+        concursoName: block.name,
+        cycleDone: d.cycleDone || [],
+        refIndex: i,
+        isFinished,
+        cycleProgress,
+      };
+    });
   }
 
   return [];
@@ -718,34 +1008,24 @@ export function getDiscState(block, discIndex) {
 }
 
 export function getActiveDiscIndex(block) {
-  // Returns the index of the first discipline that hasn't completed the current cycle's subject
   if (!block) return 0;
-  const cycle = block.cycle || 1;
-  const resolved = resolveBlockDisciplines(block);
-  for (let i = 0; i < resolved.length; i++) {
-    const d = resolved[i];
-    const isRefDone = d.cycleDone && d.cycleDone[cycle - 1];
-    const hasSubjectStudied =
-      d.subjects &&
-      d.subjects[cycle - 1]?.studiedDates &&
-      d.subjects[cycle - 1].studiedDates.length > 0;
-    if (!isRefDone && !hasSubjectStudied) return i;
+  const count = getBlockDisciplineCount(block);
+  for (let i = 0; i < count; i++) {
+    if (!isDisciplineFinishedInBlock(block, i)) return i;
   }
-  return Math.max(0, resolved.length - 1);
+  return Math.max(0, count - 1);
 }
 
 export function getDiscCompletedCount(block) {
   if (!block) return 0;
-  const cycle = block.cycle || 1;
-  const resolved = resolveBlockDisciplines(block);
-  return resolved.filter((d) => {
-    const isRefDone = d.cycleDone && d.cycleDone[cycle - 1];
-    const hasSubjectStudied =
-      d.subjects &&
-      d.subjects[cycle - 1]?.studiedDates &&
-      d.subjects[cycle - 1].studiedDates.length > 0;
-    return Boolean(isRefDone || hasSubjectStudied);
-  }).length;
+  const count = getBlockDisciplineCount(block);
+  let done = 0;
+  for (let i = 0; i < count; i++) {
+    if (isDisciplineFinishedInBlock(block, i)) {
+      done++;
+    }
+  }
+  return done;
 }
 
 // ── Interleaving temperature helpers ──
