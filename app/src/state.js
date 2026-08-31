@@ -72,6 +72,7 @@ function createDefaultState() {
 
     weekSessions: {},
     redacaoSessions: [],
+    studySessions: [],
     erros: [],
 
     customCycle: {
@@ -320,6 +321,10 @@ function normalizeState(state) {
       };
   }
 
+  if (!Array.isArray(state.studySessions)) {
+    state.studySessions = [];
+  }
+
   // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags
   const todayStr = new Date().toISOString().slice(0, 10);
   (state.concursos || []).forEach((conc) => {
@@ -338,8 +343,13 @@ function normalizeState(state) {
             totalQuestions: 0,
             correctQuestions: 0,
             errorRate: 0.0,
+            totalMinutes: 0,
             lastStudiedType: "theory",
           };
+        } else {
+          if (typeof sub.metrics.totalMinutes !== "number") {
+            sub.metrics.totalMinutes = 0;
+          }
         }
         // Update current retrievability
         sub.fsrs.retrievability = computeRetrievabilityToday(
@@ -1773,6 +1783,7 @@ export function recordSubjectReview(
   rating,
   questionStats = null,
   todayStr = new Date().toISOString().slice(0, 10),
+  timeSeconds = 0,
 ) {
   const conc = getConcursoById(concursoId);
   if (!conc) return { success: false, message: "Concurso não encontrado" };
@@ -1789,17 +1800,20 @@ export function recordSubjectReview(
   subject.fsrs = scheduleReview(subject.fsrs, rating, todayStr, reqRet);
 
   // Update question metrics if provided
-  if (questionStats) {
-    if (!subject.metrics) {
-      subject.metrics = {
-        totalQuestions: 0,
-        correctQuestions: 0,
-        errorRate: 0.0,
-        lastStudiedType: "review",
-      };
-    }
-    const total = Number(questionStats.total) || 0;
-    const correct = Number(questionStats.correct) || 0;
+  const total = Number(questionStats?.total) || 0;
+  const correct = Number(questionStats?.correct) || 0;
+
+  if (!subject.metrics) {
+    subject.metrics = {
+      totalQuestions: 0,
+      correctQuestions: 0,
+      errorRate: 0.0,
+      totalMinutes: 0,
+      lastStudiedType: "review",
+    };
+  }
+
+  if (questionStats && total > 0) {
     subject.metrics.totalQuestions += total;
     subject.metrics.correctQuestions += correct;
     if (subject.metrics.totalQuestions > 0) {
@@ -1826,6 +1840,35 @@ export function recordSubjectReview(
     }
   }
 
+  // Medição e agregação de tempo de estudo
+  const durationSec = Math.max(0, Number(timeSeconds) || 0);
+  const durationMin = Number((durationSec / 60).toFixed(2));
+  if (durationSec > 0) {
+    subject.metrics.totalMinutes = Number(
+      ((Number(subject.metrics.totalMinutes) || 0) + durationMin).toFixed(2),
+    );
+  }
+
+  // Gera registro individual na série temporal (1 : N) para a tabela study_sessions
+  const errRate = total > 0 ? (total - correct) / total : 0.0;
+  const sessionRecord = {
+    id: crypto.randomUUID(),
+    assuntoId: subject.id,
+    disciplinaId: disc.id,
+    sessionType: "review",
+    durationMinutes: durationMin,
+    durationSeconds: durationSec,
+    rating: Number(rating) || 3,
+    questionsTotal: total,
+    questionsCorrect: correct,
+    errorRate: Number(errRate.toFixed(4)),
+    notes: "",
+    completedAt: new Date().toISOString(),
+  };
+
+  if (!Array.isArray(S.studySessions)) S.studySessions = [];
+  S.studySessions.unshift(sessionRecord);
+
   // Ensure today's date is tracked in studiedDates
   if (!subject.studiedDates) subject.studiedDates = [];
   if (!subject.studiedDates.includes(todayStr)) {
@@ -1833,7 +1876,85 @@ export function recordSubjectReview(
   }
 
   persist();
-  return { success: true, subject, fsrs: subject.fsrs };
+  return {
+    success: true,
+    subject,
+    fsrs: subject.fsrs,
+    session: sessionRecord,
+  };
+}
+
+/**
+ * Registra uma sessão de estudo avulsa/manual (ex: teoria ou estudo passado)
+ */
+export function recordManualStudySession(
+  concursoId,
+  disciplineId,
+  subjectId,
+  sessionData,
+) {
+  const conc = getConcursoById(concursoId);
+  if (!conc) return { success: false, message: "Concurso não encontrado" };
+
+  const disc = (conc.disciplines || []).find((d) => d.id === disciplineId);
+  if (!disc) return { success: false, message: "Disciplina não encontrada" };
+
+  const subject = (disc.subjects || []).find((s) => s.id === subjectId);
+  if (!subject) return { success: false, message: "Assunto não encontrado" };
+
+  const durationMin = Math.max(0, Number(sessionData.durationMinutes) || 0);
+  const totalQ = Math.max(0, Number(sessionData.questionsTotal) || 0);
+  const correctQ = Math.min(totalQ, Math.max(0, Number(sessionData.questionsCorrect) || 0));
+  const errRate = totalQ > 0 ? (totalQ - correctQ) / totalQ : 0.0;
+
+  if (!subject.metrics) {
+    subject.metrics = {
+      totalQuestions: 0,
+      correctQuestions: 0,
+      errorRate: 0.0,
+      totalMinutes: 0,
+      lastStudiedType: sessionData.sessionType || "theory",
+    };
+  }
+
+  subject.metrics.totalQuestions += totalQ;
+  subject.metrics.correctQuestions += correctQ;
+  if (subject.metrics.totalQuestions > 0) {
+    subject.metrics.errorRate =
+      (subject.metrics.totalQuestions - subject.metrics.correctQuestions) /
+      subject.metrics.totalQuestions;
+  }
+  subject.metrics.totalMinutes = Number(
+    ((Number(subject.metrics.totalMinutes) || 0) + durationMin).toFixed(2),
+  );
+  subject.metrics.lastStudiedType = sessionData.sessionType || "theory";
+
+  const sessionRecord = {
+    id: crypto.randomUUID(),
+    assuntoId: subject.id,
+    disciplinaId: disc.id,
+    sessionType: sessionData.sessionType || "theory",
+    durationMinutes: durationMin,
+    durationSeconds: Math.round(durationMin * 60),
+    rating: sessionData.rating !== undefined ? Number(sessionData.rating) : null,
+    questionsTotal: totalQ,
+    questionsCorrect: correctQ,
+    errorRate: Number(errRate.toFixed(4)),
+    notes: sessionData.notes || "",
+    completedAt: sessionData.completedAt ? new Date(sessionData.completedAt).toISOString() : new Date().toISOString(),
+  };
+
+  if (!Array.isArray(S.studySessions)) S.studySessions = [];
+  S.studySessions.unshift(sessionRecord);
+
+  const dateStr = sessionRecord.completedAt.slice(0, 10);
+  if (!subject.studiedDates) subject.studiedDates = [];
+  if (!subject.studiedDates.includes(dateStr)) {
+    subject.studiedDates.push(dateStr);
+  }
+
+  persist();
+  return { success: true, subject, session: sessionRecord };
 }
 
 /**
@@ -1864,6 +1985,10 @@ export function undoSubjectReview(
   subject.studiedDates = snapshot.studiedDates
     ? [...snapshot.studiedDates]
     : [];
+
+  if (snapshot.sessionId && Array.isArray(S.studySessions)) {
+    S.studySessions = S.studySessions.filter((s) => s.id !== snapshot.sessionId);
+  }
 
   persist();
   return { success: true, subject, fsrs: subject.fsrs };

@@ -1484,14 +1484,6 @@ function registerGlobalHandlers() {
           }
         : null;
 
-    const result = recordSubjectReview(
-      concId,
-      discId,
-      subId,
-      rating,
-      questionStats,
-    );
-
     // Stop timer immediately and compute time spent
     if (activeTimer) clearInterval(activeTimer);
     timerRunning = false;
@@ -1505,6 +1497,20 @@ function registerGlobalHandlers() {
       Math.floor((Date.now() - (modalSessionStartTime || Date.now())) / 1000),
     );
     const totalTimeSeconds = timerElapsed > 0 ? timerElapsed : clockElapsed;
+
+    const result = recordSubjectReview(
+      concId,
+      discId,
+      subId,
+      rating,
+      questionStats,
+      new Date().toISOString().slice(0, 10),
+      totalTimeSeconds,
+    );
+
+    if (currentReviewSnapshot && result.session) {
+      currentReviewSnapshot.sessionId = result.session.id;
+    }
 
     let formattedTime = "Menos de 1 min";
     let timeSub = "Sessão rápida";

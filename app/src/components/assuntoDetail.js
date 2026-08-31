@@ -2,7 +2,7 @@
    PAPIREI — Dashboard de Revisão do Assunto (Galeria FSRS & DSR Analytics)
    ═══════════════════════════════════════════════ */
 
-import { S, persist, getConcursoById } from "../state.js";
+import { S, persist, getConcursoById, recordManualStudySession } from "../state.js";
 import {
   computeRetrievabilityToday,
   forgettingCurve,
@@ -102,6 +102,56 @@ export function renderSubjectDetail(
       retStatusColor = "var(--red-text)";
     }
   }
+
+  // Study Sessions history (1:N)
+  const subjectSessions = (S.studySessions || []).filter(
+    (s) => s.assuntoId === sub.id,
+  );
+  const totalSessionMinutes = subjectSessions.reduce(
+    (acc, s) => acc + (Number(s.durationMinutes) || 0),
+    0,
+  );
+  const totalMinutes = Math.max(
+    Number(metrics.totalMinutes || 0),
+    totalSessionMinutes,
+  );
+  const formattedTotalTime =
+    totalMinutes >= 60
+      ? `${Math.floor(totalMinutes / 60)}h ${Math.round(totalMinutes % 60)}min`
+      : `${Math.round(totalMinutes)} min`;
+
+  // Build Study Sessions Table Rows (1:N)
+  const studySessionsRowsHTML = subjectSessions.map((s, idx) => {
+    const typeLabels = {
+      review: '<span class="pill pill-b1" style="font-size:11px;font-weight:700;">🔄 Revisão</span>',
+      theory: '<span class="pill pill-pending" style="font-size:11px;font-weight:700;">📖 Teoria</span>',
+      questions: '<span class="pill pill-done" style="font-size:11px;font-weight:700;">❓ Questões</span>',
+    };
+    const ratingLabels = {
+      1: '<span class="pill pill-alert" style="font-size:11px;font-weight:700;">🔴 Errei</span>',
+      2: '<span class="pill pill-pending" style="font-size:11px;font-weight:700;">🟠 Difícil</span>',
+      3: '<span class="pill pill-done" style="font-size:11px;font-weight:700;">🟢 Bom</span>',
+      4: '<span class="pill pill-b1" style="font-size:11px;font-weight:700;">🔵 Fácil</span>',
+    };
+    const dateFormatted = s.completedAt
+      ? new Date(s.completedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+      : "—";
+    const durFormatted = s.durationMinutes > 0 ? `${s.durationMinutes} min` : `${s.durationSeconds || 0}s`;
+    const qSummary = s.questionsTotal > 0 ? `${s.questionsCorrect}/${s.questionsTotal} acertos` : "—";
+    const errRateFormatted = s.questionsTotal > 0 ? `${Math.round((s.errorRate || 0) * 100)}%` : "—";
+
+    return `
+      <tr style="border-bottom:1px solid rgba(255,255,255,0.04);">
+        <td class="fs13 text-3" style="padding:14px 18px;">${subjectSessions.length - idx}.</td>
+        <td class="fw600 fs14" style="padding:14px 18px;">${dateFormatted}</td>
+        <td style="padding:14px 18px;">${typeLabels[s.sessionType] || typeLabels.review}</td>
+        <td class="fs14 font-mono fw700" style="padding:14px 18px;color:var(--primary-text);">⏱️ ${durFormatted}</td>
+        <td class="fs14" style="padding:14px 18px;">${qSummary}</td>
+        <td class="fs14 font-mono" style="padding:14px 18px;color:${(s.errorRate || 0) > 0.2 ? 'var(--red-text)' : 'var(--text-2)'};">${errRateFormatted}</td>
+        <td style="padding:14px 18px;">${s.rating ? ratingLabels[s.rating] || "—" : "—"}</td>
+      </tr>
+    `;
+  }).join("");
 
   // Questions stats
   const totalQ = metrics.totalQuestions || 0;
@@ -376,6 +426,29 @@ export function renderSubjectDetail(
                 Preencha caso já tenha resolvido questões deste assunto em bancos externos. O Osíris calculará a taxa de erro real imediatamente.
               </span>
             </div>
+
+            <!-- 6. Tempo de Estudo & Histórico Retroativo -->
+            <div class="form-group mb0" style="grid-column:1 / -1;">
+              <label class="form-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <span>⏱️ Tempo Total Estudado (Minutos)</span>
+                <span class="text-3 fw500 font-mono fs12">Cronômetro & Sessões</span>
+              </label>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;">
+                <div>
+                  <div class="fs12 text-2 mb6">Minutos Totais Dedicados:</div>
+                  <input class="detail-input-field" type="number" id="sub-param-total-min" min="0" step="1"
+                    value="${Math.round(totalMinutes) || ""}" placeholder="Ex: 60">
+                </div>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="button" class="btn btn-ghost" onclick="window.__openAddManualSessionModal()" style="padding:11px 18px;font-size:13px;font-weight:600;border-radius:var(--radius-pill);width:100%;">
+                    ➕ Lançar Sessão Passada
+                  </button>
+                </div>
+              </div>
+              <span class="fs12 text-3 mt8 block" style="line-height:1.5;">
+                Tempo acumulado nas revisões com cronômetro. Você pode ajustar manualmente o total ou registrar sessões retroativas individuais.
+              </span>
+            </div>
           </div>
 
           <div class="mt36 pt24 flex items-center justify-end gap14 flex-wrap" style="border-top:1px solid rgba(255,255,255,0.06);">
@@ -585,15 +658,59 @@ export function renderSubjectDetail(
           </div>
         </div>
 
-        <!-- SLIDE 3: HISTÓRICO DE REVISÕES -->
+        <!-- SLIDE 3: HISTÓRICO DE SESSÕES (TABELA DEDICADA 1:N) -->
         <div id="gallery-slide-3" style="display:${activeSlideIndex === 3 ? "block" : "none"};">
           <div class="detail-section-card">
             <div class="flex items-center justify-between mb28 flex-wrap gap16">
               <div>
-                <div class="detail-section-title">📋 Histórico Completo de Sessões</div>
-                <p class="detail-section-sub mb0">Registro de todas as repetições e notas registradas para este ${entityName.toLowerCase()}</p>
+                <div class="detail-section-title">⏱️ Histórico de Sessões de Estudo & Cronômetro</div>
+                <p class="detail-section-sub mb0">Linhas individuais por sessão gravadas no banco de dados (${entityName.toLowerCase()})</p>
               </div>
-              <span class="fs12 text-3 fw700 font-mono">${(fsrs.history || []).length} registros</span>
+              <div class="flex items-center gap12">
+                <span class="pill pill-b1" style="font-size:12px;font-weight:700;padding:6px 14px;border-radius:var(--radius-pill);">
+                  Total: ${formattedTotalTime}
+                </span>
+                <button class="btn btn-xs btn-primary" onclick="window.__openAddManualSessionModal()" style="border-radius:var(--radius-pill);padding:6px 14px;font-weight:600;">
+                  ➕ Nova Sessão
+                </button>
+              </div>
+            </div>
+
+            <div style="overflow-x:auto;border:1px solid rgba(255,255,255,0.07);border-radius:var(--radius-xl);margin-bottom:36px;">
+              <table class="table" style="width:100%;font-size:13.5px;border-collapse:collapse;">
+                <thead>
+                  <tr style="background:rgba(255,255,255,0.03);border-bottom:1px solid var(--border);text-align:left;color:var(--text-3);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;">
+                    <th style="padding:16px 20px;">#</th>
+                    <th style="padding:16px 20px;">Data / Hora</th>
+                    <th style="padding:16px 20px;">Tipo</th>
+                    <th style="padding:16px 20px;">Duração</th>
+                    <th style="padding:16px 20px;">Questões</th>
+                    <th style="padding:16px 20px;">Taxa Erro</th>
+                    <th style="padding:16px 20px;">Avaliação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${
+                    studySessionsRowsHTML ||
+                    `
+                    <tr>
+                      <td colspan="7" class="text-center text-3 p48 fs14">
+                        Nenhuma sessão cronometrada gravada ainda para este ${entityName.toLowerCase()}.
+                      </td>
+                    </tr>
+                  `
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <!-- FSRS Mathematical Intervals History -->
+            <div class="flex items-center justify-between mb20 flex-wrap gap16">
+              <div>
+                <div class="fs15 fw700 text-1">🧠 Registro de Intervalos e Estabilidade FSRS</div>
+                <div class="fs12 text-3">Progressão matemática da curva biológica de retenção</div>
+              </div>
+              <span class="fs12 text-3 fw700 font-mono">${(fsrs.history || []).length} avaliações</span>
             </div>
 
             <div style="overflow-x:auto;border:1px solid rgba(255,255,255,0.07);border-radius:var(--radius-xl);">
@@ -615,7 +732,7 @@ export function renderSubjectDetail(
                     `
                     <tr>
                       <td colspan="7" class="text-center text-3 p48 fs14">
-                        Nenhuma sessão de revisão registrada ainda para este ${entityName.toLowerCase()}.
+                        Nenhuma avaliação FSRS registrada ainda.
                       </td>
                     </tr>
                   `
@@ -746,11 +863,15 @@ function registerSubjectDetailHandlers() {
       parseInt(document.getElementById("sub-param-total-q")?.value, 10) || 0;
     const correctQ =
       parseInt(document.getElementById("sub-param-correct-q")?.value, 10) || 0;
+    const totalMin =
+      parseFloat(document.getElementById("sub-param-total-min")?.value) || 0;
+
     if (!sub.metrics) sub.metrics = {};
     sub.metrics.totalQuestions = totalQ;
     sub.metrics.correctQuestions = Math.min(correctQ, totalQ);
     sub.metrics.errorRate =
       totalQ > 0 ? (totalQ - sub.metrics.correctQuestions) / totalQ : 0;
+    sub.metrics.totalMinutes = Math.max(0, totalMin);
 
     persist();
     renderSubjectDetail(
@@ -761,8 +882,124 @@ function registerSubjectDetailHandlers() {
     );
     renderSidebar();
     toast(
-      `Parâmetros do ${entityName.toLowerCase()} salvos! Score Osíris e FSRS recalculados.`,
+      `Parâmetros do ${entityName.toLowerCase()} salvos! Score Osíris e tempo recalculados.`,
     );
+  };
+
+  window.__openAddManualSessionModal = () => {
+    const conc = getConcursoById(currentContext.concId);
+    const disc = (conc?.disciplines || []).find((d) => d.id === currentContext.discId);
+    const sub = (disc?.subjects || []).find((s) => s.id === currentContext.subId);
+    if (!sub) return toast("Assunto não encontrado", "error");
+
+    const todayYMD = new Date().toISOString().slice(0, 10);
+
+    const modalHTML = `
+      <div class="modal-header">
+        <h3 class="modal-title">➕ Registrar Sessão de Estudo / Revisão</h3>
+        <button class="modal-close" onclick="window.__closeModal()">✕</button>
+      </div>
+      <div class="modal-body" style="padding:20px 24px;">
+        <p class="fs13 text-2 mb20">
+          Registre uma sessão individual para <strong>${escHtml(sub.name)}</strong>. Esta sessão será salva como uma linha dedicada no banco de dados.
+        </p>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+          <div>
+            <label class="form-label fs12">Tipo de Sessão:</label>
+            <select class="form-input" id="manual-sess-type">
+              <option value="review">🔄 Revisão</option>
+              <option value="theory">📖 Teoria / Leitura</option>
+              <option value="questions">❓ Bateria de Questões</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label fs12">Data da Sessão:</label>
+            <input type="date" class="form-input" id="manual-sess-date" value="${todayYMD}">
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:16px;">
+          <div>
+            <label class="form-label fs12">Duração (Minutos):</label>
+            <input type="number" class="form-input" id="manual-sess-duration" min="1" step="1" value="30" placeholder="Ex: 30">
+          </div>
+          <div>
+            <label class="form-label fs12">Total de Questões:</label>
+            <input type="number" class="form-input" id="manual-sess-total-q" min="0" step="1" value="0" placeholder="Ex: 10">
+          </div>
+          <div>
+            <label class="form-label fs12">Acertos:</label>
+            <input type="number" class="form-input" id="manual-sess-correct-q" min="0" step="1" value="0" placeholder="Ex: 8">
+          </div>
+        </div>
+
+        <div class="mb16">
+          <label class="form-label fs12">Avaliação FSRS (Opcional):</label>
+          <select class="form-input" id="manual-sess-rating">
+            <option value="">Sem avaliação de retenção</option>
+            <option value="4">🔵 Fácil</option>
+            <option value="3" selected>🟢 Bom</option>
+            <option value="2">🟠 Difícil</option>
+            <option value="1">🔴 Errei</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="form-label fs12">Anotações da Sessão (Opcional):</label>
+          <textarea class="form-input" id="manual-sess-notes" rows="2" placeholder="Observações sobre o rendimento ou material utilizado..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer" style="padding:16px 24px;display:flex;justify-content:flex-end;gap:12px;">
+        <button class="btn btn-ghost" onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="window.__submitManualSessionModal()" style="border-radius:var(--radius-pill);padding:8px 22px;font-weight:700;">
+          Salvar Sessão ✓
+        </button>
+      </div>
+    `;
+
+    openModal(modalHTML);
+  };
+
+  window.__submitManualSessionModal = () => {
+    const duration = parseInt(document.getElementById("manual-sess-duration")?.value, 10) || 0;
+    const type = document.getElementById("manual-sess-type")?.value || "review";
+    const date = document.getElementById("manual-sess-date")?.value || new Date().toISOString().slice(0, 10);
+    const totalQ = parseInt(document.getElementById("manual-sess-total-q")?.value, 10) || 0;
+    const correctQ = parseInt(document.getElementById("manual-sess-correct-q")?.value, 10) || 0;
+    const ratingVal = document.getElementById("manual-sess-rating")?.value;
+    const notes = document.getElementById("manual-sess-notes")?.value || "";
+
+    if (duration <= 0) {
+      return toast("Informe uma duração válida em minutos", "error");
+    }
+
+    const sessionData = {
+      sessionType: type,
+      durationMinutes: duration,
+      questionsTotal: totalQ,
+      questionsCorrect: correctQ,
+      rating: ratingVal ? parseInt(ratingVal, 10) : null,
+      notes,
+      completedAt: date ? new Date(date + "T12:00:00").toISOString() : new Date().toISOString(),
+    };
+
+    recordManualStudySession(
+      currentContext.concId,
+      currentContext.discId,
+      currentContext.subId,
+      sessionData,
+    );
+
+    closeModal();
+    renderSubjectDetail(
+      currentContext.concId,
+      currentContext.discId,
+      currentContext.subId,
+      currentContext.fromSource,
+    );
+    renderSidebar();
+    toast(`Sessão de ${duration} min registrada com sucesso no banco de dados!`);
   };
 
   window.__goBackFromSubject = () => {

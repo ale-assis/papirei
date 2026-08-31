@@ -102,6 +102,17 @@ export async function loadStateFromCloud(userId) {
       console.warn('[CloudStorage] Erro ao carregar user_backups:', bError.message);
     }
 
+    // 6. Sessões Individuais de Estudo & Revisão (study_sessions)
+    const { data: studySessionsData, error: ssError } = await supabase
+      .from('study_sessions')
+      .select('*')
+      .eq('user_id', userId)
+      .order('completed_at', { ascending: false });
+
+    if (ssError) {
+      console.warn('[CloudStorage] Aviso ao carregar study_sessions:', ssError.message);
+    }
+
     // Metadados complementares preservados no rotation_state JSONB
     const rotationState = cicloData?.rotation_state || {};
     const groupModes = rotationState.groupModes || {};
@@ -228,9 +239,26 @@ export async function loadStateFromCloud(userId) {
       notes: r.notes || '',
     }));
 
+    const studySessions = (studySessionsData || []).map((s) => ({
+      id: s.id,
+      assuntoId: s.assunto_id,
+      disciplinaId: s.disciplina_id,
+      sessionType: s.session_type || 'review',
+      durationMinutes: Number(s.duration_minutes || 0),
+      durationSeconds: Number(s.duration_seconds || 0),
+      rating: s.rating !== null && s.rating !== undefined ? Number(s.rating) : null,
+      questionsTotal: Number(s.questions_total || 0),
+      questionsCorrect: Number(s.questions_correct || 0),
+      errorRate: Number(s.error_rate || 0),
+      notes: s.notes || '',
+      startedAt: s.started_at,
+      completedAt: s.completed_at || s.created_at,
+    }));
+
     return {
       concursos,
       redacaoSessions,
+      studySessions,
       ciclosConfig: cicloData,
       userSettings: settingsData,
       userBackups: backupData,
@@ -461,6 +489,32 @@ export async function syncStateToCloud(user, state) {
       if (backupError) console.warn('[CloudStorage] Aviso ao salvar user_backups:', backupError.message);
     }
 
+    // 7. Sessões de Estudo & Revisão (study_sessions)
+    if (Array.isArray(state.studySessions) && state.studySessions.length > 0) {
+      const sessionsToUpsert = state.studySessions.slice(0, 500).map((s) => ({
+        id: s.id || crypto.randomUUID(),
+        user_id: userId,
+        assunto_id: s.assuntoId,
+        disciplina_id: s.disciplinaId || null,
+        session_type: s.sessionType || 'review',
+        duration_minutes: Number(s.durationMinutes || 0),
+        duration_seconds: Number(s.durationSeconds || 0),
+        rating: s.rating !== undefined && s.rating !== null ? Number(s.rating) : null,
+        questions_total: Number(s.questionsTotal || 0),
+        questions_correct: Number(s.questionsCorrect || 0),
+        error_rate: Number(s.errorRate || 0),
+        notes: s.notes || '',
+        started_at: s.startedAt ? new Date(s.startedAt).toISOString() : null,
+        completed_at: s.completedAt ? new Date(s.completedAt).toISOString() : new Date().toISOString(),
+        created_at: s.completedAt ? new Date(s.completedAt).toISOString() : new Date().toISOString(),
+      }));
+
+      const { error: sessErr } = await supabase
+        .from('study_sessions')
+        .upsert(sessionsToUpsert, { onConflict: 'id' });
+      if (sessErr) console.warn('[CloudStorage] Aviso ao salvar study_sessions:', sessErr.message);
+    }
+
     console.log('[CloudStorage] Sincronização com Supabase concluída!');
     return {
       success: true,
@@ -470,6 +524,7 @@ export async function syncStateToCloud(user, state) {
         assuntos: assuntos.length,
         fsrs: fsrsStates.length,
         redacoes: redacoes.length,
+        studySessions: (state.studySessions || []).length,
       },
     };
   } catch (err) {
@@ -515,6 +570,11 @@ export function applyCloudDataToState(cloudData, state) {
   // 2. Redações
   if (cloudData.redacaoSessions) {
     state.redacaoSessions = cloudData.redacaoSessions;
+  }
+
+  // 2.1. Sessões Individuais de Estudo (study_sessions)
+  if (Array.isArray(cloudData.studySessions)) {
+    state.studySessions = cloudData.studySessions;
   }
 
   // 3. Ciclos Config & Calendário & Erros
