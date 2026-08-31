@@ -341,20 +341,40 @@ function normalizeState(state) {
         if (!Array.isArray(sub.fsrs.history)) {
           sub.fsrs.history = [];
         }
-        // Auto-repair nextReview if missing but dueDate or lastReview exists
-        if (!sub.fsrs.nextReview && sub.fsrs.dueDate) {
-          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
-        } else if (!sub.fsrs.nextReview && sub.fsrs.lastReview) {
+
+        // 1. If subject has study sessions in studySessions, restore lastReview and stability if missing
+        if (!sub.fsrs.lastReview && Array.isArray(state.studySessions)) {
+          const sessions = state.studySessions.filter((s) => s.assuntoId === sub.id);
+          if (sessions.length > 0) {
+            const latest = sessions[0];
+            sub.fsrs.lastReview = String(latest.completedAt || todayStr).split("T")[0];
+            if (sub.fsrs.stability <= 0) {
+              sub.fsrs.stability = 2.3;
+              sub.fsrs.scheduledDays = 2;
+            }
+          }
+        }
+
+        // 2. If subject has studiedDates but no lastReview
+        if (!sub.fsrs.lastReview && sub.studiedDates && sub.studiedDates.length > 0) {
+          sub.fsrs.lastReview = String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0];
+          if (sub.fsrs.stability <= 0) {
+            sub.fsrs.stability = 2.3;
+            sub.fsrs.scheduledDays = 2;
+          }
+        }
+
+        // 3. Auto-repair nextReview if missing or if <= lastReview (due to old bug saving today's timestamp as due_date)
+        if (sub.fsrs.lastReview) {
           const lastClean = String(sub.fsrs.lastReview).split("T")[0];
-          const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
-          const nextD = new Date(lastClean + "T12:00:00");
-          nextD.setDate(nextD.getDate() + daysToAdd);
-          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
-        } else if (!sub.fsrs.nextReview && sub.studiedDates && sub.studiedDates.length > 0) {
-          const lastStudied = String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0];
-          const nextD = new Date(lastStudied + "T12:00:00");
-          nextD.setDate(nextD.getDate() + 1);
-          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+          if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
+            const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+            const nextD = new Date(lastClean + "T12:00:00");
+            nextD.setDate(nextD.getDate() + daysToAdd);
+            sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+          }
+        } else if (!sub.fsrs.nextReview && sub.fsrs.dueDate) {
+          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
         }
         if (!sub.metrics) {
           sub.metrics = {
@@ -1572,16 +1592,18 @@ export function computePapireiScores(
       let nextReviewDateStr = null;
       let nextReviewFormatted = "Novo / Não revisado";
 
-      // Auto-populate nextReview if missing but lastReview or studiedDates exists
-      if (!sub.fsrs?.nextReview) {
-        if (sub.fsrs?.dueDate) {
-          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
-        } else if (sub.fsrs?.lastReview) {
-          const lastClean = String(sub.fsrs.lastReview).split("T")[0];
+      // Auto-populate / repair nextReview if missing or if <= lastReview (due to old sync bug)
+      if (sub.fsrs?.lastReview) {
+        const lastClean = String(sub.fsrs.lastReview).split("T")[0];
+        if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
           const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
           const nextD = new Date(lastClean + "T12:00:00");
           nextD.setDate(nextD.getDate() + daysToAdd);
           sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+        }
+      } else if (!sub.fsrs?.nextReview) {
+        if (sub.fsrs?.dueDate) {
+          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
         } else if (sub.studiedDates && sub.studiedDates.length > 0) {
           const lastStudied = String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0];
           const nextD = new Date(lastStudied + "T12:00:00");
