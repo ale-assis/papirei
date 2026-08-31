@@ -2430,6 +2430,20 @@ body.modal-open {
   border-bottom: none;
 }
 
+.btn-save-name {
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-save-name.saved {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(16, 185, 129, 0.5) !important;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.25) !important;
+}
+
 /* Action buttons */
 .cycle-actions {
   display: flex;
