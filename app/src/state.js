@@ -338,6 +338,24 @@ function normalizeState(state) {
         if (!sub.fsrs) {
           sub.fsrs = createDefaultFSRSData();
         }
+        if (!Array.isArray(sub.fsrs.history)) {
+          sub.fsrs.history = [];
+        }
+        // Auto-repair nextReview if missing but dueDate or lastReview exists
+        if (!sub.fsrs.nextReview && sub.fsrs.dueDate) {
+          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
+        } else if (!sub.fsrs.nextReview && sub.fsrs.lastReview) {
+          const lastClean = String(sub.fsrs.lastReview).split("T")[0];
+          const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+          const nextD = new Date(lastClean + "T12:00:00");
+          nextD.setDate(nextD.getDate() + daysToAdd);
+          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+        } else if (!sub.fsrs.nextReview && sub.studiedDates && sub.studiedDates.length > 0) {
+          const lastStudied = String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0];
+          const nextD = new Date(lastStudied + "T12:00:00");
+          nextD.setDate(nextD.getDate() + 1);
+          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+        }
         if (!sub.metrics) {
           sub.metrics = {
             totalQuestions: 0,
@@ -1551,11 +1569,31 @@ export function computePapireiScores(
 
       // Next Review formatting and delta with complete resilience
       let daysUntilNextReview = null;
+      let nextReviewDateStr = null;
       let nextReviewFormatted = "Novo / Não revisado";
+
+      // Auto-populate nextReview if missing but lastReview or studiedDates exists
+      if (!sub.fsrs?.nextReview) {
+        if (sub.fsrs?.dueDate) {
+          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
+        } else if (sub.fsrs?.lastReview) {
+          const lastClean = String(sub.fsrs.lastReview).split("T")[0];
+          const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+          const nextD = new Date(lastClean + "T12:00:00");
+          nextD.setDate(nextD.getDate() + daysToAdd);
+          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+        } else if (sub.studiedDates && sub.studiedDates.length > 0) {
+          const lastStudied = String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0];
+          const nextD = new Date(lastStudied + "T12:00:00");
+          nextD.setDate(nextD.getDate() + 1);
+          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+        }
+      }
 
       if (sub.fsrs?.nextReview) {
         try {
           const cleanDateStr = String(sub.fsrs.nextReview).split("T")[0];
+          nextReviewDateStr = cleanDateStr;
           const nextD = new Date(cleanDateStr + "T00:00:00");
           const todayD = new Date(todayStr + "T00:00:00");
           const diff = Math.round(
@@ -1565,18 +1603,20 @@ export function computePapireiScores(
 
           const parts = cleanDateStr.split("-");
           const brDate =
-            parts.length === 3 ? `${parts[2]}/${parts[1]}` : cleanDateStr;
+            parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : cleanDateStr;
 
           if (daysUntilNextReview !== null) {
             if (daysUntilNextReview < 0) {
-              nextReviewFormatted = `Atrasado (${Math.abs(daysUntilNextReview)}d · ${brDate})`;
+              nextReviewFormatted = `${brDate} (${Math.abs(daysUntilNextReview)}d atrasado)`;
             } else if (daysUntilNextReview === 0) {
-              nextReviewFormatted = `Hoje (${brDate})`;
+              nextReviewFormatted = `${brDate} (Hoje)`;
             } else if (daysUntilNextReview === 1) {
-              nextReviewFormatted = `Amanhã (${brDate})`;
+              nextReviewFormatted = `${brDate} (Amanhã)`;
             } else {
-              nextReviewFormatted = `Em ${daysUntilNextReview}d (${brDate})`;
+              nextReviewFormatted = `${brDate} (em ${daysUntilNextReview}d)`;
             }
+          } else {
+            nextReviewFormatted = brDate;
           }
         } catch (e) {
           nextReviewFormatted = "Agendado";
@@ -1625,6 +1665,8 @@ export function computePapireiScores(
         },
         lastDate: lastDateStr,
         deltaDays,
+        nextReview: sub.fsrs?.nextReview || nextReviewDateStr || null,
+        lastReview: sub.fsrs?.lastReview || null,
         daysUntilNextReview,
         nextReviewFormatted,
         isDue,

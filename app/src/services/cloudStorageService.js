@@ -160,12 +160,17 @@ export async function loadStateFromCloud(userId) {
                   difficulty: Number(fsrs.difficulty || 0),
                   retrievability: Number(fsrs.retrievability || 1.0),
                   dueDate: fsrs.due_date,
+                  nextReview: fsrs.due_date ? String(fsrs.due_date).split('T')[0] : (sMeta.fsrs?.nextReview || null),
+                  scheduledDays: Number(sMeta.fsrs?.scheduledDays || Math.max(1, Math.round(fsrs.stability || 1))),
                   reps: Number(fsrs.reps || 0),
                   lapses: Number(fsrs.lapses || 0),
                   state: Number(fsrs.state || 0),
-                  lastReview: fsrs.last_review,
+                  lastReview: fsrs.last_review ? String(fsrs.last_review).split('T')[0] : (sMeta.fsrs?.lastReview || null),
+                  history: Array.isArray(sMeta.fsrs?.history) ? sMeta.fsrs.history : [],
                 }
-              : undefined,
+              : (sMeta.fsrs || undefined),
+            weight: sMeta.weight !== undefined ? sMeta.weight : null,
+            difficultyBaseline: sMeta.difficultyBaseline || null,
           };
         });
 
@@ -353,6 +358,9 @@ export async function syncStateToCloud(user, state) {
             studiedDates: s.studiedDates || [],
             metrics: s.metrics || null,
             tags: s.tags || [],
+            weight: s.weight !== undefined ? s.weight : null,
+            difficultyBaseline: s.difficultyBaseline || null,
+            fsrs: s.fsrs || null,
           };
 
           assuntos.push({
@@ -369,17 +377,18 @@ export async function syncStateToCloud(user, state) {
           });
 
           if (s.fsrs) {
+            const nextDateVal = s.fsrs.nextReview || s.fsrs.dueDate;
             fsrsStates.push({
               user_id: userId,
               assunto_id: s.id,
               stability: Number(s.fsrs.stability || 0),
               difficulty: Number(s.fsrs.difficulty || 0),
               retrievability: Number(s.fsrs.retrievability || 1.0),
-              due_date: s.fsrs.dueDate ? new Date(s.fsrs.dueDate).toISOString() : new Date().toISOString(),
+              due_date: nextDateVal ? (String(nextDateVal).includes('T') ? new Date(nextDateVal).toISOString() : new Date(nextDateVal + 'T12:00:00').toISOString()) : new Date().toISOString(),
               reps: Number(s.fsrs.reps || 0),
               lapses: Number(s.fsrs.lapses || 0),
               state: Number(s.fsrs.state || 0),
-              last_review: s.fsrs.lastReview ? new Date(s.fsrs.lastReview).toISOString() : null,
+              last_review: s.fsrs.lastReview ? (String(s.fsrs.lastReview).includes('T') ? new Date(s.fsrs.lastReview).toISOString() : new Date(s.fsrs.lastReview + 'T12:00:00').toISOString()) : null,
               updated_at: new Date().toISOString(),
             });
           }

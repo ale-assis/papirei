@@ -677,17 +677,19 @@ function buildBancoAssuntosScreen(
       const errorPercent = Math.round(item.difficulty * 100);
 
       let dateBadge = "";
-      if (!item.lastDate) {
-        dateBadge = `<span class="rev-date-pill rev-date-pill-new">Novo</span>`;
-      } else if (
-        item.daysUntilNextReview != null &&
-        item.daysUntilNextReview < 0
-      ) {
-        dateBadge = `<span class="rev-date-pill rev-date-pill-due">⚠️ ${item.nextReviewFormatted}</span>`;
-      } else if (item.daysUntilNextReview === 0) {
-        dateBadge = `<span class="rev-date-pill rev-date-pill-today">🔥 Hoje</span>`;
+      if (item.nextReview) {
+        const diff = item.daysUntilNextReview;
+        if (diff !== null && diff < 0) {
+          dateBadge = `<span class="rev-date-pill rev-date-pill-due">⚠️ ${item.nextReviewFormatted}</span>`;
+        } else if (diff === 0) {
+          dateBadge = `<span class="rev-date-pill rev-date-pill-today">🔥 ${item.nextReviewFormatted}</span>`;
+        } else {
+          dateBadge = `<span class="rev-date-pill rev-date-pill-future">🗓️ ${item.nextReviewFormatted}</span>`;
+        }
+      } else if (item.lastDate || (item.fsrs?.reps || 0) > 0) {
+        dateBadge = `<span class="rev-date-pill rev-date-pill-due">⚠️ Pendente de agendamento</span>`;
       } else {
-        dateBadge = `<span class="rev-date-pill rev-date-pill-future">🗓️ ${item.nextReviewFormatted}</span>`;
+        dateBadge = `<span class="rev-date-pill rev-date-pill-new">Novo / Não revisado</span>`;
       }
 
       return `
