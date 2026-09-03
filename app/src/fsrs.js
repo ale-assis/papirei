@@ -160,9 +160,15 @@ function nextShortTermStability(s, rating, w = DEFAULT_FSRS_WEIGHTS) {
 export function previewIntervals(
   fsrsData,
   requestRetention = 0.9,
+  maxInterval = 365,
   reviewDate = new Date().toISOString().slice(0, 10),
   weights = DEFAULT_FSRS_WEIGHTS,
 ) {
+  if (Array.isArray(maxInterval)) {
+    weights = maxInterval;
+    maxInterval = 365;
+  }
+  const maxI = Math.max(1, Number(maxInterval) || 365);
   const data = fsrsData ? { ...fsrsData } : createDefaultFSRSData();
   const results = {};
 
@@ -172,6 +178,7 @@ export function previewIntervals(
       rating,
       reviewDate,
       requestRetention,
+      maxI,
       weights,
     );
     results[rating] = {
@@ -193,8 +200,14 @@ export function scheduleReview(
   rating,
   reviewDate = new Date().toISOString().slice(0, 10),
   requestRetention = 0.9,
+  maxInterval = 365,
   weights = DEFAULT_FSRS_WEIGHTS,
 ) {
+  if (Array.isArray(maxInterval)) {
+    weights = maxInterval;
+    maxInterval = 365;
+  }
+  const maxI = Math.max(1, Number(maxInterval) || 365);
   const card = fsrsData
     ? { ...fsrsData, history: [...(fsrsData.history || [])] }
     : createDefaultFSRSData();
@@ -209,10 +222,11 @@ export function scheduleReview(
   const isNew = card.state === STATE.NEW || !card.lastReview;
   let newD = card.difficulty;
   let newS = card.stability;
-  let newState = card.state;
   let lapses = card.lapses || 0;
+  let newState = card.state;
 
   if (isNew) {
+    // First review
     newD = initDifficulty(rating, weights);
     newS = initStability(rating, weights);
     newState = rating === RATING.AGAIN ? STATE.LEARNING : STATE.REVIEW;
@@ -226,14 +240,14 @@ export function scheduleReview(
       if (rating === RATING.AGAIN) lapses += 1;
     }
   } else {
-    // STATE.REVIEW
+    // Review of existing card
     const r = forgettingCurve(elapsedDays, card.stability, weights);
     newD = nextDifficulty(card.difficulty, rating, weights);
 
     if (rating === RATING.AGAIN) {
+      lapses += 1;
       newS = nextForgetStability(card.difficulty, card.stability, r, weights);
       newState = STATE.RELEARNING;
-      lapses += 1;
     } else {
       newS = nextRecallStability(
         card.difficulty,
@@ -249,22 +263,25 @@ export function scheduleReview(
   // Ensure minimum stability
   newS = Math.max(newS, 0.1);
 
-  // Compute next scheduled interval
+  // Compute next scheduled interval capped at maxInterval
   let intervalDays = 1;
   if (rating === RATING.AGAIN) {
     intervalDays = 1;
   } else if (rating === RATING.HARD) {
-    intervalDays = Math.max(
-      1,
-      Math.round(nextInterval(newS, requestRetention, 3650, weights) * 0.7),
+    intervalDays = Math.min(
+      maxI,
+      Math.max(1, Math.round(nextInterval(newS, requestRetention, maxI, weights) * 0.7)),
     );
   } else if (rating === RATING.EASY) {
-    intervalDays = Math.max(
-      nextInterval(newS, requestRetention, 3650, weights) + 1,
-      2,
+    intervalDays = Math.min(
+      maxI,
+      Math.max(nextInterval(newS, requestRetention, maxI, weights) + 1, 2),
     );
   } else {
-    intervalDays = nextInterval(newS, requestRetention, 3650, weights);
+    intervalDays = Math.min(
+      maxI,
+      nextInterval(newS, requestRetention, maxI, weights),
+    );
   }
 
   // Calculate next review date string

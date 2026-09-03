@@ -21,13 +21,15 @@ import {
   batchSetSubjectsPriority,
   setSubjectPriority,
   isTodayLeiSeca,
+  DEFAULT_FSRS_WEIGHTS,
+  exportRevlogCSV,
 } from "../state.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 import { renderSidebar } from "./sidebar.js";
 
 // Internal UI state
 let currentTab = "normal"; // 'normal' | 'priority'
-let viewMode = "main"; // 'main' | 'banco'
+let viewMode = "main"; // 'main' | 'banco' | 'settings'
 let bancoSearchQuery = "";
 let bancoFilter = "all"; // 'all' | 'due' | 'future'
 let activeTimer = null;
@@ -130,7 +132,7 @@ export function renderRevisao() {
       requestRetention: 0.9,
     };
 
-    // ── ROUTE VIEW MODES: BANCO DE ASSUNTOS vs. TELA PRINCIPAL ──
+    // ── ROUTE VIEW MODES: BANCO DE ASSUNTOS vs. TELA DE CONFIGURAÇÕES vs. TELA PRINCIPAL ──
     if (viewMode === "banco") {
       container.innerHTML = buildBancoAssuntosScreen(
         currentConcurso,
@@ -139,6 +141,12 @@ export function renderRevisao() {
         todayCandidates,
         futureCandidates,
       );
+      registerGlobalHandlers();
+      return;
+    }
+
+    if (viewMode === "settings") {
+      container.innerHTML = buildFSRSSettingsScreen();
       registerGlobalHandlers();
       return;
     }
@@ -308,7 +316,7 @@ export function renderRevisao() {
             <div class="page-title" style="margin-bottom:0;">Revisão Ativa</div>
           </div>
           <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()" title="Configurações do Algoritmo FSRS">
-            ⚙️ Parâmetros & Pesos
+            ⚙️ Configurações
           </button>
         </div>
 
@@ -1304,7 +1312,7 @@ function buildBancoAssuntosScreen(
         </div>
         <div class="flex items-center gap8">
           <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()">
-            ⚙️ Parâmetros & Pesos
+            ⚙️ Configurações
           </button>
         </div>
       </div>
@@ -1713,70 +1721,210 @@ function openPriorityPickerModal() {
 }
 
 // ══════════════════════════════════════════════
-// MODAL: CONFIGURAÇÃO DE PARÂMETROS E PESOS
+// TELA DEDICADA: CONFIGURAÇÕES DO FSRS & OSÍRIS
 // ══════════════════════════════════════════════
 
-function openRevisaoConfigModal() {
+function buildFSRSSettingsScreen() {
   const cfg = S.revisaoConfig || {};
-  const slotMinutes = cfg.slotMinutes || 40;
-  const requestRetention = cfg.requestRetention || 0.9;
+  const slotMinutes = Number(cfg.slotMinutes) || 40;
+  const requestRetention = Number(cfg.requestRetention) || 0.9;
+  const maxInterval = Number(cfg.maxInterval) || 365;
+  const fsrsWeights =
+    Array.isArray(cfg.fsrsWeights) && cfg.fsrsWeights.length === 21
+      ? cfg.fsrsWeights
+      : DEFAULT_FSRS_WEIGHTS;
   const w = cfg.weights || { urgency: 0.5, difficulty: 0.3, relevance: 0.2 };
 
-  openModal(`
-    <div class="modal-title">⚙️ Configurações da Revisão & FSRS</div>
-    <div class="modal-sub">Ajuste os parâmetros matemáticos do algoritmo FSRS e do ranking Osíris</div>
+  const retPercent = Math.round(requestRetention * 100);
+  const w3Percent = Math.round((w.urgency ?? 0.5) * 100);
+  const w2Percent = Math.round((w.difficulty ?? 0.3) * 100);
+  const w1Percent = Math.round((w.relevance ?? 0.2) * 100);
+  const sumWeights = w1Percent + w2Percent + w3Percent;
 
-    <div class="form-group mb12">
-      <label class="form-label">Duração Padrão da Sessão Diária (Minutos)</label>
-      <input type="number" class="form-input" id="cfg-slot-minutes" min="10" max="180" step="5" value="${slotMinutes}">
-      <span class="form-help">Tempo padrão do cronômetro diário de revisão (ex: 40 min).</span>
-    </div>
-
-    <div class="form-group mb16">
-      <label class="form-label">Retenção Biológica Alvo FSRS</label>
-      <select class="form-input" id="cfg-retention">
-        <option value="0.80" ${requestRetention === 0.8 ? "selected" : ""}>80% (Menos revisões diárias)</option>
-        <option value="0.85" ${requestRetention === 0.85 ? "selected" : ""}>85% (Equilibrado)</option>
-        <option value="0.90" ${requestRetention === 0.9 ? "selected" : ""}>90% (Recomendado)</option>
-        <option value="0.95" ${requestRetention === 0.95 ? "selected" : ""}>95% (Alta retenção / Mais revisões)</option>
-      </select>
-      <span class="form-help">A probabilidade mínima de você se lembrar do assunto no dia do teste.</span>
-    </div>
-
-    <div class="fs13 font-semibold text-1 mb8">⚖️ Calibração de Pesos do Ranking Osíris</div>
-
-    <div class="form-group mb8">
-      <div class="flex justify-between fs12 mb4">
-        <span>Urgência Temporal & FSRS (w3):</span>
-        <strong id="val-w3">${Math.round((w.urgency ?? 0.5) * 100)}%</strong>
+  return `
+    <div class="animate-float-in rev-settings-container">
+      <!-- Top Navigation & Header -->
+      <div class="rev-banco-hero mb24" style="border-bottom:1px solid rgba(255,255,255,0.08);padding-bottom:20px;">
+        <div>
+          <button class="btn btn-sm btn-ghost mb8" onclick="window.__closeRevisaoConfig()" style="padding-left:0;color:var(--primary-text);font-weight:600;">
+            ← Voltar para Revisão Ativa
+          </button>
+          <div class="page-title" style="margin-bottom:4px;font-size:24px;">Configurações do Sistema de Revisão (FSRS e Osíris)</div>
+          <div class="page-sub" style="font-size:13.5px;color:var(--text-2);">
+            Ajuste os parâmetros matemáticos do algoritmo FSRS e da calibração multicritério do ranking de estudos.
+          </div>
+        </div>
+        <div class="flex items-center gap10 flex-wrap">
+          <button class="btn btn-sm btn-ghost" onclick="window.__resetFSRSSettings()" title="Restaurar configurações recomendadas de fábrica" style="border:1px solid rgba(239, 68, 68, 0.35);color:#fca5a5;">
+            ↺ Reset Defaults
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="window.__saveFSRSSettings()" style="box-shadow:0 4px 14px rgba(212,148,60,0.35);font-weight:700;">
+            💾 Salvar Configurações
+          </button>
+        </div>
       </div>
-      <input type="range" class="form-range" id="cfg-w3" min="10" max="80" step="5" value="${Math.round((w.urgency ?? 0.5) * 100)}"
-        oninput="document.getElementById('val-w3').innerText = this.value + '%'">
-    </div>
 
-    <div class="form-group mb8">
-      <div class="flex justify-between fs12 mb4">
-        <span>Dificuldade & Taxa de Erro (w2):</span>
-        <strong id="val-w2">${Math.round((w.difficulty ?? 0.3) * 100)}%</strong>
+      <!-- CARD 1: TARGET RETENTION -->
+      <div class="rev-settings-section">
+        <div class="rev-settings-title">
+          <span>Target Retention (Retenção Alvo)</span>
+          <span class="pill pill-primary" id="fsrs-retention-badge" style="font-size:12px;font-weight:700;">${retPercent}% Retenção</span>
+        </div>
+        <div class="rev-settings-desc">
+          À medida que o tempo passa, a chance de você se lembrar de um assunto (<strong>retrievability</strong>) cai a uma taxa dependente da dificuldade do assunto e de há quanto tempo ele foi revisado. O Papirei colocará o assunto na sua fila de prática quando calcular que a probabilidade de retenção diminuiu até essa porcentagem.
+          <br><br>
+          Uma retenção alvo menor (ex: 80%) significa que você gastará menos tempo revisando, mas esquecerá mais assuntos. Valores recomendados devem ficar entre <strong>70%</strong> e <strong>97%</strong> — valores menores fariam você despender mais tempo reaprendendo tópicos esquecidos do que o tempo economizado revisando menos, e valores superiores exigiriam um volume de revisões diárias impraticável.
+        </div>
+        <div class="rev-settings-input-group">
+          <input type="number" id="fsrs-cfg-retention" class="form-input" min="70" max="97" step="1" value="${retPercent}"
+            style="width:110px;font-size:18px;font-weight:700;text-align:center;font-family:var(--mono);"
+            oninput="window.__syncRetentionSlider(this.value)">
+          <span class="fs16 fw700 text-2">%</span>
+          <input type="range" class="form-range" id="fsrs-slider-retention" min="70" max="97" step="1" value="${retPercent}"
+            style="flex:1;max-width:340px;"
+            oninput="window.__syncRetentionInput(this.value)">
+        </div>
       </div>
-      <input type="range" class="form-range" id="cfg-w2" min="10" max="60" step="5" value="${Math.round((w.difficulty ?? 0.3) * 100)}"
-        oninput="document.getElementById('val-w2').innerText = this.value + '%'">
-    </div>
 
-    <div class="form-group">
-      <div class="flex justify-between fs12 mb4">
-        <span>Peso & Relevância no Edital (w1):</span>
-        <strong id="val-w1">${Math.round((w.relevance ?? 0.2) * 100)}%</strong>
+      <!-- CARD 2: MAXIMUM INTERVAL -->
+      <div class="rev-settings-section">
+        <div class="rev-settings-title">
+          <span>Maximum Interval (Intervalo Máximo)</span>
+          <span class="pill pill-pending" style="font-size:12px;font-weight:700;" id="fsrs-max-interval-badge">${maxInterval} dias</span>
+        </div>
+        <div class="rev-settings-desc">
+          Se o intervalo calculado pelo FSRS para um assunto exceder este número de dias, ele será limitado a esse valor teto. Por exemplo, se você inserir <strong>365</strong>, todo assunto será revisado pelo menos uma vez por ano. Se você inserir <strong>45</strong>, nenhuma matéria ficará mais de 45 dias sem reciclagem ativa.
+          <br><br>
+          <em>Dica:</em> Quanto maior for a taxa de retenção desejada, mais repetições e estabilidade serão necessárias para que um assunto alcance o intervalo máximo configurado.
+        </div>
+        <div class="rev-settings-input-group">
+          <input type="number" id="fsrs-cfg-max-interval" class="form-input" min="1" max="3650" step="1" value="${maxInterval}"
+            style="width:130px;font-size:18px;font-weight:700;text-align:center;font-family:var(--mono);"
+            oninput="document.getElementById('fsrs-max-interval-badge').innerText = (this.value || 365) + ' dias'">
+          <span class="fs14 fw600 text-2">dias (days)</span>
+        </div>
       </div>
-      <input type="range" class="form-range" id="cfg-w1" min="5" max="60" step="5" value="${Math.round((w.relevance ?? 0.2) * 100)}"
-        oninput="document.getElementById('val-w1').innerText = this.value + '%'">
-    </div>
 
-    <div class="modal-actions">
-      <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
-      <button class="btn btn-primary" onclick="window.__saveRevisaoConfig()">Salvar Configurações</button>
+      <!-- CARD 3: FSRS PARAMETER WEIGHTS & OPTIMIZATION -->
+      <div class="rev-settings-section">
+        <div class="rev-settings-title">
+          <span>Weights (Pesos Matemáticos do FSRS v5)</span>
+          <span class="pill pill-done" style="font-size:11.5px;font-weight:700;" id="fsrs-weights-badge">21 Coeficientes DSR</span>
+        </div>
+        <div class="rev-settings-desc">
+          Estes parâmetros controlam quanto tempo o FSRS aguarda antes de mostrar os assuntos novamente. Eles governam a curva de estabilidade inicial, o decaimento exponencial da memória, a resposta da dificuldade ($D$) e a recuperação após falhas. Eles não precisam ser editados manualmente.
+          <br><br>
+          Deixe no padrão para usar os coeficientes calibrados oficialmente para o FSRS.
+        </div>
+        <textarea id="fsrs-cfg-weights" class="rev-settings-mono-box" rows="3" spellcheck="false"
+          oninput="window.__validateFSRSWeights(this.value)">${JSON.stringify(fsrsWeights)}</textarea>
+        <div class="flex items-center justify-between mt12 gap10 flex-wrap">
+          <div id="fsrs-weights-status" class="fs12 fw600" style="color:#6ee7b7;">
+            ✅ Pesos FSRS Válidos (21 parâmetros)
+          </div>
+          <div class="flex items-center gap8 flex-wrap">
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetFSRSWeights()" style="border:1px solid var(--border);">
+              ↺ Restaurar Padrões FSRS
+            </button>
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__downloadRevlogCSV()" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border:1px solid rgba(16,185,129,0.3);font-weight:600;">
+              📥 Download revlog.csv
+            </button>
+            <button type="button" class="btn btn-xs btn-ghost" style="opacity:0.6;cursor:not-allowed;" title="A arquitetura já exporta seus logs para calibração. A otimização nativa in-app será habilitada futuramente.">
+              ⚡ Otimizar Pesos (Em breve)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 4: OSÍRIS MULTI-CRITERIA CALIBRATION -->
+      <div class="rev-settings-section">
+        <div class="rev-settings-title">
+          <span>Calibração de Pesos do Ranking Osíris</span>
+          <span class="pill ${sumWeights === 100 ? 'pill-primary' : 'pill-alert'}" id="val-weights-sum" style="font-size:11.5px;font-weight:700;">
+            Soma: ${sumWeights}% ${sumWeights === 100 ? '(Balanceado)' : '(Atenção: totalize 100%)'}
+          </span>
+        </div>
+        <div class="rev-settings-desc">
+          O Osíris pondera o risco biológico de esquecimento FSRS ($w_3$) com o seu ponto fraco em questões ($w_2$) e os pesos estratégicos de edital ($w_1$) para compor a prioridade final da fila diária.
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:20px;margin-top:16px;">
+          <!-- w3: Urgência FSRS -->
+          <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-lg);padding:16px 20px;">
+            <div class="flex items-center justify-between mb6">
+              <span class="fs13 fw700 text-1">⚡ Urgência Temporal & FSRS (w3)</span>
+              <strong id="val-w3" class="fs14 font-mono text-primary">${w3Percent}%</strong>
+            </div>
+            <input type="range" class="form-range" id="cfg-w3" min="10" max="80" step="5" value="${w3Percent}"
+              oninput="document.getElementById('val-w3').innerText = this.value + '%'; window.__updateWeightsSum();">
+            <span class="fs11 text-3 block mt6">Probabilidade de esquecimento calculada pelo FSRS.</span>
+          </div>
+
+          <!-- w2: Dificuldade & Erro -->
+          <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-lg);padding:16px 20px;">
+            <div class="flex items-center justify-between mb6">
+              <span class="fs13 fw700 text-1">🎯 Dificuldade & Taxa de Erro (w2)</span>
+              <strong id="val-w2" class="fs14 font-mono text-primary">${w2Percent}%</strong>
+            </div>
+            <input type="range" class="form-range" id="cfg-w2" min="10" max="60" step="5" value="${w2Percent}"
+              oninput="document.getElementById('val-w2').innerText = this.value + '%'; window.__updateWeightsSum();">
+            <span class="fs11 text-3 block mt6">Histórico real de erros e pontos fracos em questões.</span>
+          </div>
+
+          <!-- w1: Relevância de Edital -->
+          <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-lg);padding:16px 20px;">
+            <div class="flex items-center justify-between mb6">
+              <span class="fs13 fw700 text-1">⚖️ Peso no Edital / Banca (w1)</span>
+              <strong id="val-w1" class="fs14 font-mono text-primary">${w1Percent}%</strong>
+            </div>
+            <input type="range" class="form-range" id="cfg-w1" min="5" max="60" step="5" value="${w1Percent}"
+              oninput="document.getElementById('val-w1').innerText = this.value + '%'; window.__updateWeightsSum();">
+            <span class="fs11 text-3 block mt6">Pontuação estimada da matéria e critérios eliminatórios.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 5: CRONÔMETRO DE SESSÃO -->
+      <div class="rev-settings-section">
+        <div class="rev-settings-title">
+          <span>Duração Padrão da Sessão Diária (Minutos)</span>
+        </div>
+        <div class="rev-settings-desc">
+          Tempo padrão pré-carregado no cronômetro da ficha de revisão ao iniciar uma sessão de estudo.
+        </div>
+        <div class="rev-settings-input-group">
+          <input type="number" class="form-input" id="cfg-slot-minutes" min="10" max="180" step="5" value="${slotMinutes}"
+            style="width:110px;font-size:18px;font-weight:700;text-align:center;font-family:var(--mono);">
+          <span class="fs14 fw600 text-2">minutos</span>
+        </div>
+      </div>
+
+      <!-- CARD 6: RESET DEFAULTS -->
+      <div class="rev-settings-section" style="border-color:rgba(239,68,68,0.25);background:rgba(239,68,68,0.03);">
+        <div class="rev-settings-title" style="color:#fca5a5;">
+          <span>Scheduler Reset and Deletion (Restaurar Padrões)</span>
+        </div>
+        <div class="rev-settings-desc">
+          Restaurar o agendador redefine a retenção biológica para 90%, o intervalo máximo para 365 dias, restaura os 21 coeficientes matemáticos padrão do FSRS e os pesos balanceados do Osíris.
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" onclick="window.__resetFSRSSettings()" style="color:#fca5a5;border:1px solid rgba(239,68,68,0.4);font-weight:600;">
+          ↺ Restaurar Todos os Padrões
+        </button>
+      </div>
+
+      <!-- STICKY BOTTOM BAR -->
+      <div class="rev-settings-bottom-bar animate-scale-in">
+        <button class="btn btn-ghost" onclick="window.__closeRevisaoConfig()" style="font-weight:600;">
+          ← Voltar
+        </button>
+        <div class="flex items-center gap12">
+          <button class="btn btn-primary" onclick="window.__saveFSRSSettings()" style="padding:10px 28px;font-size:14px;font-weight:700;box-shadow:0 4px 16px rgba(212,148,60,0.4);">
+            💾 Salvar Configurações
+          </button>
+        </div>
+      </div>
     </div>
-  `);
+  `;
 }
 
 // ══════════════════════════════════════════════
@@ -1881,15 +2029,136 @@ function registerGlobalHandlers() {
     renderSidebar();
   };
 
-  window.__openRevisaoConfigModal = () => {
-    openRevisaoConfigModal();
+  window.__openRevisaoConfig = () => {
+    viewMode = "settings";
+    renderRevisao();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  window.__saveRevisaoConfig = () => {
+  window.__openRevisaoConfigModal = () => {
+    window.__openRevisaoConfig();
+  };
+
+  window.__closeRevisaoConfig = () => {
+    viewMode = "main";
+    renderRevisao();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  window.__syncRetentionSlider = (val) => {
+    const num = Math.min(97, Math.max(70, parseInt(val, 10) || 90));
+    const slider = document.getElementById("fsrs-slider-retention");
+    const badge = document.getElementById("fsrs-retention-badge");
+    if (slider) slider.value = num;
+    if (badge) badge.innerText = `${num}% Retenção`;
+  };
+
+  window.__syncRetentionInput = (val) => {
+    const num = Math.min(97, Math.max(70, parseInt(val, 10) || 90));
+    const input = document.getElementById("fsrs-cfg-retention");
+    const badge = document.getElementById("fsrs-retention-badge");
+    if (input) input.value = num;
+    if (badge) badge.innerText = `${num}% Retenção`;
+  };
+
+  window.__validateFSRSWeights = (raw) => {
+    const statusEl = document.getElementById("fsrs-weights-status");
+    const badgeEl = document.getElementById("fsrs-weights-badge");
+    if (!statusEl) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (
+        Array.isArray(parsed) &&
+        parsed.length === 21 &&
+        parsed.every((n) => typeof n === "number" && !isNaN(n))
+      ) {
+        statusEl.innerHTML = `<span style="color:#6ee7b7;">✅ Pesos FSRS Válidos (21 parâmetros)</span>`;
+        if (badgeEl) badgeEl.className = "pill pill-done";
+      } else {
+        statusEl.innerHTML = `<span style="color:#fca5a5;">⚠️ Array deve conter exatamente 21 números</span>`;
+        if (badgeEl) badgeEl.className = "pill pill-alert";
+      }
+    } catch (e) {
+      statusEl.innerHTML = `<span style="color:#fca5a5;">❌ Formato JSON inválido</span>`;
+      if (badgeEl) badgeEl.className = "pill pill-alert";
+    }
+  };
+
+  window.__resetFSRSWeights = () => {
+    const box = document.getElementById("fsrs-cfg-weights");
+    if (box) {
+      box.value = JSON.stringify(DEFAULT_FSRS_WEIGHTS);
+      window.__validateFSRSWeights(box.value);
+      toast("Pesos FSRS restaurados para o padrão oficial.");
+    }
+  };
+
+  window.__downloadRevlogCSV = () => {
+    try {
+      exportRevlogCSV();
+      toast("Download do revlog.csv gerado com sucesso!");
+    } catch (e) {
+      console.error(e);
+      toast("Erro ao gerar revlog.csv", "error");
+    }
+  };
+
+  window.__updateWeightsSum = () => {
+    const w3 = parseInt(document.getElementById("cfg-w3")?.value, 10) || 50;
+    const w2 = parseInt(document.getElementById("cfg-w2")?.value, 10) || 30;
+    const w1 = parseInt(document.getElementById("cfg-w1")?.value, 10) || 20;
+    const sum = w1 + w2 + w3;
+    const sumEl = document.getElementById("val-weights-sum");
+    if (sumEl) {
+      if (sum === 100) {
+        sumEl.className = "pill pill-primary";
+        sumEl.innerText = `Soma: 100% (Balanceado)`;
+      } else {
+        sumEl.className = "pill pill-alert";
+        sumEl.innerText = `Soma: ${sum}% (Atenção: totalize 100%)`;
+      }
+    }
+  };
+
+  window.__saveFSRSSettings = () => {
     const slotMinutes =
       parseInt(document.getElementById("cfg-slot-minutes")?.value, 10) || 40;
-    const requestRetention =
-      parseFloat(document.getElementById("cfg-retention")?.value) || 0.9;
+    const retInput =
+      parseInt(document.getElementById("fsrs-cfg-retention")?.value, 10) || 90;
+    const clampedRet = Math.min(97, Math.max(70, retInput));
+    const requestRetention = parseFloat((clampedRet / 100).toFixed(2));
+
+    const maxIntervalInput =
+      parseInt(document.getElementById("fsrs-cfg-max-interval")?.value, 10) || 365;
+    const maxInterval = Math.max(1, Math.min(3650, maxIntervalInput));
+
+    // Parse FSRS weights textarea
+    let fsrsWeights = [...DEFAULT_FSRS_WEIGHTS];
+    const weightsRaw = document.getElementById("fsrs-cfg-weights")?.value?.trim();
+    if (weightsRaw) {
+      try {
+        const parsed = JSON.parse(weightsRaw);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length === 21 &&
+          parsed.every((n) => typeof n === "number" && !isNaN(n))
+        ) {
+          fsrsWeights = parsed;
+        } else {
+          toast(
+            "Atenção: Os pesos FSRS devem conter exatamente 21 números. Mantido padrão.",
+            "warning",
+          );
+        }
+      } catch (e) {
+        toast(
+          "Erro ao processar JSON dos pesos FSRS. Verifique o formato.",
+          "error",
+        );
+        return;
+      }
+    }
+
     const w3 =
       (parseInt(document.getElementById("cfg-w3")?.value, 10) || 50) / 100;
     const w2 =
@@ -1900,12 +2169,42 @@ function registerGlobalHandlers() {
     if (!S.revisaoConfig) S.revisaoConfig = {};
     S.revisaoConfig.slotMinutes = slotMinutes;
     S.revisaoConfig.requestRetention = requestRetention;
+    S.revisaoConfig.maxInterval = maxInterval;
+    S.revisaoConfig.fsrsWeights = fsrsWeights;
     S.revisaoConfig.weights = { urgency: w3, difficulty: w2, relevance: w1 };
 
     persist();
-    closeModal();
+    toast("Configurações do FSRS e Osíris salvas com sucesso!");
+    viewMode = "main";
     renderRevisao();
-    toast("Configurações de revisão salvas com sucesso!");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  window.__resetFSRSSettings = () => {
+    confirmDialog(
+      "Restaurar Padrões Globais",
+      "Deseja restaurar todas as configurações de retenção (90%), intervalo máximo (365d), coeficientes FSRS e pesos do Osíris para os valores recomendados de fábrica?",
+      () => {
+        if (!S.revisaoConfig) S.revisaoConfig = {};
+        S.revisaoConfig.slotMinutes = 40;
+        S.revisaoConfig.requestRetention = 0.9;
+        S.revisaoConfig.maxInterval = 365;
+        S.revisaoConfig.fsrsWeights = [...DEFAULT_FSRS_WEIGHTS];
+        S.revisaoConfig.weights = {
+          urgency: 0.5,
+          difficulty: 0.3,
+          relevance: 0.2,
+        };
+
+        persist();
+        toast("Configurações restauradas para os padrões recomendados!");
+        renderRevisao();
+      },
+    );
+  };
+
+  window.__saveRevisaoConfig = () => {
+    window.__saveFSRSSettings();
   };
 
   window.__openExecuteReviewModal = (concId, discId, subId) => {

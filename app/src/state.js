@@ -8,13 +8,14 @@ import {
   scheduleReview,
   previewIntervals,
   forgettingCurve,
+  DEFAULT_FSRS_WEIGHTS,
   RATING,
   STATE,
 } from "./fsrs.js";
 import { getCurrentUser } from "./services/authService.js";
 import { debouncedSyncToCloud, syncStateToCloud } from "./services/cloudStorageService.js";
 
-export { RATING, STATE, previewIntervals, forgettingCurve };
+export { RATING, STATE, previewIntervals, forgettingCurve, DEFAULT_FSRS_WEIGHTS };
 
 const STORAGE_KEY = "papirei_v1";
 const OLD_STORAGE_KEY = "cronos_v1";
@@ -57,6 +58,8 @@ function createDefaultState() {
       allowExtend: true, // Possibilidade de estender para um 2º assunto
       maxDaysPerDiscipline: 7, // Limite máximo de dias em uma disciplina / molho (ex: 7 ou 15)
       requestRetention: 0.9, // Retenção biológica alvo FSRS (ex: 0.90)
+      maxInterval: 365, // Teto máximo de espaçamento FSRS em dias (ex: 365)
+      fsrsWeights: [...DEFAULT_FSRS_WEIGHTS], // 21 parâmetros matemáticos FSRS
       selectedConcursoId: null, // Filtro de concurso para recomendação (null = automático/ativo)
       weights: {
         urgency: 0.5, // w3: Risco de esquecimento / FSRS
@@ -319,6 +322,12 @@ function normalizeState(state) {
       state.revisaoConfig.filterTemperatures = {
         ...def.revisaoConfig.filterTemperatures,
       };
+    if (typeof state.revisaoConfig.maxInterval !== "number" || state.revisaoConfig.maxInterval <= 0) {
+      state.revisaoConfig.maxInterval = 365;
+    }
+    if (!Array.isArray(state.revisaoConfig.fsrsWeights) || state.revisaoConfig.fsrsWeights.length !== 21) {
+      state.revisaoConfig.fsrsWeights = [...DEFAULT_FSRS_WEIGHTS];
+    }
   }
 
   if (!Array.isArray(state.studySessions)) {
@@ -2172,9 +2181,18 @@ export function recordSubjectReview(
   if (!subject) return { success: false, message: "Assunto não encontrado" };
 
   const reqRet = S.revisaoConfig?.requestRetention || 0.9;
+  const maxInterval = S.revisaoConfig?.maxInterval || 365;
+  const fsrsWeights = S.revisaoConfig?.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
 
   // Run FSRS scheduling
-  subject.fsrs = scheduleReview(subject.fsrs, rating, todayStr, reqRet);
+  subject.fsrs = scheduleReview(
+    subject.fsrs,
+    rating,
+    todayStr,
+    reqRet,
+    maxInterval,
+    fsrsWeights,
+  );
   subject.tipo = "revisao";
 
   // Update question metrics if provided
@@ -2559,3 +2577,65 @@ export function setSubjectTags(concId, discId, subId, tags = []) {
   sub.tags = Array.from(new Set(tags.map((t) => t.trim()).filter(Boolean)));
   persist();
 }
+
+/**
+ * Exporta os logs de revisão (study_sessions) em formato CSV padronizado (revlog.csv)
+ * Preparado para calibração e treinamento de pesos FSRS
+ */
+export function exportRevlogCSV() {
+  const headers = [
+    "card_id",
+    "subject_name",
+    "discipline_name",
+    "review_time",
+    "review_rating",
+    "session_type",
+    "duration_minutes",
+    "questions_total",
+    "questions_correct",
+    "error_rate",
+  ];
+
+  const subjectsMap = new Map();
+  (S.concursos || []).forEach((c) => {
+    (c.disciplines || []).forEach((d) => {
+      (d.subjects || []).forEach((s) => {
+        subjectsMap.set(s.id, { name: s.name, discName: d.name });
+      });
+    });
+  });
+
+  const rows = [];
+  const sessions = Array.isArray(S.studySessions) ? S.studySessions : [];
+
+  sessions.forEach((session) => {
+    const sub = subjectsMap.get(session.assuntoId) || {
+      name: "Assunto",
+      discName: "Disciplina",
+    };
+    rows.push([
+      session.assuntoId || "",
+      `"${String(sub.name || "").replace(/"/g, '""')}"`,
+      `"${String(sub.discName || "").replace(/"/g, '""')}"`,
+      session.completedAt || "",
+      session.rating || 3,
+      session.sessionType || "review",
+      session.durationMinutes || 0,
+      session.questionsTotal || 0,
+      session.questionsCorrect || 0,
+      session.errorRate || 0,
+    ]);
+  });
+
+  const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `papirei_revlog_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
