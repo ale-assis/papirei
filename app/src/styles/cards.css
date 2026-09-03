@@ -299,6 +299,30 @@
   color: var(--red-text);
   border-color: var(--red-border);
 }
+.pill-novo {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+}
+.pill-em-revisao {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+}
+.pill-atrasado {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+}
 
 /* ── Progress bar ── */
 .progress-wrap {
@@ -1658,6 +1682,12 @@ body.modal-open {
   min-width: 80px;
   text-align: center;
   flex-shrink: 0;
+}
+
+.rev-queue-type-metric {
+  min-width: 86px;
+  align-items: center;
+  justify-content: center;
 }
 
 .rev-queue-temp-metric {
@@ -4633,3 +4663,435 @@ body.modal-open {
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
   }
 }
+
+/* ═══════════════════════════════════════════════
+   PAPIREI — Painel Resumido Anki & Abas da Fila
+   ═══════════════════════════════════════════════ */
+
+/* Abas de Navegação da Fila (Resumo vs Tabela) */
+.rev-queue-nav-tabs {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius-full, 9999px);
+  padding: 3px;
+  gap: 3px;
+}
+
+.rev-queue-tab-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-2, #94a3b8);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 13px;
+  border-radius: var(--radius-full, 9999px);
+  cursor: pointer;
+  transition: all 0.15s var(--ease, ease);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.rev-queue-tab-btn:hover {
+  color: var(--text, #f8fafc);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.rev-queue-tab-btn.active {
+  background: var(--primary, #d4943c);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  font-weight: 700;
+}
+
+/* Grid de Cards de Estatísticas Anki */
+.rev-anki-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding: 16px 20px 14px 20px;
+}
+
+@media (max-width: 768px) {
+  .rev-anki-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rev-anki-card {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md, 12px);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: all 0.18s var(--ease, ease);
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+}
+
+.rev-anki-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.rev-anki-card-novo {
+  border-left: 4px solid #3b82f6;
+}
+.rev-anki-card-novo:hover {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.07);
+}
+
+.rev-anki-card-due {
+  border-left: 4px solid #10b981;
+}
+.rev-anki-card-due:hover {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.07);
+}
+
+.rev-anki-card-delayed {
+  border-left: 4px solid #ef4444;
+}
+.rev-anki-card-delayed:hover {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.07);
+}
+
+.rev-anki-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.rev-anki-card-count {
+  font-size: 26px;
+  font-weight: 800;
+  font-family: var(--mono, monospace);
+  line-height: 1;
+}
+.rev-anki-card-count.novo { color: #60a5fa; }
+.rev-anki-card-count.due { color: #34d399; }
+.rev-anki-card-count.delayed { color: #f87171; }
+
+.rev-anki-card-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill, 9999px);
+  letter-spacing: 0.02em;
+}
+.rev-anki-card-badge.novo {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+.rev-anki-card-badge.due {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.rev-anki-card-badge.delayed {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.rev-anki-card-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text, #f8fafc);
+  margin-top: 4px;
+}
+
+.rev-anki-card-sub {
+  font-size: 11.5px;
+  color: var(--text-3, #94a3b8);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+/* Tabela de Decks por Disciplina (Estilo Anki) */
+.rev-anki-deck-section {
+  padding: 0 20px 16px 20px;
+}
+
+.rev-anki-deck-container {
+  background: rgba(255, 255, 255, 0.018);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius-md, 12px);
+  overflow: hidden;
+}
+
+.rev-anki-deck-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.rev-anki-deck-table th {
+  padding: 10px 16px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3, #94a3b8);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  text-align: right;
+}
+
+.rev-anki-deck-table th:first-child {
+  text-align: left;
+}
+
+.rev-anki-deck-table td {
+  padding: 11px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  text-align: right;
+  font-family: var(--mono, monospace);
+  font-size: 13.5px;
+}
+
+.rev-anki-deck-table td:first-child {
+  text-align: left;
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--text, #f8fafc);
+}
+
+.rev-anki-deck-row {
+  transition: background 0.12s var(--ease, ease);
+}
+
+.rev-anki-deck-row:hover td {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.rev-anki-deck-row.deck-row-total td {
+  font-weight: 800;
+  border-top: 2px solid rgba(255, 255, 255, 0.09);
+  border-bottom: none;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 13.5px;
+}
+
+.anki-num-new {
+  color: #60a5fa;
+  font-weight: 700;
+}
+
+.anki-num-delayed {
+  color: #f87171;
+  font-weight: 700;
+}
+
+.anki-num-due {
+  color: #34d399;
+  font-weight: 700;
+}
+
+.anki-num-zero {
+  color: var(--text-3, #64748b);
+  opacity: 0.45;
+  font-weight: 400;
+}
+
+.rev-deck-toggle-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-2, #94a3b8);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-right: 6px;
+  transition: all 0.15s ease;
+}
+.rev-deck-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #f8fafc);
+}
+
+/* Barra de Ação da Expansão */
+.rev-anki-expand-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.015);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rev-anki-expand-btn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text, #f8fafc);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-full, 9999px);
+  padding: 6px 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.rev-anki-expand-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+/* Seções de Categorias Expandidas */
+.rev-anki-categories-wrapper {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.rev-anki-cat-block {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.rev-anki-cat-block:last-child {
+  border-bottom: none;
+}
+
+.rev-anki-cat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 20px;
+  background: rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.rev-anki-cat-header:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.rev-anki-cat-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #f8fafc);
+}
+
+.rev-anki-cat-arrow {
+  color: var(--text-3, #94a3b8);
+  font-size: 11px;
+  transition: transform 0.2s ease;
+}
+
+.rev-anki-cat-arrow.open {
+  transform: rotate(180deg);
+}
+
+.rev-anki-cat-items {
+  display: flex;
+  flex-direction: column;
+}
+
+.anki-cat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.anki-cat-dot.dot-delayed {
+  background: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.45);
+}
+.anki-cat-dot.dot-due {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.45);
+}
+.anki-cat-dot.dot-novo {
+  background: #3b82f6;
+  box-shadow: 0 0 6px rgba(59, 130, 246, 0.45);
+}
+
+/* ── Hero Concluded Card (Revisão Concluída) ── */
+.rev-hero-card-concluded {
+  background:
+    linear-gradient(
+      145deg,
+      rgba(16, 185, 129, 0.08) 0%,
+      rgba(6, 78, 59, 0.09) 50%,
+      rgba(15, 23, 42, 0.6) 100%
+    ),
+    var(--card);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  box-shadow: 0 8px 32px rgba(16, 185, 129, 0.12);
+}
+
+.rev-hero-card-concluded:hover {
+  border-color: rgba(16, 185, 129, 0.55);
+  box-shadow: 0 12px 36px rgba(16, 185, 129, 0.18);
+}
+
+.rev-hero-banner-concluded {
+  background: rgba(16, 185, 129, 0.14);
+  border-bottom: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.rev-hero-tag-concluded {
+  color: #34d399;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+}
+
+.rev-score-badge-concluded {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #a7f3d0;
+  font-weight: 600;
+}
+
+.rev-hero-hook-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-2, #94a3b8);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: var(--radius-full, 9999px);
+  cursor: pointer;
+  transition: all 0.2s var(--ease, ease);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.rev-hero-hook-btn strong {
+  color: var(--text, #f8fafc);
+  transition: color 0.15s ease;
+}
+
+.rev-hero-hook-btn:hover {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+  transform: translateX(2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.rev-hero-hook-btn:hover strong {
+  color: #38bdf8;
+}
+
+

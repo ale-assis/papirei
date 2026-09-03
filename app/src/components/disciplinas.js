@@ -19,6 +19,7 @@ import {
   getBlocksContainingDiscipline,
   isGroupDisciplineFinished,
   toggleGroupDisciplineFinished,
+  toggleSubjectFinishedState,
   markSubjectStudied,
   unmarkSubjectStudied,
   getAllTags,
@@ -1230,23 +1231,23 @@ function registerSubjectHandlers() {
   };
 
   window.__discToggleSubjectFinished = (concId, discId, subId) => {
-    const conc = getConcursoById(concId);
-    if (!conc) return;
-    const disc = conc.disciplines.find((d) => d.id === discId);
-    if (!disc) return;
-    const sub = disc.subjects.find((s) => s.id === subId);
-    if (!sub) return;
+    const res = toggleSubjectFinishedState(concId, discId, subId);
+    if (!res || !res.success) return;
 
-    sub.finished = !sub.finished;
-    if (sub.finished) {
-      sub.finishedAt = new Date().toISOString();
-      toast(`"${sub.name || "Assunto"}" finalizado!`);
+    if (res.isFinished) {
+      if (res.hasChildren) {
+        toast(`"${res.subjectName || "Assunto"}" e seus subtópicos finalizados e adicionados à fila de revisão! 🧠`);
+      } else {
+        toast(`"${res.subjectName || (res.isSubtopic ? "Subtópico" : "Assunto")}" finalizado e adicionado à fila de revisão! 🧠`);
+      }
     } else {
-      delete sub.finishedAt;
-      toast("Finalização desmarcada");
+      if (res.hasChildren) {
+        toast("Finalização desmarcada — subtópicos removidos da fila de revisão");
+      } else {
+        toast("Finalização desmarcada — removido da fila de revisão");
+      }
     }
 
-    persist();
     renderDisciplinas();
   };
 

@@ -39,6 +39,12 @@ let modalSavedQuestionStats = null;
 let showSecondRecommendation = false;
 let currentReviewSnapshot = null;
 
+// Queue sub-tabs & Anki summary state (both normal and priority queues)
+let queueSubTabMap = { normal: "resumo", priority: "resumo" };
+let queueSummaryExpanded = false;
+let expandedCategories = { atrasados: true, devidos: true, novos: true };
+let expandedDeckDisciplines = new Set();
+
 const TEMP_LABELS = { hot: "🔥 Quente", warm: "🟡 Morna", cold: "🔵 Fria" };
 
 // ══════════════════════════════════════════════
@@ -121,7 +127,6 @@ export function renderRevisao() {
     const allCandidates = recommendations.all || [];
     const cfg = S.revisaoConfig || {
       slotMinutes: 40,
-      maxDaysPerDiscipline: 7,
       requestRetention: 0.9,
     };
 
@@ -177,13 +182,24 @@ export function renderRevisao() {
       `;
     }
 
+    // Total priority subjects configured by user (whether finished or not)
+    let totalPriorityConfigured = 0;
+    (currentConcurso.disciplines || []).forEach((d) => {
+      const subjects = d.subjects || [];
+      const parentIds = new Set(subjects.map((s) => s.parentId).filter(Boolean));
+      subjects.forEach((s) => {
+        if (!parentIds.has(s.id) && s.isPriority) totalPriorityConfigured++;
+      });
+    });
+    const pendingPriorityCount = Math.max(0, totalPriorityConfigured - counts.priority);
+
     // Priority tab management header
     let priorityTabHeaderHTML = "";
     if (currentTab === "priority") {
       priorityTabHeaderHTML = `
         <div class="flex items-center justify-between mb16 flex-wrap gap10">
           <div class="fs13 text-2">
-            ⭐ <strong>Fila Prioritária:</strong> Assuntos com acompanhamento destacado (${counts.priority} selecionado${counts.priority !== 1 ? "s" : ""})
+            ⭐ <strong>Fila Prioritária:</strong> ${counts.priority} assunto${counts.priority !== 1 ? "s" : ""} ativo${counts.priority !== 1 ? "s" : ""} na fila${pendingPriorityCount > 0 ? ` <span class="fs12 text-3">(${pendingPriorityCount} aguardando finalização no grupo)</span>` : ""}
           </div>
           <button class="btn btn-sm btn-primary" onclick="window.__openPriorityPickerModal()">
             ⚙️ Gerenciar Assuntos Prioritários
@@ -195,32 +211,87 @@ export function renderRevisao() {
     // Content body per tab
     let bodyContentHTML = "";
     if (currentTab === "priority" && counts.priority === 0) {
-      bodyContentHTML = `
-        <div class="card mb20">
-          <div class="card-body" style="text-align:center;padding:44px 20px;">
-            <div style="font-size:44px;margin-bottom:12px;">⭐</div>
-            <h3 style="font-size:18px;font-weight:700;color:var(--text);margin-bottom:6px;">Nenhum assunto na Fila Prioritária</h3>
-            <p style="font-size:13px;color:var(--text-2);max-width:440px;margin:0 auto 20px;">
-              Selecione assuntos de qualquer disciplina deste grupo para serem acompanhados com destaque e prioridade pelo algoritmo FSRS e Osíris.
-            </p>
-            <button class="btn btn-primary" onclick="window.__openPriorityPickerModal()">
-              ⭐ Selecionar Assuntos Prioritários
-            </button>
+      if (pendingPriorityCount > 0) {
+        bodyContentHTML = `
+          <div class="card mb20">
+            <div class="card-body" style="text-align:center;padding:44px 20px;">
+              <div style="font-size:44px;margin-bottom:12px;">⏳</div>
+              <h3 style="font-size:18px;font-weight:700;color:var(--text);margin-bottom:6px;">Assuntos Prioritários aguardando finalização</h3>
+              <p style="font-size:13px;color:var(--text-2);max-width:480px;margin:0 auto 20px;line-height:1.5;">
+                Você possui <strong>${pendingPriorityCount} assunto${pendingPriorityCount !== 1 ? "s" : ""}</strong> marcado${pendingPriorityCount !== 1 ? "s" : ""} como prioritário${pendingPriorityCount !== 1 ? "s" : ""} na janela de gerenciamento que ainda está${pendingPriorityCount !== 1 ? "o" : ""} em andamento. Para que entrem na fila de revisão ativa, marque-os como <strong>Finalizar</strong> no Grupo.
+              </p>
+              <div class="flex items-center justify-center gap10 flex-wrap">
+                <button class="btn btn-primary" onclick="window.__nav('disciplinas')">
+                  📁 Ir para Grupos / Disciplinas
+                </button>
+                <button class="btn btn-ghost" onclick="window.__openPriorityPickerModal()">
+                  ⚙️ Gerenciar Assuntos Prioritários
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      } else {
+        bodyContentHTML = `
+          <div class="card mb20">
+            <div class="card-body" style="text-align:center;padding:44px 20px;">
+              <div style="font-size:44px;margin-bottom:12px;">⭐</div>
+              <h3 style="font-size:18px;font-weight:700;color:var(--text);margin-bottom:6px;">Nenhum assunto na Fila Prioritária</h3>
+              <p style="font-size:13px;color:var(--text-2);max-width:440px;margin:0 auto 20px;">
+                Selecione assuntos de qualquer disciplina deste grupo para serem acompanhados com destaque e prioridade pelo algoritmo FSRS e Osíris.
+              </p>
+              <button class="btn btn-primary" onclick="window.__openPriorityPickerModal()">
+                ⭐ Selecionar Assuntos Prioritários
+              </button>
+            </div>
+          </div>
+        `;
+      }
     } else if (allCandidates.length === 0) {
-      bodyContentHTML = `
-        <div class="card mb20">
-          <div class="card-body" style="text-align:center;padding:40px 20px;">
-            <div style="font-size:36px;margin-bottom:10px;">✓</div>
-            <h3 style="font-size:16px;font-weight:600;color:var(--text);margin-bottom:4px;">Nenhum assunto cadastrado nesta fila</h3>
-            <p style="font-size:13px;color:var(--text-2);">Todos os assuntos estão cadastrados ou distribuídos na outra fila.</p>
+      const isPriority = currentTab === "priority";
+      const totalFinished = counts.total;
+
+      if (totalFinished === 0) {
+        bodyContentHTML = `
+          <div class="card mb20">
+            <div class="card-body" style="text-align:center;padding:48px 20px;">
+              <div style="font-size:44px;margin-bottom:12px;">🎯</div>
+              <h3 style="font-size:18px;font-weight:700;color:var(--text);margin-bottom:8px;">Nenhum assunto finalizado para revisão</h3>
+              <p style="font-size:14px;color:var(--text-2);max-width:480px;margin:0 auto 24px;line-height:1.6;">
+                Para que o algoritmo FSRS recomende revisões no momento biológico ideal, marque os assuntos ou subtópicos que você concluiu como <strong>Finalizar</strong> na seção do Grupo.
+              </p>
+              <button class="btn btn-primary" onclick="window.__nav('disciplinas')" style="padding:10px 22px;border-radius:var(--radius-pill);font-weight:600;">
+                📁 Ir para Gerenciador de Grupos
+              </button>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      } else {
+        bodyContentHTML = `
+          <div class="card mb20">
+            <div class="card-body" style="text-align:center;padding:40px 20px;">
+              <div style="font-size:36px;margin-bottom:10px;">✓</div>
+              <h3 style="font-size:16px;font-weight:600;color:var(--text);margin-bottom:4px;">Nenhum assunto nesta fila</h3>
+              <p style="font-size:13px;color:var(--text-2);">Todos os ${totalFinished} assunto(s) finalizado(s) estão distribuídos na outra fila.</p>
+            </div>
+          </div>
+        `;
+      }
     } else {
-      const heroHTML = buildHeroSection(primary, secondary, cfg, currentTab);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const completedDaily = getCompletedDailyReview(
+        currentConcurso.id,
+        currentTab,
+        todayStr,
+      );
+      const heroHTML = buildHeroSection(
+        primary,
+        secondary,
+        cfg,
+        currentTab,
+        completedDaily,
+        todayCandidates,
+      );
       const queueHTML = buildTodayQueueSection(
         todayCandidates,
         currentTab,
@@ -295,7 +366,6 @@ function buildConcursoSelector(concursos, selectedId) {
 
   const cfg = S.revisaoConfig || {};
   const slotMin = cfg.slotMinutes || 40;
-  const maxDays = cfg.maxDaysPerDiscipline || 7;
   const retention = Math.round((cfg.requestRetention || 0.9) * 100);
 
   return `
@@ -307,8 +377,163 @@ function buildConcursoSelector(concursos, selectedId) {
         </select>
         <div class="rev-filter-badges">
           <span class="pill pill-active" title="Tempo diário da sessão de revisão">⏱️ ${slotMin} min/dia</span>
-          <span class="pill pill-pending" title="Tempo máximo de molho sem revisão">⏳ Molho: máx ${maxDays}d</span>
-          <span class="pill temp-cold-pill" title="Retenção biológica alvo FSRS">🧠 Alvo: ${retention}%</span>
+          <span class="pill temp-cold-pill" title="Retenção biológica alvo FSRS">🧠 Retenção FSRS: ${retention}%</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ══════════════════════════════════════════════
+// COMPLETED DAILY REVIEW STORAGE HELPERS
+// ══════════════════════════════════════════════
+
+function getCompletedDailyReview(
+  concursoId,
+  queueType,
+  todayStr = new Date().toISOString().slice(0, 10),
+) {
+  const reviews = S.revisaoConfig?.completedDailyReviews;
+  if (!reviews) return null;
+  const entry = reviews[concursoId]?.[queueType];
+  if (entry && entry.date === todayStr) {
+    return entry;
+  }
+  return null;
+}
+
+function setCompletedDailyReview(concursoId, queueType, data) {
+  if (!S.revisaoConfig) S.revisaoConfig = {};
+  if (!S.revisaoConfig.completedDailyReviews) {
+    S.revisaoConfig.completedDailyReviews = {};
+  }
+  if (!S.revisaoConfig.completedDailyReviews[concursoId]) {
+    S.revisaoConfig.completedDailyReviews[concursoId] = {};
+  }
+  S.revisaoConfig.completedDailyReviews[concursoId][queueType] = data;
+}
+
+function clearCompletedDailyReview(concursoId, queueType, subjectId) {
+  if (
+    S.revisaoConfig?.completedDailyReviews?.[concursoId]?.[queueType]
+      ?.subjectId === subjectId
+  ) {
+    delete S.revisaoConfig.completedDailyReviews[concursoId][queueType];
+  }
+}
+
+// ══════════════════════════════════════════════
+// HERO SECTION: VISUALIZAÇÃO DE REVISÃO CONCLUÍDA
+// ══════════════════════════════════════════════
+
+function buildHeroConcludedSection(
+  completed,
+  nextCandidate,
+  cfg,
+  queueType = "normal",
+) {
+  const slotMin = cfg.slotMinutes || 40;
+  const queueBadge =
+    queueType === "priority"
+      ? `<span class="pill pill-primary" style="font-size:10.5px;">Modo Prioridade</span>`
+      : "";
+
+  return `
+    <div class="rev-hero-card rev-hero-card-concluded card mb20 animate-float-in">
+      <div class="rev-hero-banner rev-hero-banner-concluded">
+        <div class="rev-hero-banner-left">
+          <span class="rev-hero-tag rev-hero-tag-concluded">✓ REVISÃO SUGERIDA FINALIZADA</span>
+          <span class="rev-hero-slot">Meta diária cumprida (${slotMin} min)</span>
+          ${queueBadge}
+        </div>
+        <div class="rev-hero-banner-right">
+          <span class="rev-score-badge rev-score-badge-concluded">Estabilidade FSRS Renovada</span>
+        </div>
+      </div>
+
+      <div class="card-body" style="padding: 20px 24px;">
+        <div class="rev-hero-header" style="margin-bottom: 16px;">
+          <div class="rev-hero-concurso">${escHtml(completed.concursoName || "")}</div>
+          <div class="flex items-center gap8 flex-wrap">
+            <div class="rev-hero-disc rev-clickable-link" onclick="window.__openDisciplineDetail('${completed.concursoId}', '${completed.disciplineId}')" title="Gerenciar disciplina ${escHtml(completed.disciplineName)}">
+              ${escHtml(completed.disciplineName)}
+            </div>
+            ${
+              completed.disciplineTags && completed.disciplineTags.length > 0
+                ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                  ${completed.disciplineTags.map((t) => `<span class="papirei-tag">${escHtml(t)}</span>`).join("")}
+                 </div>`
+                : ""
+            }
+          </div>
+          <div class="flex items-center gap8 flex-wrap mt4">
+            <h2 class="rev-hero-title rev-clickable-link" onclick="window.__openSubjectDetail('${completed.concursoId}', '${completed.disciplineId}', '${completed.subjectId}', 'revisao')" title="Gerenciar assunto ${escHtml(completed.subjectName)}" style="margin:0;display:flex;align-items:center;gap:8px;">
+              <span style="color:#10b981;font-weight:800;">✓</span>
+              <span>${escHtml(completed.subjectName)}</span>
+              ${completed.parentSubjectName ? `<span style="font-size:15px;color:var(--text-3);font-weight:400;margin-left:6px;">(${escHtml(completed.parentSubjectName)})</span>` : ""}
+            </h2>
+            ${
+              completed.subjectTags && completed.subjectTags.length > 0
+                ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                  ${completed.subjectTags.map((t) => `<span class="papirei-tag-subject">${escHtml(t)}</span>`).join("")}
+                 </div>`
+                : ""
+            }
+          </div>
+        </div>
+
+        <div class="rev-metrics-grid mb16">
+          <div class="rev-metric-card" style="border-left: 3px solid #10b981;">
+            <div class="rev-metric-info">
+              <div class="rev-metric-caption">Status do Dia</div>
+              <div class="rev-metric-val" style="color: #34d399; font-size: 15px;">Concluído</div>
+              <div class="rev-metric-sub">Revisado hoje com sucesso</div>
+            </div>
+          </div>
+
+          <div class="rev-metric-card">
+            <div class="rev-metric-info">
+              <div class="rev-metric-caption">Próxima Revisão</div>
+              <div class="rev-metric-val" style="font-size: 14px; color: var(--text);">
+                ${escHtml(completed.nextReviewFormatted || "Em dia")}
+              </div>
+              <div class="rev-metric-sub">${completed.weekday ? `${escHtml(completed.weekday)} · ` : ""}em ${completed.scheduledDays || 1}d</div>
+            </div>
+          </div>
+
+          <div class="rev-metric-card">
+            <div class="rev-metric-info">
+              <div class="rev-metric-caption">Estabilidade FSRS</div>
+              <div class="rev-metric-val" style="color: var(--primary-text);">${completed.stabilityDays || 1}d</div>
+              <div class="rev-metric-sub">Retenção: ${completed.retrievability || 100}%</div>
+            </div>
+          </div>
+
+          <div class="rev-metric-card">
+            <div class="rev-metric-info">
+              <div class="rev-metric-caption">Tempo de Estudo</div>
+              <div class="rev-metric-val" style="font-size: 14px;">${escHtml(completed.formattedTime || `${slotMin} min`)}</div>
+              <div class="rev-metric-sub">Sessão contabilizada</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gancho discreto no canto inferior direito para o próximo assunto da fila -->
+        <div class="rev-hero-concluded-footer flex items-center justify-between flex-wrap gap12 pt16" style="border-top: 1px solid rgba(255,255,255,0.06);">
+          <div class="fs12 text-3">
+            Sua recomendação principal foi finalizada. Continue no seu ritmo!
+          </div>
+          <div>
+            ${
+              nextCandidate
+                ? `<button class="rev-hero-hook-btn" onclick="window.__openExecuteReviewModal('${nextCandidate.concursoId}', '${nextCandidate.disciplineId}', '${nextCandidate.subjectId}')" title="Revisar próximo assunto da fila (${escHtml(nextCandidate.subjectName)})">
+                     <span>Revisar próximo da fila: <strong>${escHtml(nextCandidate.subjectName)}</strong> →</span>
+                   </button>`
+                : `<button class="rev-hero-hook-btn" onclick="window.__openBancoAssuntos()" title="Acessar acervo completo do Banco de Assuntos">
+                     <span>Fila de hoje 100% em dia · Banco de assuntos →</span>
+                   </button>`
+            }
+          </div>
         </div>
       </div>
     </div>
@@ -319,8 +544,28 @@ function buildConcursoSelector(concursos, selectedId) {
 // HERO SECTION (TODAY'S 40 MIN RECOMMENDATION)
 // ══════════════════════════════════════════════
 
-function buildHeroSection(primary, secondary, cfg, queueType = "normal") {
-  if (!primary) {
+function buildHeroSection(
+  primary,
+  secondary,
+  cfg,
+  queueType = "normal",
+  completedDaily = null,
+  todayCandidates = [],
+) {
+  if (completedDaily) {
+    const nextCandidate =
+      todayCandidates && todayCandidates.length > 0
+        ? todayCandidates[0]
+        : null;
+    return buildHeroConcludedSection(
+      completedDaily,
+      nextCandidate,
+      cfg,
+      queueType,
+    );
+  }
+
+  if (!primary || (todayCandidates.length === 0 && !completedDaily)) {
     return `
       <div class="card mb20">
         <div class="card-body" style="text-align:center;padding:36px 20px;">
@@ -333,7 +578,7 @@ function buildHeroSection(primary, secondary, cfg, queueType = "normal") {
   }
 
   const slotMin = cfg.slotMinutes || 40;
-  const tempLabels = { hot: "🔥 Quente", warm: "🟡 Morna", cold: "🔵 Fria" };
+  const tempLabels = { hot: "Quente", warm: "Morna", cold: "Fria" };
   const tempClass =
     primary.temperature === "hot"
       ? "temp-hot-card"
@@ -461,7 +706,15 @@ function buildHeroSection(primary, secondary, cfg, queueType = "normal") {
               <div class="rev-metric-val" style="color: ${retPercent < 80 ? "var(--danger)" : retPercent < 90 ? "var(--warning)" : "var(--success)"};">
                 ${retPercent}%
               </div>
-              <div class="rev-metric-sub">${primary.isDue ? "Vencida p/ revisão" : "Estável"}</div>
+              <div class="rev-metric-sub">${
+                primary.tipo === "novo"
+                  ? "Novo / Pronto p/ revisão"
+                  : primary.tipo === "atrasado"
+                    ? "Atrasada p/ revisão"
+                    : primary.isDue
+                      ? "Em dia p/ revisão"
+                      : "Estável"
+              }</div>
             </div>
           </div>
 
@@ -497,6 +750,334 @@ function buildHeroSection(primary, secondary, cfg, queueType = "normal") {
 }
 
 // ══════════════════════════════════════════════
+// RENDERIZAÇÃO DE LINHA INDIVIDUAL DA FILA
+// ══════════════════════════════════════════════
+
+function renderQueueSubjectRow(item, rank = null, showType = true) {
+  const tempClass =
+    item.temperature === "hot"
+      ? "hot"
+      : item.temperature === "warm"
+        ? "warm"
+        : "cold";
+  const retPercent = Math.round(item.retrievability * 100);
+  const retColor =
+    retPercent < 80
+      ? "var(--danger)"
+      : retPercent < 90
+        ? "var(--warning)"
+        : "var(--success)";
+  const errorPercent = Math.round(item.difficulty * 100);
+
+  let tipoBadge = "";
+  if (item.tipo === "novo") {
+    tipoBadge = `<span class="pill pill-novo">Novo</span>`;
+  } else if (item.tipo === "atrasado") {
+    tipoBadge = `<span class="pill pill-atrasado">Atrasado</span>`;
+  } else {
+    tipoBadge = `<span class="pill pill-em-revisao">Em revisão</span>`;
+  }
+
+  return `
+    <div class="rev-queue-row">
+      ${rank !== null ? `<div class="rev-queue-rank">${rank}</div>` : ""}
+      <div class="rev-queue-btn-col">
+        <button class="btn btn-xs btn-primary rev-btn-revisar" onclick="window.__openExecuteReviewModal('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}')" title="Revisar agora e recalcular FSRS">
+          Revisar
+        </button>
+      </div>
+      <div class="rev-queue-main">
+        <div class="flex items-center gap8 flex-wrap">
+          <div class="rev-queue-title rev-clickable-link" onclick="window.__openSubjectDetail('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}', 'revisao')" title="Clique para gerenciar o assunto ${escHtml(item.subjectName)}">
+            ${escHtml(item.subjectName)}
+            ${item.parentSubjectName ? `<span class="fs11 text-3" style="font-weight:400;margin-left:5px;">(${escHtml(item.parentSubjectName)})</span>` : ""}
+          </div>
+          ${
+            item.subjectTags && item.subjectTags.length > 0
+              ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                ${item.subjectTags.map((t) => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join("")}
+               </div>`
+              : ""
+          }
+        </div>
+        <div class="rev-queue-sub flex items-center gap6 flex-wrap">
+          <span class="rev-sub-discipline rev-clickable-link" onclick="window.__openDisciplineDetail('${item.concursoId}', '${item.disciplineId}')" title="Clique para gerenciar a disciplina ${escHtml(item.disciplineName)}">
+            ${escHtml(item.disciplineName)}
+          </span>
+          <span class="rev-sub-dot">·</span>
+          <span class="rev-sub-group">📁 ${escHtml(item.concursoName)}</span>
+          ${
+            item.disciplineTags && item.disciplineTags.length > 0
+              ? `<div class="papirei-tag-list" style="margin-left:6px;">
+                ${item.disciplineTags.map((t) => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join("")}
+               </div>`
+              : ""
+          }
+        </div>
+      </div>
+      ${
+        showType
+          ? `<div class="rev-queue-metric rev-queue-type-metric" title="Classificação do assunto no fluxo de repetição espaçada">
+              <span class="fs11 text-3">Tipo</span>
+              ${tipoBadge}
+            </div>`
+          : ""
+      }
+      <div class="rev-queue-metric" title="Retenção biológica estimada">
+        <span class="fs11 text-3">Retenção</span>
+        <strong style="color:${retColor};font-size:13px;">${retPercent}%</strong>
+      </div>
+      <div class="rev-queue-metric" title="Taxa de erro nas questões">
+        <span class="fs11 text-3">Erro</span>
+        <strong style="font-size:13px;">${errorPercent}%</strong>
+      </div>
+      <div class="rev-queue-score" title="Score final do algoritmo Osíris">
+        <span class="fs11 text-3">Score</span>
+        <strong style="color:var(--primary-text);font-size:14px;">${item.score}</strong>
+      </div>
+      <div class="rev-queue-metric rev-queue-temp-metric" title="Temperatura no Ciclo de Estudos">
+        <span class="fs11 text-3">Temperatura</span>
+        <span class="rev-temp-badge temp-${tempClass}-badge">${TEMP_LABELS[item.temperature] || "🔵 Fria"}</span>
+      </div>
+    </div>
+  `;
+}
+
+// ══════════════════════════════════════════════
+// PAINEL RESUMIDO (ESTILO ANKI)
+// ══════════════════════════════════════════════
+
+function buildAnkiSummarySection(todayCandidates, queueType = "normal") {
+  const novosList = todayCandidates.filter((c) => c.tipo === "novo");
+  const atrasadosList = todayCandidates.filter((c) => c.tipo === "atrasado");
+  const devidosList = todayCandidates.filter(
+    (c) => c.tipo !== "novo" && c.tipo !== "atrasado",
+  );
+
+  // Agrupamento por disciplina (estilo Decks Anki)
+  const discMap = new Map();
+  todayCandidates.forEach((item) => {
+    if (!discMap.has(item.disciplineId)) {
+      discMap.set(item.disciplineId, {
+        id: item.disciplineId,
+        name: item.disciplineName,
+        concursoId: item.concursoId,
+        concursoName: item.concursoName,
+        novos: [],
+        devidos: [],
+        atrasados: [],
+        all: [],
+      });
+    }
+    const entry = discMap.get(item.disciplineId);
+    entry.all.push(item);
+    if (item.tipo === "novo") entry.novos.push(item);
+    else if (item.tipo === "atrasado") entry.atrasados.push(item);
+    else entry.devidos.push(item);
+  });
+
+  const discEntries = Array.from(discMap.values());
+
+  // 1. CARDS DE ESTATÍSTICA (ANKI)
+  const cardsHTML = `
+    <div class="rev-anki-cards-grid">
+      <!-- NOVOS -->
+      <div class="rev-anki-card rev-anki-card-novo" onclick="window.__focusQueueCategory('novos')" title="Clique para ver os assuntos novos">
+        <div class="rev-anki-card-top">
+          <span class="rev-anki-card-count novo">${novosList.length}</span>
+          <span class="rev-anki-card-badge novo">Novos</span>
+        </div>
+        <div class="rev-anki-card-label">Assuntos Novos</div>
+        <div class="rev-anki-card-sub">Prontos para 1ª revisão no FSRS</div>
+      </div>
+
+      <!-- DEVIDOS HOJE -->
+      <div class="rev-anki-card rev-anki-card-due" onclick="window.__focusQueueCategory('devidos')" title="Clique para ver os assuntos devidos hoje">
+        <div class="rev-anki-card-top">
+          <span class="rev-anki-card-count due">${devidosList.length}</span>
+          <span class="rev-anki-card-badge due">Devidos Hoje</span>
+        </div>
+        <div class="rev-anki-card-label">Devidos para Hoje</div>
+        <div class="rev-anki-card-sub">Agendados no prazo biológico</div>
+      </div>
+
+      <!-- ATRASADOS -->
+      <div class="rev-anki-card rev-anki-card-delayed" onclick="window.__focusQueueCategory('atrasados')" title="Clique para ver os assuntos atrasados">
+        <div class="rev-anki-card-top">
+          <span class="rev-anki-card-count delayed">${atrasadosList.length}</span>
+          <span class="rev-anki-card-badge delayed">Atrasados</span>
+        </div>
+        <div class="rev-anki-card-label">Assuntos Atrasados</div>
+        <div class="rev-anki-card-sub">Vencidos no calendário de retenção</div>
+      </div>
+    </div>
+  `;
+
+  // 2. TABELA DE DECKS POR DISCIPLINA (ANKI STYLE)
+  let deckRowsHTML = "";
+  discEntries.forEach((entry) => {
+    const isExpanded = expandedDeckDisciplines.has(entry.id);
+    const toggleIcon = isExpanded ? "▾" : "▸";
+
+    deckRowsHTML += `
+      <tr class="rev-anki-deck-row">
+        <td>
+          <button class="rev-deck-toggle-btn" onclick="window.__toggleAnkiDiscipline('${entry.id}')" title="${isExpanded ? 'Recolher assuntos' : 'Expandir assuntos'}">
+            ${toggleIcon}
+          </button>
+          <span class="rev-clickable-link" onclick="window.__toggleAnkiDiscipline('${entry.id}')">
+            ${escHtml(entry.name)}
+          </span>
+        </td>
+        <td>
+          <span class="${entry.novos.length > 0 ? 'anki-num-new' : 'anki-num-zero'}">${entry.novos.length}</span>
+        </td>
+        <td>
+          <span class="${entry.atrasados.length > 0 ? 'anki-num-delayed' : 'anki-num-zero'}">${entry.atrasados.length}</span>
+        </td>
+        <td>
+          <span class="${entry.devidos.length > 0 ? 'anki-num-due' : 'anki-num-zero'}">${entry.devidos.length}</span>
+        </td>
+        <td>
+          <strong>${entry.all.length}</strong>
+        </td>
+      </tr>
+    `;
+
+    if (isExpanded) {
+      deckRowsHTML += `
+        <tr style="background:rgba(0,0,0,0.22);">
+          <td colspan="5" style="padding:0;text-align:left;">
+            <div style="border-left:3px solid var(--primary);margin:4px 0 8px 16px;background:rgba(255,255,255,0.015);border-radius:0 8px 8px 0;">
+              ${entry.all.map((item, idx) => renderQueueSubjectRow(item, idx + 1)).join("")}
+            </div>
+          </td>
+        </tr>
+      `;
+    }
+  });
+
+  const deckTableHTML = `
+    <div class="rev-anki-deck-section">
+      <div class="rev-anki-deck-container">
+        <table class="rev-anki-deck-table">
+          <thead>
+            <tr>
+              <th>Disciplina</th>
+              <th title="Assuntos novos aguardando primeira revisão">Novos</th>
+              <th title="Assuntos com data de revisão atrasada">Atrasados</th>
+              <th title="Assuntos com data para revisão hoje">Devidos</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${deckRowsHTML}
+            <tr class="rev-anki-deck-row deck-row-total">
+              <td>Total Geral</td>
+              <td><span class="${novosList.length > 0 ? 'anki-num-new' : 'anki-num-zero'}">${novosList.length}</span></td>
+              <td><span class="${atrasadosList.length > 0 ? 'anki-num-delayed' : 'anki-num-zero'}">${atrasadosList.length}</span></td>
+              <td><span class="${devidosList.length > 0 ? 'anki-num-due' : 'anki-num-zero'}">${devidosList.length}</span></td>
+              <td><strong>${todayCandidates.length}</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  // 3. BARRA DE CONTROLE DE EXPANSÃO
+  const expandBarHTML = `
+    <div class="rev-anki-expand-bar">
+      <div class="fs12 text-2">
+        ${
+          queueSummaryExpanded
+            ? `Mostrando assuntos organizados por categoria. Escolha qualquer assunto para revisar.`
+            : `Exibindo síntese do dia. Expanda para escolher um assunto específico para revisar.`
+        }
+      </div>
+      <button class="rev-anki-expand-btn" onclick="window.__toggleQueueSummaryExpand()">
+        <span>${queueSummaryExpanded ? "Recolher Assuntos" : "Expandir Assuntos por Categoria"}</span>
+      </button>
+    </div>
+  `;
+
+  // 4. SEÇÕES DE CATEGORIAS EXPANDIDAS (ATRASADOS / DEVIDOS / NOVOS)
+  let categoriesHTML = "";
+  if (queueSummaryExpanded) {
+    let atrasadosBlock = "";
+    if (atrasadosList.length > 0) {
+      const isOpen = expandedCategories.atrasados !== false;
+      atrasadosBlock = `
+        <div class="rev-anki-cat-block" id="anki-cat-atrasados">
+          <div class="rev-anki-cat-header" onclick="window.__toggleQueueCategory('atrasados')">
+            <div class="rev-anki-cat-title">
+              <span class="anki-cat-dot dot-delayed"></span>
+              <span>Assuntos Atrasados (${atrasadosList.length})</span>
+              <span class="fs11 text-3" style="font-weight:400;margin-left:6px;">— data de revisão vencida</span>
+            </div>
+            <span class="rev-anki-cat-arrow ${isOpen ? 'open' : ''}">▼</span>
+          </div>
+          ${isOpen ? `<div class="rev-anki-cat-items">${atrasadosList.map((item, idx) => renderQueueSubjectRow(item, idx + 1)).join("")}</div>` : ""}
+        </div>
+      `;
+    }
+
+    let devidosBlock = "";
+    if (devidosList.length > 0) {
+      const isOpen = expandedCategories.devidos !== false;
+      devidosBlock = `
+        <div class="rev-anki-cat-block" id="anki-cat-devidos">
+          <div class="rev-anki-cat-header" onclick="window.__toggleQueueCategory('devidos')">
+            <div class="rev-anki-cat-title">
+              <span class="anki-cat-dot dot-due"></span>
+              <span>Assuntos Devidos para Hoje (${devidosList.length})</span>
+              <span class="fs11 text-3" style="font-weight:400;margin-left:6px;">— agendados para hoje</span>
+            </div>
+            <span class="rev-anki-cat-arrow ${isOpen ? 'open' : ''}">▼</span>
+          </div>
+          ${isOpen ? `<div class="rev-anki-cat-items">${devidosList.map((item, idx) => renderQueueSubjectRow(item, idx + 1)).join("")}</div>` : ""}
+        </div>
+      `;
+    }
+
+    let novosBlock = "";
+    if (novosList.length > 0) {
+      const isOpen = expandedCategories.novos !== false;
+      novosBlock = `
+        <div class="rev-anki-cat-block" id="anki-cat-novos">
+          <div class="rev-anki-cat-header" onclick="window.__toggleQueueCategory('novos')">
+            <div class="rev-anki-cat-title">
+              <span class="anki-cat-dot dot-novo"></span>
+              <span>Assuntos Novos (${novosList.length})</span>
+              <span class="fs11 text-3" style="font-weight:400;margin-left:6px;">— prontos para a 1ª revisão</span>
+            </div>
+            <span class="rev-anki-cat-arrow ${isOpen ? 'open' : ''}">▼</span>
+          </div>
+          ${isOpen ? `<div class="rev-anki-cat-items">${novosList.map((item, idx) => renderQueueSubjectRow(item, idx + 1)).join("")}</div>` : ""}
+        </div>
+      `;
+    }
+
+    categoriesHTML = `
+      <div class="rev-anki-categories-wrapper">
+        ${atrasadosBlock}
+        ${devidosBlock}
+        ${novosBlock}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="rev-anki-summary-container">
+      ${cardsHTML}
+      ${deckTableHTML}
+      ${expandBarHTML}
+      ${categoriesHTML}
+    </div>
+  `;
+}
+
+// ══════════════════════════════════════════════
 // TODAY'S QUEUE SECTION (APENAS ASSUNTOS PARA HOJE)
 // ══════════════════════════════════════════════
 
@@ -510,118 +1091,56 @@ function buildTodayQueueSection(
       ? "Fila Prioritária de Hoje"
       : "Fila Normal de Hoje";
 
-  let listContent = "";
+  const subTab = queueSubTabMap[queueType] || "resumo";
+
+  let bodyHTML = "";
+
   if (!todayCandidates || todayCandidates.length === 0) {
-    listContent = `
+    bodyHTML = `
       <div style="text-align:center;padding:36px 16px;color:var(--text-2);">
-        <div style="font-size:32px;margin-bottom:8px;">🎉</div>
         <div class="fs14 font-semibold text-1 mb4">Nenhum assunto pendente para revisão hoje!</div>
         <div class="fs12 text-3 mb16">Todos os assuntos desta fila estão com a retenção biológica em dia e agendados para datas futuras.</div>
         <button class="btn-banco-assuntos" onclick="window.__openBancoAssuntos()" title="Acessar acervo completo do Banco de Assuntos">
-          <span class="btn-banco-icon">📚</span> Banco de assuntos
+          Banco de assuntos
         </button>
       </div>
     `;
+  } else if (subTab === "resumo") {
+    bodyHTML = buildAnkiSummarySection(todayCandidates, queueType);
   } else {
+    // Tabela completa da fila
     const rows = todayCandidates
-      .map((item, idx) => {
-        const rank = idx + 1;
-        const tempClass =
-          item.temperature === "hot"
-            ? "hot"
-            : item.temperature === "warm"
-              ? "warm"
-              : "cold";
-        const retPercent = Math.round(item.retrievability * 100);
-        const retColor =
-          retPercent < 80
-            ? "var(--danger)"
-            : retPercent < 90
-              ? "var(--warning)"
-              : "var(--success)";
-        const errorPercent = Math.round(item.difficulty * 100);
-
-        const statusBadge = item.isDue
-          ? `<span class="pill pill-danger" style="font-size:10px;">Vencida</span>`
-          : `<span class="pill pill-active" style="font-size:10px;">Em dia</span>`;
-
-        return `
-        <div class="rev-queue-row">
-          <div class="rev-queue-rank">${rank}</div>
-          <div class="rev-queue-btn-col">
-            <button class="btn btn-xs btn-primary rev-btn-revisar" onclick="window.__openExecuteReviewModal('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}')" title="Revisar agora e recalcular FSRS">
-              Revisar
-            </button>
-          </div>
-          <div class="rev-queue-main">
-            <div class="flex items-center gap8 flex-wrap">
-              <div class="rev-queue-title rev-clickable-link" onclick="window.__openSubjectDetail('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}', 'revisao')" title="Clique para gerenciar o assunto ${escHtml(item.subjectName)}">
-                ${escHtml(item.subjectName)}
-                ${item.parentSubjectName ? `<span class="fs11 text-3" style="font-weight:400;margin-left:5px;">(${escHtml(item.parentSubjectName)})</span>` : ""}
-              </div>
-              ${
-                item.subjectTags && item.subjectTags.length > 0
-                  ? `<div class="papirei-tag-list" style="margin-left:6px;">
-                    ${item.subjectTags.map((t) => `<span class="papirei-tag-subject">🏷️ ${escHtml(t)}</span>`).join("")}
-                   </div>`
-                  : ""
-              }
-            </div>
-            <div class="rev-queue-sub flex items-center gap6 flex-wrap">
-              <span class="rev-sub-discipline rev-clickable-link" onclick="window.__openDisciplineDetail('${item.concursoId}', '${item.disciplineId}')" title="Clique para gerenciar a disciplina ${escHtml(item.disciplineName)}">
-                ${escHtml(item.disciplineName)}
-              </span>
-              <span class="rev-sub-dot">·</span>
-              <span class="rev-sub-group">📁 ${escHtml(item.concursoName)}</span>
-              ${
-                item.disciplineTags && item.disciplineTags.length > 0
-                  ? `<div class="papirei-tag-list" style="margin-left:6px;">
-                    ${item.disciplineTags.map((t) => `<span class="papirei-tag">🏷️ ${escHtml(t)}</span>`).join("")}
-                   </div>`
-                  : ""
-              }
-            </div>
-          </div>
-          <div class="rev-queue-metric" title="Retenção biológica estimada">
-            <span class="fs11 text-3">Retenção</span>
-            <strong style="color:${retColor};font-size:13px;">${retPercent}%</strong>
-          </div>
-          <div class="rev-queue-metric" title="Taxa de erro nas questões">
-            <span class="fs11 text-3">Erro</span>
-            <strong style="font-size:13px;">${errorPercent}%</strong>
-          </div>
-          <div class="rev-queue-score" title="Score final do algoritmo Osíris">
-            <span class="fs11 text-3">Score</span>
-            <strong style="color:var(--primary-text);font-size:14px;">${item.score}</strong>
-          </div>
-          <div class="rev-queue-status">
-            ${statusBadge}
-          </div>
-          <div class="rev-queue-metric rev-queue-temp-metric" title="Temperatura no Ciclo de Estudos">
-            <span class="fs11 text-3">Temperatura</span>
-            <span class="rev-temp-badge temp-${tempClass}-badge">${TEMP_LABELS[item.temperature] || "🔵 Fria"}</span>
-          </div>
-        </div>
-      `;
-      })
+      .map((item, idx) => renderQueueSubjectRow(item, idx + 1))
       .join("");
 
-    listContent = rows;
+    bodyHTML = `
+      <div class="rev-queue-list">
+        ${rows}
+      </div>
+    `;
   }
 
   return `
     <div class="card mb20">
       <div class="card-header flex items-center justify-between flex-wrap gap10">
-        <span style="display:flex;align-items:center;gap:8px;">
-          <span>${queueType === "priority" ? "⭐" : "📋"}</span> ${queueTitle} (${todayCandidates.length} assunto${todayCandidates.length !== 1 ? "s" : ""})
-        </span>
+        <div class="flex items-center gap12 flex-wrap">
+          <span style="font-weight:700;font-size:14px;color:var(--text);">
+            ${queueTitle} (${todayCandidates.length})
+          </span>
+          <div class="rev-queue-nav-tabs">
+            <button class="rev-queue-tab-btn ${subTab === "resumo" ? "active" : ""}" onclick="window.__setQueueSubTab('${queueType}', 'resumo')" title="Visão sintética estilo Anki">
+              Resumo
+            </button>
+            <button class="rev-queue-tab-btn ${subTab === "tabela" ? "active" : ""}" onclick="window.__setQueueSubTab('${queueType}', 'tabela')" title="Tabela completa com todos os assuntos agendados">
+              Tabela da Fila
+            </button>
+          </div>
+        </div>
         <button class="btn-banco-assuntos" onclick="window.__openBancoAssuntos()" title="Acessar acervo completo do Banco de Assuntos">
-          <span class="btn-banco-icon">📚</span> Banco de assuntos
+          Banco de assuntos
         </button>
       </div>
-      <div class="rev-queue-list">
-        ${listContent}
-      </div>
+      ${bodyHTML}
     </div>
   `;
 }
@@ -692,6 +1211,15 @@ function buildBancoAssuntosScreen(
         dateBadge = `<span class="rev-date-pill rev-date-pill-new">Novo / Não revisado</span>`;
       }
 
+      let tipoBadge = "";
+      if (item.tipo === "novo") {
+        tipoBadge = `<span class="pill pill-novo">Novo</span>`;
+      } else if (item.tipo === "atrasado") {
+        tipoBadge = `<span class="pill pill-atrasado">Atrasado</span>`;
+      } else {
+        tipoBadge = `<span class="pill pill-em-revisao">Em revisão</span>`;
+      }
+
       return `
       <div class="rev-queue-row">
         <div class="rev-queue-rank">${rank}</div>
@@ -728,6 +1256,10 @@ function buildBancoAssuntosScreen(
                 : ""
             }
           </div>
+        </div>
+        <div class="rev-queue-metric rev-queue-type-metric" title="Classificação do assunto no fluxo de repetição espaçada">
+          <span class="fs11 text-3">Tipo</span>
+          ${tipoBadge}
         </div>
         <div class="rev-queue-metric" title="Próxima data de revisão agendada no FSRS">
           <span class="fs11 text-3">Próxima Revisão</span>
@@ -989,7 +1521,7 @@ function openPriorityPickerModal() {
 
   const disciplines = conc.disciplines || [];
 
-  // Temporary selected set in window
+  // Temporary selected set in window com todos os assuntos marcados como prioridade pelo usuário
   window.__tempPrioritySet = new Set();
   disciplines.forEach((d) => {
     (d.subjects || []).forEach((s) => {
@@ -1008,7 +1540,7 @@ function openPriorityPickerModal() {
         );
         const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
-        // Somente assuntos agendáveis (subtópicos ou assuntos simples sem subtópicos)
+        // Todos os assuntos agendáveis da disciplina (folhas: subtópicos ou assuntos sem subtópicos)
         const schedulableSubjects = subjects.filter(
           (s) => !parentIds.has(s.id),
         );
@@ -1040,6 +1572,11 @@ function openPriorityPickerModal() {
             const parentSub = sub.parentId
               ? subjectMap.get(sub.parentId)
               : null;
+            const isFinished = Boolean(sub.finished);
+            const statusBadge = isFinished
+              ? `<span class="pill pill-done" style="font-size:10px;padding:2px 7px;font-weight:600;" title="Finalizado — ativo na Fila Prioritária de revisão">✓ Finalizado</span>`
+              : `<span class="pill pill-pending" style="font-size:10px;padding:2px 7px;font-weight:600;" title="Em andamento — entrará na Fila Prioritária assim que for finalizado no grupo">⏳ Em andamento</span>`;
+
             return `
           <label class="rev-priority-sub-item">
             <input type="checkbox" data-sub-id="${sub.id}" ${checked} onchange="window.__toggleTempPriority('${sub.id}', this.checked)">
@@ -1047,6 +1584,7 @@ function openPriorityPickerModal() {
               <strong>${escHtml(sub.name)}</strong>
               ${parentSub ? `<span class="fs11 text-3" style="margin-left:5px;font-weight:400;">(${escHtml(parentSub.name)})</span>` : ""}
             </span>
+            ${statusBadge}
             ${
               sub.tags && sub.tags.length > 0
                 ? `<div class="papirei-tag-list" style="margin-left:6px;">
@@ -1078,13 +1616,20 @@ function openPriorityPickerModal() {
       .filter(Boolean)
       .join("");
 
-    const count = window.__tempPrioritySet.size;
-    const countBadge = `<span class="pill pill-primary">${count} assunto${count !== 1 ? "s" : ""} prioritário${count !== 1 ? "s" : ""}</span>`;
+    let activeInQueue = 0;
+    disciplines.forEach((d) => {
+      (d.subjects || []).forEach((s) => {
+        if (window.__tempPrioritySet.has(s.id) && s.finished) activeInQueue++;
+      });
+    });
+    const totalSelected = window.__tempPrioritySet.size;
+    const countBadge = `<span class="pill pill-primary">${activeInQueue} ativo${activeInQueue !== 1 ? "s" : ""} na fila (${totalSelected} selecionado${totalSelected !== 1 ? "s" : ""})</span>`;
 
     return `
       <div class="modal-title">⭐ Gerenciar Fila Prioritária</div>
-      <div class="modal-sub">
-        Selecione os assuntos de <strong>${escHtml(conc.name)}</strong> que devem compor a Fila Prioritária.
+      <div class="modal-sub" style="line-height:1.5;">
+        Selecione os assuntos de <strong>${escHtml(conc.name)}</strong> que devem compor a Fila Prioritária.<br>
+        <span style="font-size:12px;color:var(--text-3);">💡 Somente assuntos marcados como <strong>✓ Finalizado</strong> aparecerão na fila de revisão ativa. Assuntos em andamento entrarão automaticamente assim que você finalizá-los.</span>
       </div>
 
       <div class="flex items-center justify-between gap12 mb12 flex-wrap">
@@ -1095,7 +1640,7 @@ function openPriorityPickerModal() {
       </div>
 
       <div style="max-height: 48vh; overflow-y: auto; padding-right: 4px; margin-bottom: 16px;">
-        ${discCards || '<div class="empty-state">Nenhum assunto encontrado para a busca.</div>'}
+        ${discCards || '<div class="empty-state" style="padding:32px 16px;text-align:center;color:var(--text-3);font-size:13px;">Nenhum assunto encontrado para a busca.</div>'}
       </div>
 
       <div class="modal-actions">
@@ -1112,15 +1657,25 @@ function openPriorityPickerModal() {
     else window.__tempPrioritySet.delete(subId);
     const countBox = document.getElementById("priority-picker-count-box");
     if (countBox) {
-      const c = window.__tempPrioritySet.size;
-      countBox.innerHTML = `<span class="pill pill-primary">${c} assunto${c !== 1 ? "s" : ""} prioritário${c !== 1 ? "s" : ""}</span>`;
+      let activeInQueue = 0;
+      disciplines.forEach((d) => {
+        (d.subjects || []).forEach((s) => {
+          if (window.__tempPrioritySet.has(s.id) && s.finished) activeInQueue++;
+        });
+      });
+      const totalSelected = window.__tempPrioritySet.size;
+      countBox.innerHTML = `<span class="pill pill-primary">${activeInQueue} ativo${activeInQueue !== 1 ? "s" : ""} na fila (${totalSelected} selecionado${totalSelected !== 1 ? "s" : ""})</span>`;
     }
   };
 
   window.__toggleDiscAllPriority = (discId, selectAll) => {
     const disc = disciplines.find((d) => d.id === discId);
     if (!disc) return;
+    const parentIds = new Set(
+      (disc.subjects || []).map((s) => s.parentId).filter(Boolean),
+    );
     (disc.subjects || []).forEach((s) => {
+      if (parentIds.has(s.id)) return;
       if (selectAll) window.__tempPrioritySet.add(s.id);
       else window.__tempPrioritySet.delete(s.id);
     });
@@ -1143,8 +1698,14 @@ function openPriorityPickerModal() {
     closeModal();
     renderRevisao();
     renderSidebar();
+    let activeInQueue = 0;
+    disciplines.forEach((d) => {
+      (d.subjects || []).forEach((s) => {
+        if (window.__tempPrioritySet.has(s.id) && s.finished) activeInQueue++;
+      });
+    });
     toast(
-      `Fila Prioritária atualizada com ${window.__tempPrioritySet.size} assuntos!`,
+      `Fila Prioritária atualizada: ${activeInQueue} assunto(s) finalizado(s) ativo(s) na fila!`,
     );
   };
 
@@ -1158,7 +1719,6 @@ function openPriorityPickerModal() {
 function openRevisaoConfigModal() {
   const cfg = S.revisaoConfig || {};
   const slotMinutes = cfg.slotMinutes || 40;
-  const maxDays = cfg.maxDaysPerDiscipline || 7;
   const requestRetention = cfg.requestRetention || 0.9;
   const w = cfg.weights || { urgency: 0.5, difficulty: 0.3, relevance: 0.2 };
 
@@ -1170,12 +1730,6 @@ function openRevisaoConfigModal() {
       <label class="form-label">Duração Padrão da Sessão Diária (Minutos)</label>
       <input type="number" class="form-input" id="cfg-slot-minutes" min="10" max="180" step="5" value="${slotMinutes}">
       <span class="form-help">Tempo padrão do cronômetro diário de revisão (ex: 40 min).</span>
-    </div>
-
-    <div class="form-group mb12">
-      <label class="form-label">Limite Máximo de Dias sem Revisar (Tempo de Molho)</label>
-      <input type="number" class="form-input" id="cfg-max-days" min="3" max="30" step="1" value="${maxDays}">
-      <span class="form-help">Após quantos dias sem revisar uma matéria o algoritmo deve aplicar urgência máxima (ex: 7 ou 15 dias).</span>
     </div>
 
     <div class="form-group mb16">
@@ -1285,6 +1839,40 @@ function registerGlobalHandlers() {
     openPriorityPickerModal();
   };
 
+  window.__setQueueSubTab = (queueType, tab) => {
+    queueSubTabMap[queueType] = tab;
+    renderRevisao();
+  };
+
+  window.__toggleQueueSummaryExpand = () => {
+    queueSummaryExpanded = !queueSummaryExpanded;
+    renderRevisao();
+  };
+
+  window.__toggleQueueCategory = (category) => {
+    expandedCategories[category] = !expandedCategories[category];
+    renderRevisao();
+  };
+
+  window.__focusQueueCategory = (category) => {
+    queueSummaryExpanded = true;
+    expandedCategories[category] = true;
+    renderRevisao();
+    setTimeout(() => {
+      const el = document.getElementById(`anki-cat-${category}`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 60);
+  };
+
+  window.__toggleAnkiDiscipline = (discId) => {
+    if (expandedDeckDisciplines.has(discId)) {
+      expandedDeckDisciplines.delete(discId);
+    } else {
+      expandedDeckDisciplines.add(discId);
+    }
+    renderRevisao();
+  };
+
   window.__selectRevisaoConcurso = (concId) => {
     if (!S.revisaoConfig) S.revisaoConfig = {};
     S.revisaoConfig.selectedConcursoId = concId;
@@ -1300,8 +1888,6 @@ function registerGlobalHandlers() {
   window.__saveRevisaoConfig = () => {
     const slotMinutes =
       parseInt(document.getElementById("cfg-slot-minutes")?.value, 10) || 40;
-    const maxDays =
-      parseInt(document.getElementById("cfg-max-days")?.value, 10) || 7;
     const requestRetention =
       parseFloat(document.getElementById("cfg-retention")?.value) || 0.9;
     const w3 =
@@ -1313,7 +1899,6 @@ function registerGlobalHandlers() {
 
     if (!S.revisaoConfig) S.revisaoConfig = {};
     S.revisaoConfig.slotMinutes = slotMinutes;
-    S.revisaoConfig.maxDaysPerDiscipline = maxDays;
     S.revisaoConfig.requestRetention = requestRetention;
     S.revisaoConfig.weights = { urgency: w3, difficulty: w2, relevance: w1 };
 
@@ -1555,6 +2140,32 @@ function registerGlobalHandlers() {
     const daysLabel =
       scheduledDays === 1 ? "em 1 dia" : `em ${scheduledDays} dias`;
 
+    // Grava metadados da revisão diária concluída para o Card Hero
+    const parentSub = subject?.parentId
+      ? (disc?.subjects || []).find((s) => s.id === subject.parentId)
+      : null;
+
+    setCompletedDailyReview(concId, currentTab, {
+      date: new Date().toISOString().slice(0, 10),
+      subjectId: subId,
+      subjectName: subject?.name || "",
+      disciplineId: discId,
+      disciplineName: disc?.name || "",
+      parentSubjectName: parentSub ? parentSub.name : null,
+      disciplineTags: disc?.tags || [],
+      subjectTags: subject?.tags || [],
+      concursoName: conc?.name || "",
+      concursoId: concId,
+      nextReviewFormatted: formattedDate,
+      weekday,
+      scheduledDays,
+      stabilityDays: (result.fsrs?.stability || 0).toFixed(1),
+      retrievability: Math.round((result.fsrs?.retrievability ?? 1) * 100),
+      formattedTime,
+      reviewedAt: new Date().toISOString(),
+    });
+    persist();
+
     // Transform flashcard into concluded state
     const cardEl = document.getElementById("rev-modal-flashcard");
     if (cardEl) {
@@ -1676,6 +2287,8 @@ function registerGlobalHandlers() {
     if (currentReviewSnapshot) {
       undoSubjectReview(concId, discId, subId, currentReviewSnapshot);
       currentReviewSnapshot = null;
+      clearCompletedDailyReview(concId, currentTab, subId);
+      persist();
       toast("Avaliação desfeita! Escolha uma nova nota.");
       openExecuteReviewModal(concId, discId, subId);
       setTimeout(() => {

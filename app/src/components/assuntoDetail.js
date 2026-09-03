@@ -2,7 +2,13 @@
    PAPIREI — Dashboard de Revisão do Assunto (Galeria FSRS & DSR Analytics)
    ═══════════════════════════════════════════════ */
 
-import { S, persist, getConcursoById, recordManualStudySession } from "../state.js";
+import {
+  S,
+  persist,
+  getConcursoById,
+  recordManualStudySession,
+  toggleSubjectFinishedState,
+} from "../state.js";
 import {
   computeRetrievabilityToday,
   forgettingCurve,
@@ -1097,28 +1103,27 @@ function registerSubjectDetailHandlers() {
   };
 
   window.__toggleSubjectFinishedInDetail = () => {
-    const conc = getConcursoById(currentContext.concId);
-    if (!conc) return;
-    const disc = (conc.disciplines || []).find(
-      (d) => d.id === currentContext.discId,
+    const res = toggleSubjectFinishedState(
+      currentContext.concId,
+      currentContext.discId,
+      currentContext.subId,
     );
-    if (!disc) return;
-    const sub = (disc.subjects || []).find(
-      (s) => s.id === currentContext.subId,
-    );
-    if (!sub) return;
+    if (!res || !res.success) return;
 
-    const isSubtopic = Boolean(sub.parentId || (sub.depth && sub.depth > 0));
-    sub.finished = !sub.finished;
-    if (sub.finished) {
-      sub.finishedAt = new Date().toISOString();
-      toast(`"${sub.name}" marcado como finalizado!`);
+    if (res.isFinished) {
+      if (res.hasChildren) {
+        toast(`"${res.subjectName}" e seus subtópicos finalizados e adicionados à fila de revisão! 🧠`);
+      } else {
+        toast(`"${res.subjectName}" marcado como finalizado e adicionado à fila de revisão! 🧠`);
+      }
     } else {
-      delete sub.finishedAt;
-      toast("Finalização desmarcada");
+      if (res.hasChildren) {
+        toast("Finalização desmarcada — subtópicos removidos da fila de revisão");
+      } else {
+        toast("Finalização desmarcada — removido da fila de revisão");
+      }
     }
 
-    persist();
     renderSubjectDetail(
       currentContext.concId,
       currentContext.discId,

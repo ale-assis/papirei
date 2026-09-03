@@ -342,39 +342,33 @@ function normalizeState(state) {
           sub.fsrs.history = [];
         }
 
-        // 1. If subject has study sessions in studySessions, restore lastReview and stability if missing
-        if (!sub.fsrs.lastReview && Array.isArray(state.studySessions)) {
-          const sessions = state.studySessions.filter((s) => s.assuntoId === sub.id);
-          if (sessions.length > 0) {
-            const latest = sessions[0];
-            sub.fsrs.lastReview = String(latest.completedAt || todayStr).split("T")[0];
-            if (sub.fsrs.stability <= 0) {
-              sub.fsrs.stability = 2.3;
-              sub.fsrs.scheduledDays = 2;
+        // Saneamento e reparo FSRS:
+        // Distingue com precisão assuntos que possuem histórico real de revisões FSRS daqueles que são novos
+        const hasRealReviews =
+          Number(sub.fsrs.reps || 0) > 0 ||
+          (Array.isArray(sub.fsrs.history) && sub.fsrs.history.length > 0);
+
+        if (!hasRealReviews) {
+          // Garante que cartões nunca revisados permaneçam rigorosamente no estado NOVO
+          sub.fsrs.lastReview = null;
+          sub.fsrs.nextReview = null;
+          sub.fsrs.stability = 0;
+          sub.fsrs.difficulty = 0;
+          sub.fsrs.state = STATE.NEW;
+          sub.tipo = "novo";
+        } else {
+          // Para assuntos já revisados, auto-repara nextReview se ausente ou inconsistente
+          if (sub.fsrs.lastReview) {
+            const lastClean = String(sub.fsrs.lastReview).split("T")[0];
+            if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
+              const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+              const nextD = new Date(lastClean + "T12:00:00");
+              nextD.setDate(nextD.getDate() + daysToAdd);
+              sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
             }
+          } else if (!sub.fsrs.nextReview && sub.fsrs.dueDate) {
+            sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
           }
-        }
-
-        // 2. If subject has studiedDates but no lastReview
-        if (!sub.fsrs.lastReview && sub.studiedDates && sub.studiedDates.length > 0) {
-          sub.fsrs.lastReview = String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0];
-          if (sub.fsrs.stability <= 0) {
-            sub.fsrs.stability = 2.3;
-            sub.fsrs.scheduledDays = 2;
-          }
-        }
-
-        // 3. Auto-repair nextReview if missing or if <= lastReview (due to old bug saving today's timestamp as due_date)
-        if (sub.fsrs.lastReview) {
-          const lastClean = String(sub.fsrs.lastReview).split("T")[0];
-          if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
-            const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
-            const nextD = new Date(lastClean + "T12:00:00");
-            nextD.setDate(nextD.getDate() + daysToAdd);
-            sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
-          }
-        } else if (!sub.fsrs.nextReview && sub.fsrs.dueDate) {
-          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
         }
         if (!sub.metrics) {
           sub.metrics = {
@@ -398,7 +392,77 @@ function normalizeState(state) {
     });
   });
 
+  // Auditoria e Saneamento da Fila de Revisão:
+  // Garante que apenas assuntos/subtópicos finalizados permaneçam com agendamentos válidos na fila
+  cleanupUnfinishedSubjectsFromReviewQueue(state);
+
   return state;
+}
+
+/**
+ * Auditoria e saneamento de assuntos na fila de revisão:
+ * Em versões anteriores, assuntos eram inseridos na fila assim que criados.
+ * Esta rotina audita todos os assuntos e subtópicos em todos os concursos,
+ * identifica quais estão finalizados e não finalizados, expurgando da fila
+ * quaisquer artefatos de agendamento indevidos (ex: isPriority ou agendamentos
+ * órfãos sem revisões) de assuntos não finalizados.
+ */
+export function cleanupUnfinishedSubjectsFromReviewQueue(state) {
+  if (!state || !Array.isArray(state.concursos)) {
+    return { cleanedCount: 0, totalFinished: 0, totalUnfinished: 0, cleanedSubjects: [] };
+  }
+
+  let totalFinished = 0;
+  let totalUnfinished = 0;
+  let cleanedCount = 0;
+  const cleanedSubjects = [];
+
+  state.concursos.forEach((conc) => {
+    (conc.disciplines || []).forEach((disc) => {
+      const subjects = disc.subjects || [];
+      const parentIds = new Set(subjects.map((s) => s.parentId).filter(Boolean));
+
+      subjects.forEach((sub) => {
+        const isParent = parentIds.has(sub.id);
+        const isFinished = Boolean(sub.finished);
+
+        if (isFinished) {
+          totalFinished++;
+        } else {
+          totalUnfinished++;
+          let wasInconsistent = false;
+
+          // Assunto não finalizado com nextReview ou dueDate sem nunca ter sido revisado
+          if (sub.fsrs && !sub.fsrs.lastReview && (sub.fsrs.nextReview || sub.fsrs.dueDate)) {
+            sub.fsrs.nextReview = null;
+            sub.fsrs.dueDate = null;
+            wasInconsistent = true;
+          }
+
+          if (wasInconsistent) {
+            cleanedCount++;
+            cleanedSubjects.push({
+              concurso: conc.name,
+              discipline: disc.name,
+              subject: sub.name,
+              id: sub.id,
+            });
+          }
+        }
+      });
+    });
+  });
+
+  if (cleanedCount > 0) {
+    console.log(
+      `%c[Papirei FSRS Audit] Saneamento da Fila de Revisão:%c ${totalFinished} assunto(s) finalizado(s) mantidos na fila | ${totalUnfinished} não finalizado(s) | ${cleanedCount} inconsistência(s) removida(s) da fila.`,
+      "font-weight:bold;color:#10b981;",
+      "color:inherit;",
+      cleanedSubjects,
+    );
+  }
+
+  return { cleanedCount, totalFinished, totalUnfinished, cleanedSubjects };
 }
 
 // ══════════════════════════════════════════════
@@ -900,6 +964,82 @@ export function toggleGroupDisciplineFinished(concursoId, disciplineId, forceVal
 }
 
 /**
+ * Alterna ou define o status de finalização de um assunto ou subtópico.
+ * Gerencia cascata pai/filho e inclusão/remoção da fila de revisão FSRS.
+ */
+export function toggleSubjectFinishedState(concursoId, disciplineId, subjectId, forceVal = null) {
+  const conc = getConcursoById(concursoId);
+  if (!conc) return { success: false, message: "Grupo não encontrado" };
+  const disc = (conc.disciplines || []).find((d) => d.id === disciplineId);
+  if (!disc || !disc.subjects) return { success: false, message: "Disciplina não encontrada" };
+  const sub = disc.subjects.find((s) => s.id === subjectId);
+  if (!sub) return { success: false, message: "Assunto não encontrado" };
+
+  const currentStatus = Boolean(sub.finished);
+  const newStatus = forceVal !== null ? Boolean(forceVal) : !currentStatus;
+  sub.finished = newStatus;
+
+  const nowIso = new Date().toISOString();
+  const children = disc.subjects.filter((s) => s.parentId === sub.id);
+  const isParentWithChildren = children.length > 0;
+  const isChild = Boolean(sub.parentId);
+
+  if (newStatus) {
+    sub.finishedAt = nowIso;
+    if (!sub.fsrs) sub.fsrs = createDefaultFSRSData();
+    sub.tipo = "novo";
+
+    // Cascata para subtópicos: ao finalizar o assunto pai, finaliza todos os seus subtópicos
+    if (isParentWithChildren) {
+      children.forEach((c) => {
+        c.finished = true;
+        c.finishedAt = nowIso;
+        if (!c.fsrs) c.fsrs = createDefaultFSRSData();
+        c.tipo = "novo";
+      });
+    }
+  } else {
+    delete sub.finishedAt;
+    // Preserva a preferência sub.isPriority do usuário configurada na janela de prioridades;
+    // O assunto sai da fila de revisão ativa naturalmente enquanto sub.finished for falso.
+    if (isParentWithChildren) {
+      children.forEach((c) => {
+        c.finished = false;
+        delete c.finishedAt;
+      });
+    }
+  }
+
+  // Sincronização do pai quando um subtópico é alterado individualmente
+  if (isChild) {
+    const parentSub = disc.subjects.find((s) => s.id === sub.parentId);
+    if (parentSub) {
+      const siblings = disc.subjects.filter((s) => s.parentId === sub.parentId);
+      const allSiblingsFinished = siblings.length > 0 && siblings.every((s) => Boolean(s.finished));
+      if (allSiblingsFinished) {
+        parentSub.finished = true;
+        parentSub.finishedAt = nowIso;
+        if (!parentSub.fsrs) parentSub.fsrs = createDefaultFSRSData();
+        parentSub.tipo = "novo";
+      } else {
+        parentSub.finished = false;
+        delete parentSub.finishedAt;
+      }
+    }
+  }
+
+  persist();
+  return {
+    success: true,
+    isFinished: newStatus,
+    subjectName: sub.name,
+    isSubtopic: isChild,
+    hasChildren: isParentWithChildren,
+    childrenCount: children.length,
+  };
+}
+
+/**
  * Check if a discipline is finished ANYWHERE (in group or in any block).
  */
 export function isDisciplineAnywhereFinished(disciplineId, concursoId = null, disciplineName = null) {
@@ -934,6 +1074,12 @@ export function isDisciplineAnywhereFinished(disciplineId, concursoId = null, di
         }
       }
     }
+  }
+
+  // 3. Cycle level (customCycle)
+  if (disciplineId || nameToMatch) {
+    const cycleProg = getDisciplineCycleProgress(disciplineId || nameToMatch);
+    if (cycleProg.inCycle && cycleProg.isFinished) return true;
   }
 
   return false;
@@ -1168,17 +1314,17 @@ export function computeTemperatureKanban(blockIndex) {
   const N = resolved.length;
   if (N === 0) return { hot: [], warm: [], cold: [] };
 
-  // Get hot indices: use manual override if set, otherwise auto-detect from mode
-  let hotIndices = S.interleaving.activeTheoryIndices;
+  // Get hot indices: use manual override if set and unfinished, otherwise auto-detect from mode
+  let hotIndices = S.interleaving?.activeTheoryIndices;
+  if (Array.isArray(hotIndices) && hotIndices.length > 0) {
+    hotIndices = hotIndices.filter((i) => i >= 0 && i < N && !isDisciplineFinishedInBlock(block, i));
+  }
   if (!hotIndices || hotIndices.length === 0) {
-    return { hot: [], warm: [], cold: [] };
+    const modeIndices = getHotIndicesFromMode();
+    hotIndices = (modeIndices || []).filter((i) => i >= 0 && i < N && !isDisciplineFinishedInBlock(block, i));
   }
 
-  // Filter valid indices and sort
-  hotIndices = hotIndices.filter((i) => i >= 0 && i < N);
-  if (hotIndices.length === 0) {
-    return { hot: [], warm: [], cold: [] };
-  }
+  // Sort remaining hot indices
   hotIndices.sort((a, b) => a - b);
 
   const hot = [];
@@ -1257,10 +1403,18 @@ export function computeReviewPriority(blockIndex) {
   return cold;
 }
 
+
 /**
  * Compute the temperature Kanban for a specific Concurso (or the active one).
  * Returns { hot: [...], warm: [...], cold: [...] } where each item includes:
  * { id, name, order, weight, questionCount, subjects, avgRetrievability, dueCount, totalSubjects, label }
+ *
+ * ESTRUTURA EM CASCATA DE 3 NÍVEIS (Fonte de Verdade):
+ * 1. Ciclo de Estudos Personalizado (S.customCycle ativo com disciplinas)
+ * 2. Bloco de Disciplinas (S.blocks[S.activeBlock] com disciplinas)
+ * 3. Ordem Direta no Grupo / Concurso (targetConc.disciplines)
+ *
+ * SALVAGUARDA UNIVERSAL: Matéria já finalizada (isFinished === true) NUNCA é Quente.
  */
 export function computeConcursoTemperatures(concursoId = null) {
   let targetConc = null;
@@ -1286,66 +1440,24 @@ export function computeConcursoTemperatures(concursoId = null) {
   const todayStr = new Date().toISOString().slice(0, 10);
   const reqRet = S.revisaoConfig?.requestRetention || 0.9;
 
-  // Determine hot disciplines in this concurso
-  const block = S.blocks[S.activeBlock];
-  const blockDiscs = resolveBlockDisciplines(block);
-  const activeTheoryIndices =
-    S.interleaving?.activeTheoryIndices || getHotIndicesFromMode();
-
-  const hotDiscIds = new Set();
-  activeTheoryIndices.forEach((idx) => {
-    const d = blockDiscs[idx];
-    if (d && d.concursoId === targetConc.id) {
-      hotDiscIds.add(d.id);
-    }
-  });
-
-  // If no hot discipline found from block refs, check customCycle
-  if (
-    hotDiscIds.size === 0 &&
-    S.customCycle?.active &&
-    S.customCycle.disciplines
-  ) {
-    const todayLog = S.customCycle.log?.[todayStr];
-    if (todayLog && todayLog.disciplineId) {
-      const cDisc = S.customCycle.disciplines.find(
-        (cd) => cd.id === todayLog.disciplineId,
-      );
-      if (cDisc && cDisc.disciplineId) {
-        hotDiscIds.add(cDisc.disciplineId);
-      }
-    }
-  }
-
-  // Fallback: if still empty, use the first discipline of the concurso as hot
-  if (hotDiscIds.size === 0 && N > 0) {
-    hotDiscIds.add(discs[0].id);
-  }
-
-  // Find index positions in this concurso
-  const hotIndices = [];
-  discs.forEach((d, i) => {
-    if (hotDiscIds.has(d.id)) hotIndices.push(i);
-  });
-  hotIndices.sort((a, b) => a - b);
-
-  const hot = [];
-  const warm = [];
-  const cold = [];
-  const hotSet = new Set(hotIndices);
-
   function enrichDisc(disc, label) {
     const subjects = disc.subjects || [];
+    const parentIds = new Set(subjects.map((s) => s.parentId).filter(Boolean));
+    // Considera apenas assuntos agendáveis que foram explicitamente finalizados para métricas de revisão
+    const activeReviewSubjects = subjects.filter((s) => !parentIds.has(s.id) && Boolean(s.finished));
     let sumR = 0;
     let dueCount = 0;
-    subjects.forEach((s) => {
+    activeReviewSubjects.forEach((s) => {
       const r = computeRetrievabilityToday(s.fsrs, todayStr);
       sumR += r;
+      const isNew = !s.fsrs?.lastReview || (Number(s.fsrs?.reps || 0) === 0);
       const isDue =
-        (s.fsrs?.nextReview && s.fsrs.nextReview <= todayStr) || r < reqRet;
+        isNew ||
+        (s.fsrs?.nextReview && s.fsrs.nextReview <= todayStr) ||
+        r < reqRet;
       if (isDue) dueCount++;
     });
-    const avgR = subjects.length > 0 ? sumR / subjects.length : 1.0;
+    const avgR = activeReviewSubjects.length > 0 ? sumR / activeReviewSubjects.length : 1.0;
 
     return {
       id: disc.id,
@@ -1356,48 +1468,216 @@ export function computeConcursoTemperatures(concursoId = null) {
       subjects: subjects,
       avgRetrievability: Math.round(avgR * 100),
       dueCount,
-      totalSubjects: subjects.length,
+      totalSubjects: activeReviewSubjects.length,
       label,
     };
   }
 
-  // Hot disciplines
-  hotIndices.forEach((idx, i) => {
-    const disc = discs[idx];
-    hot.push(
-      enrichDisc(
-        disc,
-        hotIndices.length === 1
-          ? "disciplina atual na teoria"
-          : `disciplina ativa ${i + 1}`,
-      ),
+  const hotDiscIds = new Set();
+  const warmDiscIds = new Set();
+  const warmLabels = new Map();
+  const hotLabels = new Map();
+
+  function findDiscInTarget(d) {
+    if (!d) return null;
+    return discs.find(
+      (td) =>
+        (d.disciplineId && td.id === d.disciplineId) ||
+        (d.id && td.id === d.id) ||
+        (d.name && td.name && d.name.trim().toLowerCase() === td.name.trim().toLowerCase()),
     );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // ESTRUTURA EM CASCATA DE 3 NÍVEIS
+  // ══════════════════════════════════════════════════════════════════════
+  const cc = S.customCycle;
+  const hasActiveCustomCycle = Boolean(
+    cc &&
+      cc.active &&
+      Array.isArray(cc.disciplines) &&
+      cc.disciplines.some((cd) => findDiscInTarget(cd)),
+  );
+
+  const activeBlockObj = S.blocks ? S.blocks[S.activeBlock] : null;
+  const blockDiscs = activeBlockObj ? resolveBlockDisciplines(activeBlockObj) : [];
+  const hasActiveBlock = blockDiscs.some((bd) => findDiscInTarget(bd));
+
+  if (hasActiveCustomCycle) {
+    // ── NÍVEL 1: CICLO DE ESTUDOS PERSONALIZADO ──
+    const cDiscs = cc.disciplines;
+    const numCDiscs = cDiscs.length;
+    const offset = cc.startFromIndex || 0;
+    const order = [];
+    for (let i = 0; i < numCDiscs; i++) {
+      order.push((offset + i) % numCDiscs);
+    }
+
+    const discStates = order.map((cIdx, pos) => {
+      const cDisc = cDiscs[cIdx];
+      const prog = getDisciplineCycleProgress(cDisc.disciplineId || cDisc.id);
+      const targetMatch = findDiscInTarget(cDisc);
+      return { cDisc, cIdx, pos, prog, targetMatch };
+    });
+
+    // Identifica a disciplina atualmente em andamento no ciclo (não finalizada)
+    const activeEntry = discStates.find((e) => !e.prog.isFinished);
+
+    if (activeEntry) {
+      if (activeEntry.targetMatch) {
+        hotDiscIds.add(activeEntry.targetMatch.id);
+        hotLabels.set(activeEntry.targetMatch.id, "disciplina ativa no ciclo");
+      }
+
+      // Matéria anterior no ciclo (última estudada/finalizada) -> Morna
+      const prevPos = (activeEntry.pos - 1 + discStates.length) % discStates.length;
+      const prevEntry = discStates[prevPos];
+      if (prevEntry?.targetMatch && !hotDiscIds.has(prevEntry.targetMatch.id)) {
+        warmDiscIds.add(prevEntry.targetMatch.id);
+        warmLabels.set(prevEntry.targetMatch.id, "última disciplina estudada");
+      }
+
+      // Próxima matéria da fila no ciclo -> Morna
+      const nextPos = (activeEntry.pos + 1) % discStates.length;
+      const nextEntry = discStates[nextPos];
+      if (
+        nextEntry?.targetMatch &&
+        !hotDiscIds.has(nextEntry.targetMatch.id) &&
+        !warmDiscIds.has(nextEntry.targetMatch.id)
+      ) {
+        warmDiscIds.add(nextEntry.targetMatch.id);
+        warmLabels.set(nextEntry.targetMatch.id, "próxima disciplina do ciclo");
+      }
+    } else {
+      // Todas as matérias do ciclo concluídas: nenhuma é Quente
+      const lastEntry = discStates[discStates.length - 1];
+      if (lastEntry?.targetMatch) {
+        warmDiscIds.add(lastEntry.targetMatch.id);
+        warmLabels.set(lastEntry.targetMatch.id, "última disciplina finalizada do ciclo");
+      }
+    }
+
+  } else if (hasActiveBlock) {
+    // ── NÍVEL 2: BLOCO DE DISCIPLINAS ──
+    let activeBlockIdx = -1;
+
+    let hotIndices = Array.isArray(S.interleaving?.activeTheoryIndices)
+      ? S.interleaving.activeTheoryIndices.filter(
+          (i) => i >= 0 && i < blockDiscs.length && !isDisciplineFinishedInBlock(activeBlockObj, i),
+        )
+      : [];
+
+    if (hotIndices.length === 0) {
+      const modeIndices = getHotIndicesFromMode();
+      hotIndices = (modeIndices || []).filter(
+        (i) => i >= 0 && i < blockDiscs.length && !isDisciplineFinishedInBlock(activeBlockObj, i),
+      );
+    }
+
+    if (hotIndices.length > 0) {
+      hotIndices.forEach((hIdx) => {
+        const bd = blockDiscs[hIdx];
+        const match = findDiscInTarget(bd);
+        if (match) {
+          hotDiscIds.add(match.id);
+          hotLabels.set(match.id, "disciplina ativa no bloco");
+        }
+      });
+      activeBlockIdx = hotIndices[0];
+    } else {
+      for (let i = 0; i < blockDiscs.length; i++) {
+        if (!isDisciplineFinishedInBlock(activeBlockObj, i)) {
+          activeBlockIdx = i;
+          const match = findDiscInTarget(blockDiscs[i]);
+          if (match) {
+            hotDiscIds.add(match.id);
+            hotLabels.set(match.id, "disciplina atual do bloco");
+          }
+          break;
+        }
+      }
+    }
+
+    if (activeBlockIdx !== -1) {
+      const prevBlockIdx = (activeBlockIdx - 1 + blockDiscs.length) % blockDiscs.length;
+      const prevMatch = findDiscInTarget(blockDiscs[prevBlockIdx]);
+      if (prevMatch && !hotDiscIds.has(prevMatch.id)) {
+        warmDiscIds.add(prevMatch.id);
+        warmLabels.set(prevMatch.id, "última disciplina estudada");
+      }
+
+      const nextBlockIdx = (activeBlockIdx + 1) % blockDiscs.length;
+      const nextMatch = findDiscInTarget(blockDiscs[nextBlockIdx]);
+      if (nextMatch && !hotDiscIds.has(nextMatch.id) && !warmDiscIds.has(nextMatch.id)) {
+        warmDiscIds.add(nextMatch.id);
+        warmLabels.set(nextMatch.id, "próxima disciplina do bloco");
+      }
+    } else {
+      // Todas as matérias do bloco estão concluídas
+      const lastMatch = findDiscInTarget(blockDiscs[blockDiscs.length - 1]);
+      if (lastMatch) {
+        warmDiscIds.add(lastMatch.id);
+        warmLabels.set(lastMatch.id, "última disciplina finalizada do bloco");
+      }
+    }
+
+  } else {
+    // ── NÍVEL 3: ORDEM DIRETA NO GRUPO / CONCURSO ──
+    let activeDiscIdx = -1;
+    for (let i = 0; i < N; i++) {
+      if (!isDisciplineAnywhereFinished(discs[i].id, targetConc.id, discs[i].name)) {
+        activeDiscIdx = i;
+        hotDiscIds.add(discs[i].id);
+        hotLabels.set(discs[i].id, "disciplina atual de estudo");
+        break;
+      }
+    }
+
+    if (activeDiscIdx !== -1) {
+      if (activeDiscIdx > 0) {
+        const prevDisc = discs[activeDiscIdx - 1];
+        if (!hotDiscIds.has(prevDisc.id)) {
+          warmDiscIds.add(prevDisc.id);
+          warmLabels.set(prevDisc.id, "última disciplina estudada");
+        }
+      }
+      if (activeDiscIdx + 1 < N) {
+        const nextDisc = discs[activeDiscIdx + 1];
+        if (!hotDiscIds.has(nextDisc.id) && !warmDiscIds.has(nextDisc.id)) {
+          warmDiscIds.add(nextDisc.id);
+          warmLabels.set(nextDisc.id, "próxima disciplina a ser estudada");
+        }
+      }
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // SALVAGUARDA UNIVERSAL: Matéria finalizada NUNCA pode ser Hot
+  // ══════════════════════════════════════════════════════════════════════
+  for (const hId of [...hotDiscIds]) {
+    if (isDisciplineAnywhereFinished(hId, targetConc.id)) {
+      hotDiscIds.delete(hId);
+      warmDiscIds.add(hId);
+      warmLabels.set(hId, "disciplina finalizada (resfriando)");
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // MONTAGEM DAS LISTAS HOT, WARM E COLD
+  // ══════════════════════════════════════════════════════════════════════
+  const hot = [];
+  const warm = [];
+  const cold = [];
+
+  discs.forEach((d) => {
+    if (hotDiscIds.has(d.id)) {
+      hot.push(enrichDisc(d, hotLabels.get(d.id) || "disciplina atual na teoria"));
+    } else if (warmDiscIds.has(d.id)) {
+      warm.push(enrichDisc(d, warmLabels.get(d.id) || "em resfriamento"));
+    }
   });
 
-  if (hotIndices.length >= N) {
-    return { hot, warm, cold, concurso: targetConc };
-  }
-
-  // Warm disciplines
-  const firstHot = hotIndices[0];
-  const lastHot = hotIndices[hotIndices.length - 1];
-  const nextIdx = (lastHot + 1) % N;
-  const prevIdx = (firstHot - 1 + N) % N;
-
-  if (!hotSet.has(nextIdx)) {
-    warm.push(enrichDisc(discs[nextIdx], "próxima disciplina do ciclo"));
-  }
-  if (!hotSet.has(prevIdx) && prevIdx !== nextIdx) {
-    warm.push(enrichDisc(discs[prevIdx], "última disciplina estudada"));
-  }
-
-  // Cold disciplines (reverse order of cycle: highest index first)
-  const occupiedSet = new Set([...hotSet]);
-  warm.forEach((w) => {
-    const idx = discs.findIndex((d) => d.id === w.id);
-    if (idx !== -1) occupiedSet.add(idx);
-  });
-
+  const occupiedIds = new Set([...hotDiscIds, ...warmDiscIds]);
   const riskLabels = [
     "maior risco de esquecimento",
     "risco médio de esquecimento",
@@ -1405,10 +1685,11 @@ export function computeConcursoTemperatures(concursoId = null) {
   ];
 
   for (let i = N - 1; i >= 0; i--) {
-    if (!occupiedSet.has(i)) {
+    const d = discs[i];
+    if (!occupiedIds.has(d.id)) {
       cold.push(
         enrichDisc(
-          discs[i],
+          d,
           riskLabels[cold.length] || `prioridade ${cold.length + 1} de revisão`,
         ),
       );
@@ -1474,7 +1755,6 @@ export function computePapireiScores(
     cold: 1.0,
   };
   const reqRet = revisaoCfg.requestRetention || 0.9;
-  const maxDays = revisaoCfg.maxDaysPerDiscipline || 7;
 
   // Calculate total questions across all disciplines in the concurso for proportional weight
   let totalQuestions = 0;
@@ -1519,6 +1799,10 @@ export function computePapireiScores(
       // e NÃO o assunto pai por inteiro. Somente se o assunto NÃO tiver subtópicos ele é agendado diretamente.
       if (parentSubjectIds.has(sub.id)) return;
 
+      // REGRA DE FINALIZAÇÃO:
+      // Somente assuntos e subtópicos marcados como FINALIZADOS pelo usuário entram na fila de revisão
+      if (!sub.finished) return;
+
       const isPriority = Boolean(sub.isPriority);
       if (queueType === "normal" && isPriority) return;
       if (queueType === "priority" && !isPriority) return;
@@ -1548,43 +1832,62 @@ export function computePapireiScores(
       }
       Di = Math.min(Math.max(Di, 0.0), 1.0);
 
-      // Urgency (U_i)
+      // 1. Urgência Biológica Pura FSRS (U_i)
+      // O FSRS é a única autoridade no agendamento e urgência de memória
       let Ui = Math.pow(1 - Rfsrs, 2);
-      let deltaDays = 0;
-      let lastDateStr = sub.fsrs?.lastReview;
-      if (!lastDateStr && sub.studiedDates && sub.studiedDates.length > 0) {
-        lastDateStr = sub.studiedDates[sub.studiedDates.length - 1];
+      const isCardNew = !sub.fsrs?.lastReview || Number(sub.fsrs?.reps || 0) === 0;
+      if (isCardNew) {
+        // Assuntos novos finalizados recebem urgência neutra de baseline para entrada no ciclo
+        Ui = Math.max(Ui, 0.15);
       }
 
-      if (lastDateStr) {
-        const lastD = new Date(lastDateStr);
-        const todayD = new Date(todayStr);
+      // 2. Estagnação Estratégica (E_i) — Indicador contínuo de tempo sem contato
+      // Identifica o último contato relevante (revisão FSRS, sessão de estudo ou contato estratégico)
+      let lastContactDateStr = sub.lastStrategicContact || null;
+      if (sub.fsrs?.lastReview && (!lastContactDateStr || sub.fsrs.lastReview > lastContactDateStr)) {
+        lastContactDateStr = sub.fsrs.lastReview;
+      }
+      if (sub.studiedDates && sub.studiedDates.length > 0) {
+        const lastStudied = sub.studiedDates[sub.studiedDates.length - 1];
+        if (!lastContactDateStr || lastStudied > lastContactDateStr) {
+          lastContactDateStr = lastStudied;
+        }
+      }
+
+      let deltaDays = 0;
+      let Ei = 0.0; // Fator contínuo de estagnação [0.0 a 1.0)
+      if (lastContactDateStr) {
+        const lastD = new Date(String(lastContactDateStr).split("T")[0] + "T12:00:00");
+        const todayD = new Date(todayStr + "T12:00:00");
         deltaDays = Math.max(
           0,
           Math.floor((todayD - lastD) / (1000 * 60 * 60 * 24)),
         );
-        const timeFactor = Math.pow(deltaDays / maxDays, 2);
-        Ui = Math.max(Ui, Math.min(timeFactor, 2.0));
-      } else {
-        // Never studied: moderate baseline urgency
-        Ui = Math.max(Ui, 0.15);
+        // Função assintótica contínua: E_i = Δ / (Δ + 20)
+        // Crescimento suave e monótono, sem corte artificial de 7 dias e sem criar revisões forçadas
+        Ei = deltaDays / (deltaDays + 20);
       }
 
-      // Final Score calculation based on group mode
+      // Modulador de Estagnação no Score Osíris (+20% máx com abandono severo)
+      const stagnationMultiplier = 1 + 0.20 * Ei;
+
+      // Cálculo do Score Final Osíris com modulação de estagnação
       const isGeneralMode = targetConc.mode === "general";
       let score = 0;
 
       if (isGeneralMode) {
-        // MODO GERAL / LIVRE: 40% Dificuldade + 60% Urgência FSRS (Foco Biológico, sem pesos de edital)
+        // MODO GERAL / LIVRE: 40% Dificuldade + 60% Urgência FSRS (Foco Biológico)
         const wDiff = 0.4;
         const wUrg = 0.6;
-        score = parseFloat((wDiff * Di + wUrg * Ui).toFixed(4));
+        const baseScore = wDiff * Di + wUrg * Ui;
+        score = parseFloat((baseScore * stagnationMultiplier).toFixed(4));
       } else {
-        // MODO CONCURSO / VESTIBULAR: Fi * [ w1 * subRi + w2 * Di + w3 * Ui ]
+        // MODO CONCURSO / VESTIBULAR: Fi * [ w1 * subRi + w2 * Di + w3 * Ui ] * Modulador
         const w1 = weights.relevance ?? 0.2;
         const w2 = weights.difficulty ?? 0.3;
         const w3 = weights.urgency ?? 0.5;
-        score = parseFloat((Fi * (w1 * subRi + w2 * Di + w3 * Ui)).toFixed(4));
+        const baseScore = Fi * (w1 * subRi + w2 * Di + w3 * Ui);
+        score = parseFloat((baseScore * stagnationMultiplier).toFixed(4));
       }
 
       // Next Review formatting and delta with complete resilience
@@ -1592,63 +1895,78 @@ export function computePapireiScores(
       let nextReviewDateStr = null;
       let nextReviewFormatted = "Novo / Não revisado";
 
-      // Auto-populate / repair nextReview if missing or if <= lastReview (due to old sync bug)
-      if (sub.fsrs?.lastReview) {
-        const lastClean = String(sub.fsrs.lastReview).split("T")[0];
-        if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
-          const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
-          const nextD = new Date(lastClean + "T12:00:00");
-          nextD.setDate(nextD.getDate() + daysToAdd);
-          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
-        }
-      } else if (!sub.fsrs?.nextReview) {
-        if (sub.fsrs?.dueDate) {
-          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
-        } else if (sub.studiedDates && sub.studiedDates.length > 0) {
-          const lastStudied = String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0];
-          const nextD = new Date(lastStudied + "T12:00:00");
-          nextD.setDate(nextD.getDate() + 1);
-          sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
-        }
-      }
+      const hasRealReviews =
+        Number(sub.fsrs?.reps || 0) > 0 ||
+        (Array.isArray(sub.fsrs?.history) && sub.fsrs.history.length > 0);
+      const isNew = !hasRealReviews || sub.fsrs?.state === STATE.NEW || !sub.fsrs?.lastReview;
 
-      if (sub.fsrs?.nextReview) {
-        try {
-          const cleanDateStr = String(sub.fsrs.nextReview).split("T")[0];
-          nextReviewDateStr = cleanDateStr;
-          const nextD = new Date(cleanDateStr + "T00:00:00");
-          const todayD = new Date(todayStr + "T00:00:00");
-          const diff = Math.round(
-            (nextD.getTime() - todayD.getTime()) / (1000 * 60 * 60 * 24),
-          );
-          daysUntilNextReview = isNaN(diff) ? null : diff;
+      let tipo = "novo";
 
-          const parts = cleanDateStr.split("-");
-          const brDate =
-            parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : cleanDateStr;
-
-          if (daysUntilNextReview !== null) {
-            if (daysUntilNextReview < 0) {
-              nextReviewFormatted = `${brDate} (${Math.abs(daysUntilNextReview)}d atrasado)`;
-            } else if (daysUntilNextReview === 0) {
-              nextReviewFormatted = `${brDate} (Hoje)`;
-            } else if (daysUntilNextReview === 1) {
-              nextReviewFormatted = `${brDate} (Amanhã)`;
-            } else {
-              nextReviewFormatted = `${brDate} (em ${daysUntilNextReview}d)`;
-            }
-          } else {
-            nextReviewFormatted = brDate;
+      if (isNew) {
+        tipo = "novo";
+        nextReviewFormatted = "Novo / Não revisado";
+        daysUntilNextReview = 0;
+      } else {
+        // Auto-populate / repair nextReview if missing or if <= lastReview (due to old sync bug)
+        if (sub.fsrs?.lastReview) {
+          const lastClean = String(sub.fsrs.lastReview).split("T")[0];
+          if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
+            const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+            const nextD = new Date(lastClean + "T12:00:00");
+            nextD.setDate(nextD.getDate() + daysToAdd);
+            sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
           }
-        } catch (e) {
-          nextReviewFormatted = "Agendado";
+        } else if (!sub.fsrs?.nextReview && sub.fsrs?.dueDate) {
+          sub.fsrs.nextReview = String(sub.fsrs.dueDate).split("T")[0];
         }
-      } else if (sub.studiedDates && sub.studiedDates.length > 0) {
-        nextReviewFormatted = "Pendente de agendamento";
+
+        if (sub.fsrs?.nextReview) {
+          try {
+            const cleanDateStr = String(sub.fsrs.nextReview).split("T")[0];
+            nextReviewDateStr = cleanDateStr;
+            const nextD = new Date(cleanDateStr + "T00:00:00");
+            const todayD = new Date(todayStr + "T00:00:00");
+            const diff = Math.round(
+              (nextD.getTime() - todayD.getTime()) / (1000 * 60 * 60 * 24),
+            );
+            daysUntilNextReview = isNaN(diff) ? null : diff;
+
+            const parts = cleanDateStr.split("-");
+            const brDate =
+              parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : cleanDateStr;
+
+            if (daysUntilNextReview !== null) {
+              if (daysUntilNextReview < 0) {
+                nextReviewFormatted = `${brDate} (${Math.abs(daysUntilNextReview)}d atrasado)`;
+                tipo = "atrasado";
+              } else if (daysUntilNextReview === 0) {
+                nextReviewFormatted = `${brDate} (Hoje)`;
+                tipo = "revisao";
+              } else if (daysUntilNextReview === 1) {
+                nextReviewFormatted = `${brDate} (Amanhã)`;
+                tipo = "revisao";
+              } else {
+                nextReviewFormatted = `${brDate} (em ${daysUntilNextReview}d)`;
+                tipo = "revisao";
+              }
+            } else {
+              nextReviewFormatted = brDate;
+              tipo = "revisao";
+            }
+          } catch (e) {
+            nextReviewFormatted = "Agendado";
+            tipo = "revisao";
+          }
+        } else {
+          nextReviewFormatted = "Pendente de agendamento";
+          tipo = "revisao";
+        }
       }
+
+      sub.tipo = tipo;
 
       const isDue = Boolean(
-        !sub.fsrs?.lastReview ||
+        isNew ||
         (daysUntilNextReview !== null && daysUntilNextReview <= 0) ||
         Rfsrs < reqRet,
       );
@@ -1685,13 +2003,16 @@ export function computePapireiScores(
           correctQuestions: 0,
           errorRate: 0.0,
         },
-        lastDate: lastDateStr,
+        lastDate: lastContactDateStr,
         deltaDays,
+        stagnationDays: deltaDays,
+        stagnationFactor: Number(Ei.toFixed(4)),
         nextReview: sub.fsrs?.nextReview || nextReviewDateStr || null,
         lastReview: sub.fsrs?.lastReview || null,
         daysUntilNextReview,
         nextReviewFormatted,
         isDue,
+        tipo,
       });
     });
   });
@@ -1720,18 +2041,8 @@ export function getTodayRecommendations(
   const futureCandidates = all.filter((c) => c && !c.isDue);
 
   return {
-    primary:
-      todayCandidates.length > 0
-        ? todayCandidates[0]
-        : all.length > 0
-          ? all[0]
-          : null,
-    secondary:
-      todayCandidates.length > 1
-        ? todayCandidates[1]
-        : todayCandidates.length === 0 && all.length > 1
-          ? all[1]
-          : null,
+    primary: todayCandidates.length > 0 ? todayCandidates[0] : null,
+    secondary: todayCandidates.length > 1 ? todayCandidates[1] : null,
     todayCandidates,
     futureCandidates,
     all,
@@ -1760,6 +2071,8 @@ export function getQueueCounts(concursoId = null) {
     subjects.forEach((s) => {
       // Ignora assuntos pais que foram subdivididos em subtópicos
       if (parentIds.has(s.id)) return;
+      // REGRA DE FINALIZAÇÃO: Apenas assuntos finalizados entram na contagem das filas de revisão
+      if (!s.finished) return;
       if (s.isPriority) priority++;
       else normal++;
     });
@@ -1862,6 +2175,7 @@ export function recordSubjectReview(
 
   // Run FSRS scheduling
   subject.fsrs = scheduleReview(subject.fsrs, rating, todayStr, reqRet);
+  subject.tipo = "revisao";
 
   // Update question metrics if provided
   const total = Number(questionStats?.total) || 0;
@@ -2016,6 +2330,69 @@ export function recordManualStudySession(
   if (!subject.studiedDates.includes(dateStr)) {
     subject.studiedDates.push(dateStr);
   }
+
+  persist();
+  return { success: true, subject, session: sessionRecord };
+}
+
+/**
+ * Registra um contato estratégico com o assunto/disciplina (mitiga estagnação sem alterar o agendamento FSRS)
+ */
+export function recordStrategicContact(
+  concursoId,
+  disciplineId,
+  subjectId,
+  todayStr = new Date().toISOString().slice(0, 10),
+  durationMinutes = 0,
+) {
+  const conc = getConcursoById(concursoId);
+  if (!conc) return { success: false, message: "Concurso não encontrado" };
+
+  const disc = (conc.disciplines || []).find((d) => d.id === disciplineId);
+  if (!disc) return { success: false, message: "Disciplina não encontrada" };
+
+  const subject = (disc.subjects || []).find((s) => s.id === subjectId);
+  if (!subject) return { success: false, message: "Assunto não encontrado" };
+
+  subject.lastStrategicContact = todayStr;
+  if (!subject.studiedDates) subject.studiedDates = [];
+  if (!subject.studiedDates.includes(todayStr)) {
+    subject.studiedDates.push(todayStr);
+  }
+
+  const durationMin = Math.max(0, Number(durationMinutes) || 0);
+  if (durationMin > 0) {
+    if (!subject.metrics) {
+      subject.metrics = {
+        totalQuestions: 0,
+        correctQuestions: 0,
+        errorRate: 0.0,
+        totalMinutes: 0,
+        lastStudiedType: "strategic_contact",
+      };
+    }
+    subject.metrics.totalMinutes = Number(
+      ((Number(subject.metrics.totalMinutes) || 0) + durationMin).toFixed(2),
+    );
+  }
+
+  const sessionRecord = {
+    id: crypto.randomUUID(),
+    assuntoId: subject.id,
+    disciplinaId: disc.id,
+    sessionType: "strategic_contact",
+    durationMinutes: durationMin,
+    durationSeconds: Math.round(durationMin * 60),
+    rating: null,
+    questionsTotal: 0,
+    questionsCorrect: 0,
+    errorRate: 0.0,
+    notes: "Contato estratégico para mitigação de estagnação",
+    completedAt: new Date().toISOString(),
+  };
+
+  if (!Array.isArray(S.studySessions)) S.studySessions = [];
+  S.studySessions.unshift(sessionRecord);
 
   persist();
   return { success: true, subject, session: sessionRecord };

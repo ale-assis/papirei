@@ -3,7 +3,7 @@
    ═══════════════════════════════════════════════ */
 
 import { supabase } from '../lib/supabaseClient.js';
-import { ensureValidUUIDs } from '../state.js';
+import { ensureValidUUIDs, cleanupUnfinishedSubjectsFromReviewQueue } from '../state.js';
 
 export async function loadStateFromCloud(userId) {
   if (!userId) return null;
@@ -171,6 +171,8 @@ export async function loadStateFromCloud(userId) {
               : (sMeta.fsrs || undefined),
             weight: sMeta.weight !== undefined ? sMeta.weight : null,
             difficultyBaseline: sMeta.difficultyBaseline || null,
+            tipo: s.tipo || sMeta.tipo || (fsrs?.last_review ? 'revisao' : 'novo'),
+            lastStrategicContact: sMeta.lastStrategicContact || null,
           };
         });
 
@@ -361,6 +363,8 @@ export async function syncStateToCloud(user, state) {
             weight: s.weight !== undefined ? s.weight : null,
             difficultyBaseline: s.difficultyBaseline || null,
             fsrs: s.fsrs || null,
+            tipo: s.tipo || (s.fsrs?.lastReview ? 'revisao' : 'novo'),
+            lastStrategicContact: s.lastStrategicContact || null,
           };
 
           assuntos.push({
@@ -373,10 +377,11 @@ export async function syncStateToCloud(user, state) {
             relevance_weight: Number(s.relevanceWeight || 1.0),
             difficulty_weight: Number(s.difficultyWeight || 1.0),
             tags: s.tags || [],
+            tipo: s.tipo || (s.fsrs?.lastReview ? 'revisao' : 'novo'),
             created_at: s.createdAt ? new Date(s.createdAt).toISOString() : new Date().toISOString(),
           });
 
-          if (s.fsrs) {
+          if (s.fsrs && s.finished) {
             const nextDateVal = s.fsrs.nextReview || s.fsrs.dueDate;
             fsrsStates.push({
               user_id: userId,
@@ -408,7 +413,16 @@ export async function syncStateToCloud(user, state) {
 
     if (assuntos.length > 0) {
       const { error: aErr } = await supabase.from('assuntos').upsert(assuntos);
-      if (aErr) throw new Error('Erro ao salvar assuntos: ' + aErr.message);
+      if (aErr) {
+        if (aErr.message && (aErr.message.includes('tipo') || aErr.message.includes('schema cache'))) {
+          console.warn('[CloudStorage] Coluna tipo ainda não detectada na tabela assuntos do Supabase. Executando fallback sem campo tipo na tabela relacional. Execute o comando SQL no Supabase para ativar a coluna nativa.');
+          const assuntosSemTipo = assuntos.map(({ tipo, ...rest }) => rest);
+          const { error: fallbackErr } = await supabase.from('assuntos').upsert(assuntosSemTipo);
+          if (fallbackErr) throw new Error('Erro ao salvar assuntos: ' + fallbackErr.message);
+        } else {
+          throw new Error('Erro ao salvar assuntos: ' + aErr.message);
+        }
+      }
 
       const currentSubIds = assuntos.map((s) => s.id);
       await supabase.from('assuntos').delete().eq('user_id', userId).not('id', 'in', `(${currentSubIds.join(',')})`);
@@ -419,6 +433,20 @@ export async function syncStateToCloud(user, state) {
     if (fsrsStates.length > 0) {
       const { error: fErr } = await supabase.from('fsrs_states').upsert(fsrsStates, { onConflict: 'assunto_id' });
       if (fErr) console.warn('[CloudStorage] Aviso ao salvar fsrs_states:', fErr.message);
+    }
+
+    // Limpa registros de fsrs_states no Supabase pertencentes a assuntos que NÃO estão finalizados
+    const unfinishedSubIds = [];
+    (state.concursos || []).forEach((c) => {
+      (c.disciplines || []).forEach((d) => {
+        (d.subjects || []).forEach((s) => {
+          if (!s.finished) unfinishedSubIds.push(s.id);
+        });
+      });
+    });
+    if (unfinishedSubIds.length > 0) {
+      const { error: delErr } = await supabase.from('fsrs_states').delete().eq('user_id', userId).in('assunto_id', unfinishedSubIds);
+      if (delErr) console.warn('[CloudStorage] Aviso ao expurgar fsrs_states não finalizados:', delErr.message);
     }
 
     // 3. Redações
@@ -658,4 +686,7 @@ export function applyCloudDataToState(cloudData, state) {
       state.backupSettings.enabled = cloudData.userBackups.auto_backup_enabled;
     }
   }
+
+  // 6. Auditoria e Saneamento da Fila de Revisão pós-carregamento da nuvem
+  cleanupUnfinishedSubjectsFromReviewQueue(state);
 }
