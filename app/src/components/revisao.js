@@ -563,7 +563,7 @@ function buildHeroSection(
   if (completedDaily) {
     const nextCandidate =
       todayCandidates && todayCandidates.length > 0
-        ? todayCandidates[0]
+        ? todayCandidates.find((c) => !c.isNew && c.tipo !== "novo") || null
         : null;
     return buildHeroConcludedSection(
       completedDaily,
@@ -574,12 +574,19 @@ function buildHeroSection(
   }
 
   if (!primary || (todayCandidates.length === 0 && !completedDaily)) {
+    const hasNovos = todayCandidates.some((c) => c.tipo === "novo" || c.isNew);
     return `
       <div class="card mb20">
         <div class="card-body" style="text-align:center;padding:36px 20px;">
           <div style="font-size:36px;margin-bottom:8px;">✓</div>
           <h3 style="font-size:16px;font-weight:600;color:var(--text);margin-bottom:4px;">Nenhuma revisão pendente para hoje</h3>
-          <p style="font-size:13px;color:var(--text-2);">Seus assuntos estão com a retenção biológica em dia!</p>
+          <p style="font-size:13px;color:var(--text-2);">
+            ${
+              hasNovos
+                ? "Seus assuntos em repetição espaçada estão em dia! Você possui assuntos novos na lista abaixo prontos para a 1ª revisão."
+                : "Seus assuntos estão com a retenção biológica em dia!"
+            }
+          </p>
         </div>
       </div>
     `;
@@ -841,7 +848,7 @@ function renderQueueSubjectRow(item, rank = null, showType = true) {
       </div>
       <div class="rev-queue-score" title="Score final do algoritmo Osíris">
         <span class="fs11 text-3">Score</span>
-        <strong style="color:var(--primary-text);font-size:14px;">${item.score}</strong>
+        <strong style="color:var(--primary-text);font-size:14px;">${item.tipo === "novo" || item.isNew || !item.score ? "—" : item.score}</strong>
       </div>
       <div class="rev-queue-metric rev-queue-temp-metric" title="Temperatura no Ciclo de Estudos">
         <span class="fs11 text-3">Temperatura</span>
@@ -1283,7 +1290,7 @@ function buildBancoAssuntosScreen(
         </div>
         <div class="rev-queue-score" title="Score final do algoritmo Osíris">
           <span class="fs11 text-3">Score</span>
-          <strong style="color:var(--primary-text);font-size:14px;">${item.score}</strong>
+          <strong style="color:var(--primary-text);font-size:14px;">${item.tipo === "novo" || item.isNew || !item.score ? "—" : item.score}</strong>
         </div>
         <div class="rev-queue-metric rev-queue-temp-metric" title="Temperatura no Ciclo de Estudos">
           <span class="fs11 text-3">Temperatura</span>

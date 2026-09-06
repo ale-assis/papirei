@@ -221,4 +221,36 @@ assert.strictEqual(scoresAfterContact[0].stagnationDays, 0, "stagnationDays deve
 assert.strictEqual(scoresAfterContact[0].stagnationFactor, 0, "stagnationFactor deve ser 0 após contato estratégico.");
 console.log("   ✓ Contato estratégico zerou a estagnação e preservou 100% o agendamento FSRS.");
 
+// ── TESTE 6: Assuntos Novos não integram o Osíris e NUNCA são sugeridos no Card Hero ──
+console.log("\n6. Testando que Assuntos Novos não integram o Osíris e NUNCA são sugeridos no Card Hero...");
+const newSubId = "sub-test-new";
+S.concursos[0].disciplines[0].subjects.push({
+  id: newSubId,
+  name: "Controle de Constitucionalidade",
+  finished: true,
+  isPriority: false,
+  metrics: { totalQuestions: 0, correctQuestions: 0, errorRate: 0.0 },
+  studiedDates: [],
+  fsrs: createDefaultFSRSData(),
+});
+
+// Configura o assunto anterior como futuro (não vencido hoje)
+subObj.fsrs.nextReview = "2026-10-15";
+subObj.fsrs.lastReview = "2026-09-01";
+subObj.fsrs.stability = 45;
+
+const scoresWithNew = computePapireiScores(concId, "2026-09-03", "normal");
+const newCandidate = scoresWithNew.find((c) => c.subjectId === newSubId);
+assert.ok(newCandidate, "Assunto novo deve constar nos candidatos.");
+assert.strictEqual(newCandidate.isNew, true, "isNew deve ser true.");
+assert.strictEqual(newCandidate.tipo, "novo", "tipo deve ser 'novo'.");
+assert.strictEqual(newCandidate.score, 0, "Assuntos novos NÃO integram o Osíris e devem ter score 0!");
+
+const recWithNew = getTodayRecommendations(concId, "normal", "2026-09-03");
+assert.strictEqual(recWithNew.primary, null, "Card Hero NUNCA deve sugerir assunto novo como primary!");
+assert.strictEqual(recWithNew.secondary, null, "Card Hero NUNCA deve sugerir assunto novo como secondary!");
+assert.ok(recWithNew.todayCandidates.some((c) => c.subjectId === newSubId), "Assunto novo deve estar em todayCandidates para a lista de novos.");
+console.log("   ✓ Assunto novo tem score 0 e NUNCA é sugerido pelo Card Hero.");
+
 console.log("\n🎉 TODOS OS TESTES PASSARAM COM SUCESSO!");
+

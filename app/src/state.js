@@ -1841,86 +1841,89 @@ export function computePapireiScores(
       }
       Di = Math.min(Math.max(Di, 0.0), 1.0);
 
-      // 1. Urgência Biológica Pura FSRS (U_i)
-      // O FSRS é a única autoridade no agendamento e urgência de memória
-      let Ui = Math.pow(1 - Rfsrs, 2);
-      const isCardNew = !sub.fsrs?.lastReview || Number(sub.fsrs?.reps || 0) === 0;
-      if (isCardNew) {
-        // Assuntos novos finalizados recebem urgência neutra de baseline para entrada no ciclo
-        Ui = Math.max(Ui, 0.15);
-      }
-
-      // 2. Estagnação Estratégica (E_i) — Indicador contínuo de tempo sem contato
-      // Identifica o último contato relevante (revisão FSRS, sessão de estudo ou contato estratégico)
-      let lastContactDateStr = sub.lastStrategicContact || null;
-      if (sub.fsrs?.lastReview && (!lastContactDateStr || sub.fsrs.lastReview > lastContactDateStr)) {
-        lastContactDateStr = sub.fsrs.lastReview;
-      }
-      if (sub.studiedDates && sub.studiedDates.length > 0) {
-        const lastStudied = sub.studiedDates[sub.studiedDates.length - 1];
-        if (!lastContactDateStr || lastStudied > lastContactDateStr) {
-          lastContactDateStr = lastStudied;
-        }
-      }
-
-      let deltaDays = 0;
-      let Ei = 0.0; // Fator contínuo de estagnação [0.0 a 1.0)
-      if (lastContactDateStr) {
-        const lastD = new Date(String(lastContactDateStr).split("T")[0] + "T12:00:00");
-        const todayD = new Date(todayStr + "T12:00:00");
-        deltaDays = Math.max(
-          0,
-          Math.floor((todayD - lastD) / (1000 * 60 * 60 * 24)),
-        );
-        // Função assintótica contínua: E_i = Δ / (Δ + 20)
-        // Crescimento suave e monótono, sem corte artificial de 7 dias e sem criar revisões forçadas
-        Ei = deltaDays / (deltaDays + 20);
-      }
-
-      // Modulador de Estagnação no Score Osíris (+20% máx com abandono severo)
-      const stagnationMultiplier = 1 + 0.20 * Ei;
-
-      // Cálculo do Score Final Osíris com modulação de estagnação
-      const isGeneralMode = targetConc.mode === "general";
-      let score = 0;
-
-      if (isGeneralMode) {
-        // MODO GERAL / LIVRE: 40% Dificuldade + 60% Urgência FSRS (Foco Biológico)
-        const wDiff = 0.4;
-        const wUrg = 0.6;
-        const baseScore = wDiff * Di + wUrg * Ui;
-        score = parseFloat((baseScore * stagnationMultiplier).toFixed(4));
-      } else {
-        // MODO CONCURSO / VESTIBULAR: Fi * [ w1 * subRi + w2 * Di + w3 * Ui ] * Modulador
-        const w1 = weights.relevance ?? 0.2;
-        const w2 = weights.difficulty ?? 0.3;
-        const w3 = weights.urgency ?? 0.5;
-        const baseScore = Fi * (w1 * subRi + w2 * Di + w3 * Ui);
-        score = parseFloat((baseScore * stagnationMultiplier).toFixed(4));
-      }
-
-      // Next Review formatting and delta with complete resilience
-      let daysUntilNextReview = null;
-      let nextReviewDateStr = null;
-      let nextReviewFormatted = "Novo / Não revisado";
-
+      // Identifica se é um assunto novo (nunca revisado)
       const hasRealReviews =
         Number(sub.fsrs?.reps || 0) > 0 ||
         (Array.isArray(sub.fsrs?.history) && sub.fsrs.history.length > 0);
       const isNew = !hasRealReviews || sub.fsrs?.state === STATE.NEW || !sub.fsrs?.lastReview;
 
+      let score = 0;
+      let Ui = 0;
+      let Ei = 0.0;
+      let deltaDays = 0;
+      let stagnationMultiplier = 1.0;
+      let lastContactDateStr = sub.lastStrategicContact || null;
+      let daysUntilNextReview = null;
+      let nextReviewDateStr = null;
+      let nextReviewFormatted = "Novo / Não revisado";
       let tipo = "novo";
 
       if (isNew) {
+        // ASSUNTOS NOVOS:
+        // Não integram o ranking Osíris até serem revisados pela 1ª vez.
+        // Ficam disponíveis na fila de "Assuntos Novos" para que o usuário inicie a 1ª revisão quando desejar,
+        // mas não recebem pontuação competitiva do Osíris e nunca são sugeridos pelo Card Hero.
+        score = 0;
+        Ui = 0;
         tipo = "novo";
         nextReviewFormatted = "Novo / Não revisado";
-        daysUntilNextReview = 0;
+        daysUntilNextReview = null;
       } else {
+        // ASSUNTOS JÁ REVISADOS (INTEGRAM O SISTEMA OSÍRIS):
+        // 1. Urgência Biológica Pura FSRS (U_i)
+        Ui = Math.pow(1 - Rfsrs, 2);
+
+        // 2. Estagnação Estratégica (E_i) — Indicador contínuo de tempo sem contato
+        if (sub.fsrs?.lastReview && (!lastContactDateStr || sub.fsrs.lastReview > lastContactDateStr)) {
+          lastContactDateStr = sub.fsrs.lastReview;
+        }
+        if (sub.studiedDates && sub.studiedDates.length > 0) {
+          const lastStudied = sub.studiedDates[sub.studiedDates.length - 1];
+          if (!lastContactDateStr || lastStudied > lastContactDateStr) {
+            lastContactDateStr = lastStudied;
+          }
+        }
+
+        if (lastContactDateStr) {
+          const lastD = new Date(String(lastContactDateStr).split("T")[0] + "T12:00:00");
+          const todayD = new Date(todayStr + "T12:00:00");
+          deltaDays = Math.max(
+            0,
+            Math.floor((todayD - lastD) / (1000 * 60 * 60 * 24)),
+          );
+          // Função assintótica contínua: E_i = Δ / (Δ + 20)
+          Ei = deltaDays / (deltaDays + 20);
+        }
+
+        // Modulador de Estagnação no Score Osíris (+20% máx com abandono severo)
+        stagnationMultiplier = 1 + 0.20 * Ei;
+
+        // Cálculo do Score Final Osíris com modulação de estagnação
+        const isGeneralMode = targetConc.mode === "general";
+        if (isGeneralMode) {
+          // MODO GERAL / LIVRE: 40% Dificuldade + 60% Urgência FSRS (Foco Biológico)
+          const wDiff = 0.4;
+          const wUrg = 0.6;
+          const baseScore = wDiff * Di + wUrg * Ui;
+          score = parseFloat((baseScore * stagnationMultiplier).toFixed(4));
+        } else {
+          // MODO CONCURSO / VESTIBULAR: Fi * [ w1 * subRi + w2 * Di + w3 * Ui ] * Modulador
+          const w1 = weights.relevance ?? 0.2;
+          const w2 = weights.difficulty ?? 0.3;
+          const w3 = weights.urgency ?? 0.5;
+          const baseScore = Fi * (w1 * subRi + w2 * Di + w3 * Ui);
+          score = parseFloat((baseScore * stagnationMultiplier).toFixed(4));
+        }
+
         // Auto-populate / repair nextReview if missing or if <= lastReview (due to old sync bug)
         if (sub.fsrs?.lastReview) {
           const lastClean = String(sub.fsrs.lastReview).split("T")[0];
           if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
-            const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+            const maxInterval = S.revisaoConfig?.maxInterval || 365;
+            const daysToAdd = Math.min(
+              maxInterval,
+              Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1)),
+            );
             const nextD = new Date(lastClean + "T12:00:00");
             nextD.setDate(nextD.getDate() + daysToAdd);
             sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
@@ -2021,6 +2024,7 @@ export function computePapireiScores(
         daysUntilNextReview,
         nextReviewFormatted,
         isDue,
+        isNew,
         tipo,
       });
     });
@@ -2028,9 +2032,15 @@ export function computePapireiScores(
 
   // Sort descending by score. In tie-break: highest urgency first, highest relevance, then cold Kanban priority
   candidates.sort((a, b) => {
+    // Assuntos já revisados no Osíris (!a.isNew) sempre têm precedência sobre assuntos não revisados (b.isNew)
+    if (a.isNew !== b.isNew) {
+      return a.isNew ? 1 : -1;
+    }
     if (b.score !== a.score) return b.score - a.score;
     if (b.urgency !== a.urgency) return b.urgency - a.urgency;
     if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+    if (a.disciplineOrder !== b.disciplineOrder) return a.disciplineOrder - b.disciplineOrder;
+    if (a.subjectOrder !== b.subjectOrder) return a.subjectOrder - b.subjectOrder;
     return a.coldPriority - b.coldPriority;
   });
 
@@ -2049,14 +2059,20 @@ export function getTodayRecommendations(
   const todayCandidates = all.filter((c) => c && c.isDue);
   const futureCandidates = all.filter((c) => c && !c.isDue);
 
+  // Card Hero NUNCA sugere assuntos novos: apenas assuntos já revisados entram na recomendação principal
+  const reviewDueCandidates = todayCandidates.filter(
+    (c) => !c.isNew && c.tipo !== "novo",
+  );
+
   return {
-    primary: todayCandidates.length > 0 ? todayCandidates[0] : null,
-    secondary: todayCandidates.length > 1 ? todayCandidates[1] : null,
+    primary: reviewDueCandidates.length > 0 ? reviewDueCandidates[0] : null,
+    secondary: reviewDueCandidates.length > 1 ? reviewDueCandidates[1] : null,
     todayCandidates,
     futureCandidates,
     all,
     totalCount: all.length,
     dueCount: todayCandidates.length,
+    reviewDueCount: reviewDueCandidates.length,
   };
 }
 
