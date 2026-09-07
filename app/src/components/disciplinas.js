@@ -155,14 +155,16 @@ export function renderDisciplinas() {
       <div class="page-sub">Gerencie seus grupos, disciplinas, assuntos e blocos de estudo</div>
     </div>
 
-    <!-- Abas Desacopladas de Navegação (Grupos / Blocos de estudo) -->
-    <div class="flex items-center gap10 mb16 flex-wrap" id="disciplinas-tabs">
-      <button class="btn ${activeDisciplinasTab === "concursos" ? "btn-primary" : "btn-ghost"}" onclick="window.__setDisciplinasTab('concursos')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
-        📁 Grupos (${concursos.length})
-      </button>
-      <button class="btn ${activeDisciplinasTab === "blocos" ? "btn-primary" : "btn-ghost"}" onclick="window.__setDisciplinasTab('blocos')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
-        ◆ Blocos de estudo (${blocks.length})
-      </button>
+    <!-- Abas Segmentadas de Navegação (Grupos / Blocos de estudo) -->
+    <div class="mb20" id="disciplinas-tabs">
+      <div class="detail-segmented-nav" style="margin-bottom:0;">
+        <button class="detail-segmented-btn ${activeDisciplinasTab === "concursos" ? "active" : ""}" onclick="window.__setDisciplinasTab('concursos')">
+          📁 Grupos (${concursos.length})
+        </button>
+        <button class="detail-segmented-btn ${activeDisciplinasTab === "blocos" ? "active" : ""}" onclick="window.__setDisciplinasTab('blocos')">
+          ◆ Blocos de estudo (${blocks.length})
+        </button>
+      </div>
     </div>
 
     ${tagFilterBarHTML}
@@ -225,7 +227,9 @@ function buildConcursoCard(conc, ci) {
     (a, b) => (a.order ?? 0) - (b.order ?? 0),
   );
 
-  if (activeTagFilter) {
+  const isConcMatchingTag = activeTagFilter && (conc.tags || []).includes(activeTagFilter);
+
+  if (activeTagFilter && !isConcMatchingTag) {
     sortedDiscs = sortedDiscs.filter(
       (d) =>
         (d.tags || []).includes(activeTagFilter) ||
@@ -235,6 +239,13 @@ function buildConcursoCard(conc, ci) {
     );
     if (sortedDiscs.length === 0) return "";
   }
+
+  const concTagsHTML =
+    conc.tags && conc.tags.length > 0
+      ? `<div class="papirei-tag-list" onclick="event.stopPropagation()">
+        ${conc.tags.map((t) => `<span class="papirei-tag ${activeTagFilter === t ? "active" : ""}" onclick="window.__filterByTag('${escHtml(t)}')" title="Filtrar por tag '${escHtml(t)}'">🏷️ ${escHtml(t)}</span>`).join("")}
+       </div>`
+      : "";
 
   const discsHTML = sortedDiscs
     .map((disc, di) =>
@@ -248,13 +259,17 @@ function buildConcursoCard(conc, ci) {
         <div class="concurso-header-left">
           <span class="concurso-arrow ${isOpen ? "open" : ""}">▶</span>
           <span class="concurso-icon">📁</span>
-          <input class="concurso-name-input" value="${escHtml(conc.name)}"
-            onclick="event.stopPropagation()"
-            onchange="window.__discRenameConcurso('${conc.id}', this.value)"
-            placeholder="Nome do grupo"
-            title="Editar nome do grupo">
+          <span class="concurso-name-text"
+            onclick="event.stopPropagation(); window.__openGroupDetail('${conc.id}')"
+            title="Clique para gerenciar o grupo ${escHtml(conc.name)}">
+            ${escHtml(conc.name)}
+          </span>
+          ${concTagsHTML}
         </div>
         <div class="concurso-header-right" onclick="event.stopPropagation()">
+          <button class="btn btn-xs btn-ghost" onclick="window.__openGroupDetail('${conc.id}')" title="Gerenciar grupo, tags e modo" style="font-size:11px;padding:3px 8px;font-weight:600;color:var(--primary-text);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            ⚙️ Gerenciar
+          </button>
           ${
             conc.mode === "general"
               ? `<button class="btn btn-xs btn-ghost" onclick="window.__discOpenEditModeModal('${conc.id}')" title="Modo Geral / Livre — Clique para alterar" style="border:1px solid rgba(130,170,255,0.35);color:var(--b1-text);padding:3px 9px;border-radius:var(--radius-pill);font-size:11px;font-weight:700;">📚 Geral</button>`
@@ -274,7 +289,7 @@ function buildConcursoCard(conc, ci) {
           <button class="btn btn-xs btn-secondary" onclick="event.stopPropagation(); window.__discCreateBlockFromGroup('${conc.id}')" style="padding:4px 10px;font-size:12px;" title="Criar bloco de estudos com todas as disciplinas deste grupo">
             ◆ Criar bloco
           </button>
-          <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation(); window.__discOpenEditModeModal('${conc.id}')" style="padding:4px 10px;font-size:12px;border:1px solid var(--border);" title="Configurar se este grupo é Concurso ou Geral">
+          <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation(); window.__openGroupDetail('${conc.id}')" style="padding:4px 10px;font-size:12px;border:1px solid var(--border);" title="Gerenciar grupo e modo de estudo">
             ⚙️ Modo: ${conc.mode === "general" ? "Geral / Livre" : "Concurso / Vestibular"}
           </button>
           <span style="margin-left:4px;">${discCount} disciplina${discCount !== 1 ? "s" : ""} ${sourceBadge}</span>
@@ -411,11 +426,6 @@ function buildDisciplineAccordion(conc, disc, displayIndex, totalDiscs) {
             title="Clique para gerenciar a disciplina ${escHtml(disc.name)}">
             ${escHtml(disc.name)}
           </span>
-          <button class="btn-disc-add-subject"
-            onclick="event.stopPropagation(); window.__discAddSubject('${conc.id}', '${disc.id}', null)"
-            title="Adicionar assunto à disciplina ${escHtml(disc.name)}">
-            + Adicionar assunto
-          </button>
           ${discTagsHTML}
         </div>
         <div class="disc-accordion-spacer" style="flex:1;min-width:12px;"></div>
@@ -485,8 +495,8 @@ function buildRootSubjectItem(
         </span>
         <button class="btn-add-subtopic"
           onclick="event.stopPropagation(); window.__discAddSubject('${conc.id}', '${disc.id}', '${sub.id}')"
-          title="Adicionar subtópico a '${escHtml(sub.name || "Assunto")}">
-          + Subtópico
+          title="Adicionar subtópico para este assunto">
+          +
         </button>
         ${subTagsHTML}
       </div>

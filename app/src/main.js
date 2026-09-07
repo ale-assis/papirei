@@ -17,6 +17,7 @@ import { renderDashboard } from './components/dashboard.js';
 import { createBlocoRenderer } from './components/bloco.js';
 import { renderDisciplinas } from './components/disciplinas.js';
 import { renderDisciplineDetail } from './components/disciplinaDetail.js';
+import { renderGroupDetail } from './components/grupoDetail.js';
 import { renderSubjectDetail } from './components/assuntoDetail.js';
 import { renderRedacao } from './components/redacao.js';
 import { renderRevisao } from './components/revisao.js';
@@ -28,8 +29,19 @@ import { showAuthModal } from './components/authModal.js';
 import { loadStateFromCloud, applyCloudDataToState, syncStateToCloud } from './services/cloudStorageService.js';
 
 // Global navigation contexts
+window.__currentGroupContext = { concId: null };
 window.__currentDisciplineContext = { concId: null, discId: null };
 window.__currentSubjectContext = { concId: null, discId: null, subId: null, fromSource: 'disciplinas' };
+
+window.__openGroupDetail = (concId) => {
+  window.__currentGroupContext = { concId };
+  renderGroupDetail(concId);
+  navigate('grupo-detail');
+};
+
+window.__goBackFromGroup = () => {
+  navigate('disciplinas');
+};
 
 window.__openDisciplineDetail = (concId, discId) => {
   window.__currentDisciplineContext = { concId, discId };
@@ -48,7 +60,7 @@ function buildPageContainers() {
   const main = document.getElementById('main-content');
 
   // Core pages
-  const pages = ['dashboard', 'disciplinas', 'disciplina-detail', 'assunto-detail', 'revisao', 'redacao', 'ciclo', 'config'];
+  const pages = ['dashboard', 'disciplinas', 'grupo-detail', 'disciplina-detail', 'assunto-detail', 'revisao', 'redacao', 'ciclo', 'config'];
 
   // Collect existing page IDs
   const existing = new Set();
@@ -100,6 +112,13 @@ function buildPageContainers() {
 function registerPages() {
   registerPage('dashboard', renderDashboard);
   registerPage('disciplinas', renderDisciplinas);
+  registerPage('grupo-detail', () => {
+    if (window.__currentGroupContext?.concId) {
+      renderGroupDetail(window.__currentGroupContext.concId);
+    } else {
+      renderDisciplinas();
+    }
+  });
   registerPage('disciplina-detail', () => {
     if (window.__currentDisciplineContext?.concId && window.__currentDisciplineContext?.discId) {
       renderDisciplineDetail(window.__currentDisciplineContext.concId, window.__currentDisciplineContext.discId);

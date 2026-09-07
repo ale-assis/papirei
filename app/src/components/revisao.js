@@ -32,11 +32,17 @@ let currentTab = "normal"; // 'normal' | 'priority'
 let viewMode = "main"; // 'main' | 'banco' | 'settings'
 let bancoSearchQuery = "";
 let bancoFilter = "all"; // 'all' | 'due' | 'future'
-let activeTimer = null;
-let timerSecondsRemaining = 0;
-let timerRunning = false;
-let modalSessionStartTime = null;
-let modalTimerInitialSeconds = 40 * 60;
+let modalTimer = {
+  mode: "stopwatch", // 'stopwatch' | 'countdown' | 'manual'
+  running: false,
+  startedAt: null,
+  accumulatedMs: 0,
+  countdownInitialSec: 40 * 60,
+  userEngaged: false,
+  manualMinutes: null,
+  intervalId: null,
+};
+let originalDocTitle = null;
 let modalSavedQuestionStats = null;
 let showSecondRecommendation = false;
 let currentReviewSnapshot = null;
@@ -520,8 +526,8 @@ function buildHeroConcludedSection(
           <div class="rev-metric-card">
             <div class="rev-metric-info">
               <div class="rev-metric-caption">Tempo de Estudo</div>
-              <div class="rev-metric-val" style="font-size: 14px;">${escHtml(completed.formattedTime || `${slotMin} min`)}</div>
-              <div class="rev-metric-sub">Sessão contabilizada</div>
+              <div class="rev-metric-val" style="font-size: 14px;">${escHtml(completed.formattedTime || "Não cronometrado")}</div>
+              <div class="rev-metric-sub">${completed.formattedTime && completed.formattedTime !== "Não cronometrado" ? "Sessão contabilizada" : "Sem medição de tempo"}</div>
             </div>
           </div>
         </div>
@@ -1459,17 +1465,46 @@ function openExecuteReviewModal(concursoId, disciplineId, subjectId) {
 
     <!-- Janelas Inferiores Lado a Lado (Frente do Cartão) -->
     <div class="rev-modal-lower-panels" id="rev-modal-lower-panels">
-      <!-- Janela Esquerda: Cronômetro de Sessão Compacto -->
-      <div class="rev-modal-timer-box">
-        <div class="fs11 font-semibold text-2 flex items-center justify-center gap4">
-          ⏱️ <span>Cronômetro (Opcional)</span>
+      <!-- Janela Esquerda: Cronômetro de Sessão Aprimorado (Livre / Slot / Manual) -->
+      <div class="rev-modal-timer-box" id="rev-modal-timer-box">
+        <div class="flex items-center justify-between gap4 mb4" style="border-bottom:1px solid rgba(255,255,255,0.05);padding-bottom:6px;">
+          <span class="fs11 font-semibold text-2 flex items-center gap4">⏱️ <span>Cronômetro</span></span>
+          <div class="rev-timer-mode-pills">
+            <button type="button" class="rev-timer-pill active" id="btn-timer-mode-stopwatch" onclick="window.__switchModalTimerMode('stopwatch')" title="Cronômetro livre progressivo (estilo Toggl, 00:00 ➔ ...)">▲ Livre</button>
+            <button type="button" class="rev-timer-pill" id="btn-timer-mode-countdown" onclick="window.__switchModalTimerMode('countdown')" title="Temporizador de slot Pomodoro (contagem regressiva)">▼ Slot</button>
+            <button type="button" class="rev-timer-pill" id="btn-timer-mode-manual" onclick="window.__switchModalTimerMode('manual')" title="Digitar tempo manualmente (ex: 65 min do Toggl)">✏️ Manual</button>
+          </div>
         </div>
-        <div class="rev-modal-timer-digits" id="modal-timer-display">40:00</div>
-        <div class="flex gap4 justify-center flex-wrap">
-          <button class="btn btn-xs btn-primary" id="btn-timer-toggle" onclick="window.__toggleModalTimer()">▶ Iniciar</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(5)">+5m</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(10)">+10m</button>
-          <button class="btn btn-xs btn-ghost" onclick="window.__resetModalTimer(40)">Reset</button>
+
+        <!-- Visualização Digital (Stopwatch ou Countdown) -->
+        <div id="rev-timer-digits-view">
+          <div class="rev-modal-timer-digits" id="modal-timer-display">00:00</div>
+          <div class="fs10 text-3 text-center mb6" id="modal-timer-sublabel">Não iniciado · opcional</div>
+          
+          <div class="flex gap4 justify-center flex-wrap" id="rev-timer-controls-stopwatch">
+            <button type="button" class="btn btn-xs btn-primary" id="btn-timer-toggle" onclick="window.__toggleModalTimer()">▶ Iniciar</button>
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetModalTimer()">Reset</button>
+          </div>
+
+          <div class="flex gap4 justify-center flex-wrap" id="rev-timer-controls-countdown" style="display:none;">
+            <button type="button" class="btn btn-xs btn-primary" id="btn-timer-toggle-cd" onclick="window.__toggleModalTimer()">▶ Iniciar</button>
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(5)">+5m</button>
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(10)">+10m</button>
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetModalTimer()">Reset</button>
+          </div>
+        </div>
+
+        <!-- Visualização de Entrada Manual -->
+        <div id="rev-timer-manual-view" style="display:none;">
+          <div class="flex items-center gap6 my8 justify-center">
+            <input type="number" id="rev-manual-timer-input" min="0" max="999" placeholder="Ex: 65" class="form-input" style="width:75px;text-align:center;font-weight:700;font-size:15px;font-family:var(--mono);padding:4px 6px;margin-bottom:0;">
+            <span class="fs12 fw600 text-2">minutos</span>
+          </div>
+          <div class="flex gap4 justify-center">
+            <button type="button" class="btn btn-xs btn-secondary" onclick="window.__confirmModalManualTimer()" style="font-weight:700;padding:3px 10px;">✓ Salvar Tempo</button>
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__switchModalTimerMode('stopwatch')">Voltar</button>
+          </div>
+          <div class="fs10 text-3 text-center mt6" id="rev-manual-timer-status">Informe o tempo se você cronometrou no Toggl ou celular.</div>
         </div>
       </div>
 
@@ -1518,9 +1553,7 @@ function openExecuteReviewModal(concursoId, disciplineId, subjectId) {
   );
 
   // Initialize timer and session for modal
-  modalSessionStartTime = Date.now();
   modalSavedQuestionStats = null;
-  modalTimerInitialSeconds = (S.revisaoConfig?.slotMinutes || 40) * 60;
   initModalTimer(S.revisaoConfig?.slotMinutes || 40);
 }
 
@@ -1935,22 +1968,132 @@ function buildFSRSSettingsScreen() {
 }
 
 // ══════════════════════════════════════════════
-// TIMER HELPERS
+// TIMER HELPERS (TIMESTAMP BASED - IMUNE A BACKGROUND TABS)
 // ══════════════════════════════════════════════
 
-function initModalTimer(minutes) {
-  if (activeTimer) clearInterval(activeTimer);
-  timerSecondsRemaining = minutes * 60;
-  timerRunning = false;
+function restoreDocTitle() {
+  if (originalDocTitle) {
+    document.title = originalDocTitle;
+  }
+}
+
+function stopModalTimerTicker() {
+  if (modalTimer.intervalId) {
+    clearInterval(modalTimer.intervalId);
+    modalTimer.intervalId = null;
+  }
+}
+
+function startModalTimerTicker() {
+  stopModalTimerTicker();
+  modalTimer.intervalId = setInterval(() => {
+    updateModalTimerDisplay();
+  }, 1000);
+}
+
+function initModalTimer(slotMinutes = 40) {
+  stopModalTimerTicker();
+  restoreDocTitle();
+
+  modalTimer = {
+    mode: "stopwatch",
+    running: false,
+    startedAt: null,
+    accumulatedMs: 0,
+    countdownInitialSec: Math.max(5, slotMinutes || 40) * 60,
+    userEngaged: false,
+    manualMinutes: null,
+    intervalId: null,
+  };
+
   updateModalTimerDisplay();
+}
+
+function getModalTimerElapsedSeconds() {
+  if (modalTimer.mode === "manual" && modalTimer.manualMinutes !== null) {
+    return Math.max(0, Math.round(modalTimer.manualMinutes * 60));
+  }
+  if (!modalTimer.userEngaged) {
+    return 0;
+  }
+  let ms = modalTimer.accumulatedMs;
+  if (modalTimer.running && modalTimer.startedAt) {
+    ms += Date.now() - modalTimer.startedAt;
+  }
+  return Math.max(0, Math.floor(ms / 1000));
+}
+
+function formatSecondsToDigital(totalSec) {
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 function updateModalTimerDisplay() {
   const el = document.getElementById("modal-timer-display");
-  if (!el) return;
-  const m = Math.floor(timerSecondsRemaining / 60);
-  const s = timerSecondsRemaining % 60;
-  el.innerText = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  const sublabel = document.getElementById("modal-timer-sublabel");
+  const btnSw = document.getElementById("btn-timer-toggle");
+  const btnCd = document.getElementById("btn-timer-toggle-cd");
+
+  const elapsedSec = getModalTimerElapsedSeconds();
+
+  let displayStr = "00:00";
+  let isOvertime = false;
+
+  if (modalTimer.mode === "countdown") {
+    const remainingSec = modalTimer.countdownInitialSec - elapsedSec;
+    if (remainingSec >= 0) {
+      displayStr = formatSecondsToDigital(remainingSec);
+    } else {
+      isOvertime = true;
+      displayStr = `+ ${formatSecondsToDigital(Math.abs(remainingSec))}`;
+    }
+  } else {
+    displayStr = formatSecondsToDigital(elapsedSec);
+  }
+
+  if (el) {
+    el.innerText = displayStr;
+    el.className = `rev-modal-timer-digits ${modalTimer.running ? "running" : ""} ${isOvertime ? "overtime" : ""}`;
+  }
+
+  if (sublabel) {
+    if (!modalTimer.userEngaged) {
+      sublabel.innerText = "Não iniciado · opcional";
+      sublabel.style.color = "var(--text-3)";
+    } else if (modalTimer.running) {
+      if (isOvertime) {
+        sublabel.innerText = "⚠️ Tempo excedente (hora extra)";
+        sublabel.style.color = "var(--warning, #f59e0b)";
+      } else {
+        sublabel.innerText = modalTimer.mode === "countdown" ? "Contagem regressiva ativa" : "Cronômetro ativo (conta em 2º plano)";
+        sublabel.style.color = "var(--primary-light, #38bdf8)";
+      }
+    } else {
+      sublabel.innerText = `Pausado em ${displayStr}`;
+      sublabel.style.color = "var(--text-3)";
+    }
+  }
+
+  const toggleText = modalTimer.running
+    ? "⏸ Pausar"
+    : modalTimer.userEngaged
+      ? "▶ Continuar"
+      : "▶ Iniciar";
+  if (btnSw) btnSw.innerText = toggleText;
+  if (btnCd) btnCd.innerText = toggleText;
+
+  // Atualiza título da aba do navegador para visibilidade durante estudo em outra guia (ex: TEC)
+  if (modalTimer.running) {
+    if (!originalDocTitle) originalDocTitle = document.title || "Papirei";
+    document.title = `⏱️ ${displayStr} · Papirei`;
+  } else {
+    restoreDocTitle();
+  }
 }
 
 // ══════════════════════════════════════════════
@@ -2231,40 +2374,92 @@ function registerGlobalHandlers() {
   };
 
   window.__toggleModalTimer = () => {
-    const btn = document.getElementById("btn-timer-toggle");
-    if (timerRunning) {
-      clearInterval(activeTimer);
-      timerRunning = false;
-      if (btn) btn.innerText = "▶ Continuar";
+    if (modalTimer.running) {
+      // Pause
+      if (modalTimer.startedAt) {
+        modalTimer.accumulatedMs += Date.now() - modalTimer.startedAt;
+      }
+      modalTimer.startedAt = null;
+      modalTimer.running = false;
+      stopModalTimerTicker();
+      restoreDocTitle();
     } else {
-      timerRunning = true;
-      if (btn) btn.innerText = "⏸ Pausar";
-      activeTimer = setInterval(() => {
-        if (timerSecondsRemaining > 0) {
-          timerSecondsRemaining--;
-          updateModalTimerDisplay();
-        } else {
-          clearInterval(activeTimer);
-          timerRunning = false;
-          toast("⏱️ Tempo de revisão concluído! Avalie seu desempenho.");
-          if (btn) btn.innerText = "✓ Finalizado";
-        }
-      }, 1000);
+      // Start / Resume
+      modalTimer.userEngaged = true;
+      modalTimer.running = true;
+      modalTimer.startedAt = Date.now();
+      startModalTimerTicker();
     }
+    updateModalTimerDisplay();
   };
 
   window.__addModalTimer = (mins) => {
-    timerSecondsRemaining += mins * 60;
+    modalTimer.countdownInitialSec += mins * 60;
     updateModalTimerDisplay();
   };
 
-  window.__resetModalTimer = (mins) => {
-    if (activeTimer) clearInterval(activeTimer);
-    timerSecondsRemaining = (mins || 40) * 60;
-    timerRunning = false;
-    const btn = document.getElementById("btn-timer-toggle");
-    if (btn) btn.innerText = "▶ Iniciar Timer";
+  window.__resetModalTimer = () => {
+    stopModalTimerTicker();
+    restoreDocTitle();
+    const defaultSlot = S.revisaoConfig?.slotMinutes || 40;
+    modalTimer.running = false;
+    modalTimer.startedAt = null;
+    modalTimer.accumulatedMs = 0;
+    modalTimer.userEngaged = false;
+    modalTimer.manualMinutes = null;
+    modalTimer.countdownInitialSec = defaultSlot * 60;
     updateModalTimerDisplay();
+  };
+
+  window.__switchModalTimerMode = (mode) => {
+    modalTimer.mode = mode;
+    ["stopwatch", "countdown", "manual"].forEach((m) => {
+      const btn = document.getElementById(`btn-timer-mode-${m}`);
+      if (btn) {
+        if (m === mode) btn.classList.add("active");
+        else btn.classList.remove("active");
+      }
+    });
+
+    const digitsView = document.getElementById("rev-timer-digits-view");
+    const manualView = document.getElementById("rev-timer-manual-view");
+    const swControls = document.getElementById("rev-timer-controls-stopwatch");
+    const cdControls = document.getElementById("rev-timer-controls-countdown");
+
+    if (mode === "manual") {
+      if (digitsView) digitsView.style.display = "none";
+      if (manualView) manualView.style.display = "block";
+      const input = document.getElementById("rev-manual-timer-input");
+      if (input && modalTimer.manualMinutes !== null) {
+        input.value = modalTimer.manualMinutes;
+      }
+    } else {
+      if (digitsView) digitsView.style.display = "block";
+      if (manualView) manualView.style.display = "none";
+      if (swControls) swControls.style.display = mode === "stopwatch" ? "flex" : "none";
+      if (cdControls) cdControls.style.display = mode === "countdown" ? "flex" : "none";
+    }
+    updateModalTimerDisplay();
+  };
+
+  window.__confirmModalManualTimer = () => {
+    const input = document.getElementById("rev-manual-timer-input");
+    const val = parseInt(input?.value, 10);
+    if (isNaN(val) || val < 0) {
+      toast("Informe um valor válido em minutos.", "error");
+      return;
+    }
+    modalTimer.manualMinutes = val;
+    modalTimer.userEngaged = val > 0;
+    const status = document.getElementById("rev-manual-timer-status");
+    if (status) {
+      if (val > 0) {
+        status.innerHTML = `<span style="color:var(--success);font-weight:700;">✓ ${val} minutos registrados para esta revisão!</span>`;
+      } else {
+        status.innerHTML = `<span style="color:var(--text-3);">Tempo zerado (não cronometrado).</span>`;
+      }
+    }
+    toast(`Tempo definido: ${val} min`);
   };
 
   window.__confirmModalQuestions = () => {
@@ -2377,19 +2572,12 @@ function registerGlobalHandlers() {
           }
         : null;
 
-    // Stop timer immediately and compute time spent
-    if (activeTimer) clearInterval(activeTimer);
-    timerRunning = false;
+    // Stop timer ticker immediately and compute time spent
+    stopModalTimerTicker();
+    restoreDocTitle();
+    modalTimer.running = false;
 
-    const timerElapsed = Math.max(
-      0,
-      modalTimerInitialSeconds - timerSecondsRemaining,
-    );
-    const clockElapsed = Math.max(
-      0,
-      Math.floor((Date.now() - (modalSessionStartTime || Date.now())) / 1000),
-    );
-    const totalTimeSeconds = timerElapsed > 0 ? timerElapsed : clockElapsed;
+    const totalTimeSeconds = getModalTimerElapsedSeconds();
 
     const result = recordSubjectReview(
       concId,
@@ -2405,9 +2593,15 @@ function registerGlobalHandlers() {
       currentReviewSnapshot.sessionId = result.session.id;
     }
 
-    let formattedTime = "Menos de 1 min";
-    let timeSub = "Sessão rápida";
-    if (totalTimeSeconds >= 60) {
+    let formattedTime = "Não cronometrado";
+    let timeSub = "Tempo de revisão não registrado (opcional)";
+    if (totalTimeSeconds >= 3600) {
+      const h = Math.floor(totalTimeSeconds / 3600);
+      const m = Math.floor((totalTimeSeconds % 3600) / 60);
+      const s = totalTimeSeconds % 60;
+      formattedTime = s > 0 ? `${h}h ${m} min e ${s}s` : `${h}h ${m} min`;
+      timeSub = "Sessão aprofundada no assunto";
+    } else if (totalTimeSeconds >= 60) {
       const m = Math.floor(totalTimeSeconds / 60);
       const s = totalTimeSeconds % 60;
       formattedTime = s > 0 ? `${m} min e ${s}s` : `${m} min`;
@@ -2559,9 +2753,9 @@ function registerGlobalHandlers() {
               <div class="rev-summary-card-icon">⏱️</div>
               <div class="rev-summary-card-label">Tempo de Revisão</div>
               <div class="rev-summary-card-value" style="font-size:16px;margin:4px 0;">${formattedTime}</div>
-              <div class="rev-summary-card-sub" style="font-size:12px;margin-bottom:6px;">Você levou ${formattedTime} para revisar esse assunto.</div>
+              <div class="rev-summary-card-sub" style="font-size:12px;margin-bottom:6px;">${totalTimeSeconds > 0 ? `Você dedicou ${formattedTime} a esta revisão.` : "Esta revisão foi concluída sem cronômetro ativo."}</div>
               <div class="rev-summary-card-note mt4">
-                Sessão registrada no seu histórico de estudos.
+                ${totalTimeSeconds > 0 ? "Sessão registrada no seu histórico de estudos." : "Revisão concluída com sucesso sem contagem de tempo."}
               </div>
             </div>
             <div class="rev-summary-card">
@@ -2609,6 +2803,25 @@ function registerGlobalHandlers() {
     renderRevisao();
     renderSidebar();
   };
+
+  window.__onModalClose = () => {
+    stopModalTimerTicker();
+    restoreDocTitle();
+  };
+
+  if (typeof document !== "undefined" && !window.__revTabVisibilityRegistered) {
+    window.__revTabVisibilityRegistered = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && modalTimer && modalTimer.running) {
+        updateModalTimerDisplay();
+      }
+    });
+    window.addEventListener("focus", () => {
+      if (modalTimer && modalTimer.running) {
+        updateModalTimerDisplay();
+      }
+    });
+  }
 }
 
 function escHtml(str) {

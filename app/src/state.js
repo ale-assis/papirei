@@ -13,7 +13,7 @@ import {
   STATE,
 } from "./fsrs.js";
 import { getCurrentUser } from "./services/authService.js";
-import { debouncedSyncToCloud, syncStateToCloud } from "./services/cloudStorageService.js";
+import { debouncedSyncToCloud, syncStateToCloud, deleteStudySessionFromCloud, updateStudySessionInCloud } from "./services/cloudStorageService.js";
 
 export { RATING, STATE, previewIntervals, forgettingCurve, DEFAULT_FSRS_WEIGHTS };
 
@@ -405,7 +405,113 @@ function normalizeState(state) {
   // Garante que apenas assuntos/subtópicos finalizados permaneçam com agendamentos válidos na fila
   cleanupUnfinishedSubjectsFromReviewQueue(state);
 
+  // Reconciliação histórica retroativa de sessões de estudo FSRS & métricas
+  reconcileHistoricalStudySessions(state);
+
   return state;
+}
+
+/**
+ * Reconciliação retroativa de sessões de estudo:
+ * Garante que quaisquer revisões feitas no passado (registradas em sub.fsrs.history,
+ * sub.fsrs.lastReview ou sub.metrics) que ainda não possuam uma linha correspondente
+ * na coleção studySessions sejam automaticamente convertidas em registros de sessão.
+ * Ao fazer deploy em produção ou carregar da nuvem, todas as revisões passadas
+ * aparecerão automaticamente nas novas tabelas de Tempo e Questões!
+ */
+export function reconcileHistoricalStudySessions(state) {
+  if (!state || !Array.isArray(state.concursos)) return 0;
+  if (!Array.isArray(state.studySessions)) state.studySessions = [];
+
+  let backfilledCount = 0;
+
+  state.concursos.forEach((conc) => {
+    (conc.disciplines || []).forEach((disc) => {
+      (disc.subjects || []).forEach((sub) => {
+        // Mapeia datas já existentes para este assunto para evitar duplicatas
+        const existingSessionDates = new Set(
+          state.studySessions
+            .filter((s) => s.assuntoId === sub.id)
+            .map((s) => (s.completedAt ? s.completedAt.slice(0, 10) : ""))
+            .filter(Boolean),
+        );
+
+        // 1. Reconcilia entradas de fsrs.history
+        if (Array.isArray(sub.fsrs?.history) && sub.fsrs.history.length > 0) {
+          sub.fsrs.history.forEach((h) => {
+            const hDate = h.date ? String(h.date).split("T")[0] : null;
+            if (hDate && !existingSessionDates.has(hDate)) {
+              const newSession = {
+                id: crypto.randomUUID(),
+                assuntoId: sub.id,
+                disciplinaId: disc.id,
+                sessionType: "review",
+                durationMinutes: 0,
+                durationSeconds: 0,
+                rating: Number(h.rating) || 3,
+                questionsTotal: 0,
+                questionsCorrect: 0,
+                errorRate: 0.0,
+                notes: "Revisão histórica FSRS",
+                completedAt: new Date(hDate + "T12:00:00").toISOString(),
+              };
+              state.studySessions.push(newSession);
+              existingSessionDates.add(hDate);
+              backfilledCount++;
+            }
+          });
+        }
+
+        // 2. Se o assunto tem lastReview ou métricas acumuladas mas zero sessões na coleção
+        const currentSubSessions = state.studySessions.filter((s) => s.assuntoId === sub.id);
+        if (currentSubSessions.length === 0) {
+          const fallbackDate = sub.fsrs?.lastReview
+            ? String(sub.fsrs.lastReview).split("T")[0]
+            : (Array.isArray(sub.studiedDates) && sub.studiedDates.length > 0
+              ? String(sub.studiedDates[sub.studiedDates.length - 1]).split("T")[0]
+              : null);
+
+          const hasMetrics = (sub.metrics?.totalMinutes || 0) > 0 || (sub.metrics?.totalQuestions || 0) > 0;
+          if (fallbackDate || hasMetrics) {
+            const dateStr = fallbackDate || new Date().toISOString().slice(0, 10);
+            const totalQ = Math.max(0, Number(sub.metrics?.totalQuestions) || 0);
+            const correctQ = Math.max(0, Number(sub.metrics?.correctQuestions) || 0);
+            const errRate = totalQ > 0 ? (totalQ - correctQ) / totalQ : 0.0;
+            const durMin = Math.max(0, Number(sub.metrics?.totalMinutes) || 0);
+
+            const newSession = {
+              id: crypto.randomUUID(),
+              assuntoId: sub.id,
+              disciplinaId: disc.id,
+              sessionType: "review",
+              durationMinutes: durMin,
+              durationSeconds: Math.round(durMin * 60),
+              rating: Number(sub.fsrs?.reps) > 0 ? 3 : null,
+              questionsTotal: totalQ,
+              questionsCorrect: correctQ,
+              errorRate: Number(errRate.toFixed(4)),
+              notes: "Sessão histórica consolidada",
+              completedAt: new Date(dateStr + "T12:00:00").toISOString(),
+            };
+            state.studySessions.push(newSession);
+            existingSessionDates.add(dateStr);
+            backfilledCount++;
+          }
+        }
+      });
+    });
+  });
+
+  if (backfilledCount > 0) {
+    state.studySessions.sort((a, b) => {
+      const da = new Date(a.completedAt || a.created_at || 0).getTime();
+      const db = new Date(b.completedAt || b.created_at || 0).getTime();
+      return db - da;
+    });
+    console.log(`[Papirei] Reconciliação histórica: ${backfilledCount} sessões de revisão retroativas sincronizadas.`);
+  }
+
+  return backfilledCount;
 }
 
 /**
@@ -2463,10 +2569,172 @@ export function undoSubjectReview(
 
   if (snapshot.sessionId && Array.isArray(S.studySessions)) {
     S.studySessions = S.studySessions.filter((s) => s.id !== snapshot.sessionId);
+    deleteStudySessionFromCloud(snapshot.sessionId);
   }
 
   persist();
   return { success: true, subject, fsrs: subject.fsrs };
+}
+
+/**
+ * Exclui uma sessão de estudo específica, deduz o tempo e questões das métricas agregadas e sincroniza
+ */
+export function deleteStudySession(sessionId, concursoId, disciplineId, subjectId) {
+  if (!Array.isArray(S.studySessions)) return { success: false, message: "Histórico vazio" };
+
+  const sessionIndex = S.studySessions.findIndex((s) => s.id === sessionId);
+  if (sessionIndex === -1) return { success: false, message: "Sessão não encontrada" };
+
+  const session = S.studySessions[sessionIndex];
+  S.studySessions.splice(sessionIndex, 1);
+
+  // Deleta do Supabase em background
+  deleteStudySessionFromCloud(sessionId);
+
+  // Reajusta métricas do assunto
+  const targetSubId = subjectId || session.assuntoId;
+  const conc = getConcursoById(concursoId) || (S.concursos || []).find((c) =>
+    (c.disciplines || []).some((d) => (d.subjects || []).some((s) => s.id === targetSubId))
+  );
+  if (conc) {
+    const disc = (conc.disciplines || []).find((d) => d.id === disciplineId || (d.subjects || []).some((s) => s.id === targetSubId));
+    if (disc) {
+      const subject = (disc.subjects || []).find((s) => s.id === targetSubId);
+      if (subject && subject.metrics) {
+        const durMin = Number(session.durationMinutes) || 0;
+        subject.metrics.totalMinutes = Math.max(
+          0,
+          Number(((Number(subject.metrics.totalMinutes) || 0) - durMin).toFixed(2))
+        );
+        const qTotal = Number(session.questionsTotal) || 0;
+        const qCorrect = Number(session.questionsCorrect) || 0;
+        if (qTotal > 0) {
+          subject.metrics.totalQuestions = Math.max(0, (subject.metrics.totalQuestions || 0) - qTotal);
+          subject.metrics.correctQuestions = Math.max(0, (subject.metrics.correctQuestions || 0) - qCorrect);
+          subject.metrics.errorRate = subject.metrics.totalQuestions > 0
+            ? (subject.metrics.totalQuestions - subject.metrics.correctQuestions) / subject.metrics.totalQuestions
+            : 0.0;
+        }
+      }
+    }
+  }
+
+  persist();
+  return { success: true, deletedSession: session };
+}
+
+/**
+ * Atualiza o tempo registrado de uma sessão de estudo específica, recalcula métricas agregadas e sincroniza
+ */
+export function updateStudySessionTime(sessionId, newMinutes, concursoId, disciplineId, subjectId) {
+  if (!Array.isArray(S.studySessions)) return { success: false, message: "Histórico vazio" };
+
+  const session = S.studySessions.find((s) => s.id === sessionId);
+  if (!session) return { success: false, message: "Sessão não encontrada" };
+
+  const durMin = Math.max(0, Number(newMinutes) || 0);
+  const durSec = Math.round(durMin * 60);
+
+  session.durationMinutes = durMin;
+  session.durationSeconds = durSec;
+
+  // Atualiza no Supabase em background
+  updateStudySessionInCloud(sessionId, {
+    duration_minutes: durMin,
+    duration_seconds: durSec,
+  });
+
+  // Recalcula métricas agregadas do assunto
+  const targetSubId = subjectId || session.assuntoId;
+  const conc = getConcursoById(concursoId) || (S.concursos || []).find((c) =>
+    (c.disciplines || []).some((d) => (d.subjects || []).some((s) => s.id === targetSubId))
+  );
+  if (conc) {
+    const disc = (conc.disciplines || []).find((d) => d.id === disciplineId || (d.subjects || []).some((s) => s.id === targetSubId));
+    if (disc) {
+      const subject = (disc.subjects || []).find((s) => s.id === targetSubId);
+      if (subject) {
+        if (!subject.metrics) {
+          subject.metrics = {
+            totalQuestions: 0,
+            correctQuestions: 0,
+            errorRate: 0.0,
+            totalMinutes: 0,
+            lastStudiedType: session.sessionType || "review",
+          };
+        }
+        // Recálculo íntegro a partir de todas as sessões do assunto
+        const allSubSessions = S.studySessions.filter((s) => s.assuntoId === targetSubId);
+        const sumMinutes = allSubSessions.reduce((acc, s) => acc + (Number(s.durationMinutes) || 0), 0);
+        subject.metrics.totalMinutes = Number(sumMinutes.toFixed(2));
+      }
+    }
+  }
+
+  persist();
+  return { success: true, session, totalMinutes: durMin };
+}
+
+/**
+ * Atualiza as questões feitas e acertos de uma sessão de estudo específica, recalcula erros, desempenho e métricas agregadas
+ */
+export function updateStudySessionQuestions(sessionId, totalQuestions, correctQuestions, concursoId, disciplineId, subjectId) {
+  if (!Array.isArray(S.studySessions)) return { success: false, message: "Histórico vazio" };
+
+  const session = S.studySessions.find((s) => s.id === sessionId);
+  if (!session) return { success: false, message: "Sessão não encontrada" };
+
+  const total = Math.max(0, parseInt(totalQuestions, 10) || 0);
+  const correct = Math.min(total, Math.max(0, parseInt(correctQuestions, 10) || 0));
+  const errRate = total > 0 ? (total - correct) / total : 0.0;
+
+  session.questionsTotal = total;
+  session.questionsCorrect = correct;
+  session.errorRate = Number(errRate.toFixed(4));
+
+  // Atualiza no Supabase em background
+  updateStudySessionInCloud(sessionId, {
+    questions_total: total,
+    questions_correct: correct,
+    error_rate: session.errorRate,
+  });
+
+  // Recalcula métricas agregadas do assunto
+  const targetSubId = subjectId || session.assuntoId;
+  const conc = getConcursoById(concursoId) || (S.concursos || []).find((c) =>
+    (c.disciplines || []).some((d) => (d.subjects || []).some((s) => s.id === targetSubId))
+  );
+  if (conc) {
+    const disc = (conc.disciplines || []).find((d) => d.id === disciplineId || (d.subjects || []).some((s) => s.id === targetSubId));
+    if (disc) {
+      const subject = (disc.subjects || []).find((s) => s.id === targetSubId);
+      if (subject) {
+        if (!subject.metrics) {
+          subject.metrics = {
+            totalQuestions: 0,
+            correctQuestions: 0,
+            errorRate: 0.0,
+            totalMinutes: 0,
+            lastStudiedType: session.sessionType || "review",
+          };
+        }
+        // Recálculo íntegro somando todas as sessões do assunto
+        const allSubSessions = S.studySessions.filter((s) => s.assuntoId === targetSubId);
+        let sumTotalQ = 0;
+        let sumCorrectQ = 0;
+        allSubSessions.forEach((s) => {
+          sumTotalQ += Number(s.questionsTotal || 0);
+          sumCorrectQ += Number(s.questionsCorrect || 0);
+        });
+        subject.metrics.totalQuestions = sumTotalQ;
+        subject.metrics.correctQuestions = sumCorrectQ;
+        subject.metrics.errorRate = sumTotalQ > 0 ? (sumTotalQ - sumCorrectQ) / sumTotalQ : 0.0;
+      }
+    }
+  }
+
+  persist();
+  return { success: true, session, errorRate: session.errorRate };
 }
 
 // ══════════════════════════════════════════════
@@ -2536,6 +2804,21 @@ export function getAllTags() {
   const tagMap = new Map();
 
   (S.concursos || []).forEach((conc) => {
+    (conc.tags || []).forEach((rawTag) => {
+      const tag = rawTag.trim();
+      if (!tag) return;
+      const entry = tagMap.get(tag) || {
+        name: tag,
+        totalCount: 0,
+        groupCount: 0,
+        disciplineCount: 0,
+        subjectCount: 0,
+      };
+      entry.totalCount++;
+      entry.groupCount = (entry.groupCount || 0) + 1;
+      tagMap.set(tag, entry);
+    });
+
     (conc.disciplines || []).forEach((disc) => {
       (disc.tags || []).forEach((rawTag) => {
         const tag = rawTag.trim();
@@ -2543,6 +2826,7 @@ export function getAllTags() {
         const entry = tagMap.get(tag) || {
           name: tag,
           totalCount: 0,
+          groupCount: 0,
           disciplineCount: 0,
           subjectCount: 0,
         };
@@ -2558,6 +2842,7 @@ export function getAllTags() {
           const entry = tagMap.get(tag) || {
             name: tag,
             totalCount: 0,
+            groupCount: 0,
             disciplineCount: 0,
             subjectCount: 0,
           };
@@ -2572,6 +2857,13 @@ export function getAllTags() {
   return Array.from(tagMap.values()).sort(
     (a, b) => b.totalCount - a.totalCount || a.name.localeCompare(b.name),
   );
+}
+
+export function setGroupTags(concId, tags = []) {
+  const conc = getConcursoById(concId);
+  if (!conc) return;
+  conc.tags = Array.from(new Set(tags.map((t) => t.trim()).filter(Boolean)));
+  persist();
 }
 
 export function setDisciplineTags(concId, discId, tags = []) {

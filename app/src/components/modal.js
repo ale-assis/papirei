@@ -31,6 +31,13 @@ export function closeModal() {
     modalEl.classList.remove("open");
   }
   document.body.classList.remove("modal-open");
+  if (typeof window !== "undefined" && typeof window.__onModalClose === "function") {
+    try {
+      window.__onModalClose();
+    } catch (e) {
+      console.warn("Erro no callback __onModalClose:", e);
+    }
+  }
 }
 
 // Expose globally so inline onclick="window.__closeModal()" or onclick="closeModal()" always works

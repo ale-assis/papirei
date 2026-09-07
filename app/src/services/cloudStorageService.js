@@ -116,6 +116,7 @@ export async function loadStateFromCloud(userId) {
     // Metadados complementares preservados no rotation_state JSONB
     const rotationState = cicloData?.rotation_state || {};
     const groupModes = rotationState.groupModes || {};
+    const groupMeta = rotationState.groupMeta || {};
     const disciplineMeta = rotationState.disciplineMeta || {};
     const subjectMeta = rotationState.subjectMeta || {};
 
@@ -202,6 +203,7 @@ export async function loadStateFromCloud(userId) {
     // Reconstitui concursos/grupos
     let concursos = (gruposData || []).map((g) => {
       const disciplines = disciplinesByGroup.get(g.id) || [];
+      const gMeta = groupMeta[g.id] || {};
       return {
         id: g.id,
         name: g.name,
@@ -210,6 +212,7 @@ export async function loadStateFromCloud(userId) {
         status: g.status === 'inactive' ? 'inactive' : 'active',
         active: g.status !== 'inactive',
         createdAt: g.created_at,
+        tags: Array.isArray(gMeta.tags) ? gMeta.tags : [],
         disciplines,
       };
     });
@@ -326,11 +329,15 @@ export async function syncStateToCloud(user, state) {
     const fsrsStates = [];
 
     const groupModes = {};
+    const groupMeta = {};
     const disciplineMeta = {};
     const subjectMeta = {};
 
     (state.concursos || []).forEach((c) => {
       groupModes[c.id] = c.mode || (c.tipo === 'geral' ? 'general' : 'exam');
+      groupMeta[c.id] = {
+        tags: c.tags || [],
+      };
 
       (c.disciplines || []).forEach((d, di) => {
         disciplineMeta[d.id] = {
@@ -478,6 +485,7 @@ export async function syncStateToCloud(user, state) {
         ...(state.rotation || {}),
         blocks: state.blocks || [],
         groupModes,
+        groupMeta,
         disciplineMeta,
         subjectMeta,
         erros: state.erros || [],
@@ -689,4 +697,52 @@ export function applyCloudDataToState(cloudData, state) {
 
   // 6. Auditoria e Saneamento da Fila de Revisão pós-carregamento da nuvem
   cleanupUnfinishedSubjectsFromReviewQueue(state);
+}
+
+/**
+ * Remove uma sessão de estudo específica diretamente da tabela study_sessions no Supabase
+ */
+export async function deleteStudySessionFromCloud(sessionId) {
+  if (!sessionId) return;
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const { error } = await supabase
+      .from('study_sessions')
+      .delete()
+      .eq('id', sessionId)
+      .eq('user_id', user.id);
+    if (error) {
+      console.warn('[CloudStorage] Erro ao excluir sessão no Supabase:', error.message);
+    } else {
+      console.log('[CloudStorage] Sessão excluída do Supabase:', sessionId);
+    }
+  } catch (err) {
+    console.error('[CloudStorage] Falha ao excluir sessão:', err);
+  }
+}
+
+/**
+ * Atualiza cirurgicamente campos de uma sessão de estudo específica diretamente no Supabase
+ */
+export async function updateStudySessionInCloud(sessionId, updates) {
+  if (!sessionId || !updates || typeof updates !== 'object') return { success: false };
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { success: false, message: 'Usuário não autenticado' };
+    const { error } = await supabase
+      .from('study_sessions')
+      .update(updates)
+      .eq('id', sessionId)
+      .eq('user_id', user.id);
+    if (error) {
+      console.warn('[CloudStorage] Erro ao atualizar sessão no Supabase:', error.message);
+      return { success: false, error: error.message };
+    }
+    console.log('[CloudStorage] Sessão atualizada no Supabase:', sessionId, updates);
+    return { success: true };
+  } catch (err) {
+    console.error('[CloudStorage] Falha ao atualizar sessão no Supabase:', err);
+    return { success: false, error: err.message };
+  }
 }
