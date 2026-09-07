@@ -4646,13 +4646,22 @@ body.modal-open {
   border: none;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
 }
 
 .detail-segmented-btn:hover {
   color: var(--text);
   background: rgba(255, 255, 255, 0.05);
+  transform: translateY(-1px);
+}
+
+.detail-segmented-btn:active {
+  transform: scale(0.98) translateY(0);
 }
 
 .detail-segmented-btn.active {
@@ -4660,6 +4669,12 @@ body.modal-open {
   background: var(--primary);
   font-weight: 700;
   box-shadow: 0 2px 14px rgba(212, 148, 60, 0.4);
+}
+
+.detail-segmented-btn.active:hover {
+  color: #111111;
+  background: var(--primary);
+  transform: translateY(-1px);
 }
 
 /* Bento Form Section */
@@ -5385,6 +5400,90 @@ body.modal-open {
   vertical-align: middle;
   cursor: help;
 }
+
+/* ── Sessão Inferior do Card Hero: Assuntos Revisados Hoje ── */
+.rev-hero-reviewed-section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rev-hero-reviewed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.rev-hero-reviewed-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text, #f8fafc);
+}
+
+.rev-hero-reviewed-title .check-icon {
+  color: #10b981;
+  font-weight: 800;
+}
+
+.rev-hero-reviewed-sub {
+  font-size: 11px;
+  color: var(--text-3, #94a3b8);
+}
+
+.rev-hero-reviewed-chips-grid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rev-hero-reviewed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  border-radius: var(--radius-full, 9999px);
+  font-size: 12px;
+  color: var(--text, #f8fafc);
+  cursor: pointer;
+  transition: background 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.rev-hero-reviewed-chip:hover {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.5);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.15);
+}
+
+.rev-hero-reviewed-chip:active {
+  transform: translateY(0);
+}
+
+.rev-hero-reviewed-chip .chip-disc {
+  color: #34d399;
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.rev-hero-reviewed-chip .chip-name {
+  font-weight: 600;
+}
+
 
 
 

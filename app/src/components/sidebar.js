@@ -11,6 +11,7 @@ import {
 import { navigate } from "../router.js";
 import { getCurrentUser, isGuestMode, getUserDisplayName } from "../services/authService.js";
 import { showAuthModal, showLogoutConfirmModal, showAccountModal } from "./authModal.js";
+import { icon, getIcon } from "../utils/icons.js";
 
 export function renderSidebar() {
   const sidebar = document.getElementById("sidebar");
@@ -53,7 +54,7 @@ export function renderSidebar() {
     <div class="sidebar-auth-status">
       <div class="auth-status-row">
         <div class="auth-user-badge ${user ? 'cloud' : 'guest'}" id="sidebar-auth-user" style="cursor: pointer;" title="${user ? 'Gerenciar Conta: ' + escSidebar(displayName) + (user.email ? ' (' + escSidebar(user.email) + ')' : '') : 'Entrar / Criar Conta'}">
-          <span>👤</span>
+          <span class="auth-user-icon">${icon('user', { size: 15 })}</span>
           <span>
             ${escSidebar(displayName)}
           </span>
@@ -68,26 +69,26 @@ export function renderSidebar() {
 
     <div class="sidebar-section">Visão geral</div>
     <button class="nav-item active" data-page="dashboard" onclick="window.__nav('dashboard')">
-      <span class="nav-icon">⊞</span> Dashboard
+      <span class="nav-icon">${icon('dashboard')}</span> Dashboard
     </button>
 
     <div class="sidebar-section">Atividades</div>
     <button class="nav-item" data-page="disciplinas" onclick="window.__nav('disciplinas')">
-      <span class="nav-icon">📚</span> Disciplinas
-    </button>
-    <button class="nav-item" data-page="ciclo" onclick="window.__nav('ciclo')">
-      <span class="nav-icon">🔁</span> Ciclo de estudo
+      <span class="nav-icon">${icon('disciplinas')}</span> Disciplinas
     </button>
     <button class="nav-item" data-page="revisao" onclick="window.__nav('revisao')">
-      <span class="nav-icon">🔄</span> Revisão ativa
+      <span class="nav-icon">${icon('revisao')}</span> Revisão ativa
+    </button>
+    <button class="nav-item" data-page="ciclo" onclick="window.__nav('ciclo')">
+      <span class="nav-icon">${icon('ciclo')}</span> Ciclo de estudo
     </button>
     <button class="nav-item" data-page="redacao" onclick="window.__nav('redacao')">
-      <span class="nav-icon">✎</span> Redação
+      <span class="nav-icon">${icon('redacao')}</span> Redação
     </button>
 
     <div class="sidebar-section">Sistema</div>
     <button class="nav-item" data-page="config" onclick="window.__nav('config')">
-      <span class="nav-icon">⚙</span> Configurações
+      <span class="nav-icon">${icon('config')}</span> Configurações
     </button>
 
     <div class="sidebar-footer">
@@ -135,7 +136,7 @@ export function initMobileMenu() {
   const btn = document.createElement("button");
   btn.className = "mobile-menu-btn";
   btn.id = "mobile-menu-btn";
-  btn.innerHTML = "☰";
+  btn.innerHTML = icon('menu');
   btn.addEventListener("click", toggleMobileSidebar);
   document.body.appendChild(btn);
 

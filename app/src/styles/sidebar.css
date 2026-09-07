@@ -130,16 +130,48 @@
 }
 
 .nav-item .nav-icon {
-  font-size: 15px;
-  opacity: 0.6;
-  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 20px;
-  text-align: center;
+  height: 20px;
+  opacity: 0.65;
+  flex-shrink: 0;
   line-height: 1;
+  color: currentColor;
+  transition: opacity 0.12s cubic-bezier(0.16, 1, 0.3, 1), transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nav-item .nav-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.nav-item:hover .nav-icon {
+  opacity: 0.95;
+  transform: scale(1.06);
 }
 
 .nav-item.active .nav-icon {
   opacity: 1;
+  color: var(--primary-text);
+  transform: scale(1.06);
+}
+
+.auth-user-badge .auth-user-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.auth-user-badge .auth-user-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
 .nav-badge {
@@ -213,6 +245,7 @@
   transition: width 0.5s var(--ease);
 }
 
+
 /* ── Mobile menu button ── */
 .mobile-menu-btn {
   display: none;
@@ -226,13 +259,18 @@
   border: 1px solid var(--border-strong);
   background: var(--card);
   color: var(--text);
-  font-size: 18px;
   cursor: pointer;
   align-items: center;
   justify-content: center;
   backdrop-filter: blur(12px);
-  transition: all 0.2s var(--ease);
+  transition: background 0.12s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: var(--shadow-md);
+}
+
+.mobile-menu-btn svg {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
 .mobile-menu-btn:hover {

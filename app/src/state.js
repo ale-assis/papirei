@@ -56,7 +56,6 @@ function createDefaultState() {
       slotMinutes: 40, // Tempo padrão configurável da sessão de revisão (min)
       maxSubjectsPerDay: 1, // 1 ou 2 assuntos
       allowExtend: true, // Possibilidade de estender para um 2º assunto
-      maxDaysPerDiscipline: 7, // Limite máximo de dias em uma disciplina / molho (ex: 7 ou 15)
       requestRetention: 0.9, // Retenção biológica alvo FSRS (ex: 0.90)
       maxInterval: 365, // Teto máximo de espaçamento FSRS em dias (ex: 365)
       fsrsWeights: [...DEFAULT_FSRS_WEIGHTS], // 21 parâmetros matemáticos FSRS
@@ -2180,6 +2179,65 @@ export function getTodayRecommendations(
     dueCount: todayCandidates.length,
     reviewDueCount: reviewDueCandidates.length,
   };
+}
+
+/**
+ * Retorna todos os assuntos/subtópicos que foram revisados hoje em um concurso
+ */
+export function getSubjectsReviewedToday(
+  concursoId = null,
+  todayStr = new Date().toISOString().slice(0, 10),
+) {
+  let targetConc = null;
+  if (concursoId) targetConc = getConcursoById(concursoId);
+  if (!targetConc) {
+    const activeConcs = getActiveConcursos();
+    targetConc = activeConcs[0] || (S.concursos && S.concursos[0]) || null;
+  }
+  if (!targetConc || !targetConc.disciplines) return [];
+
+  const reviewed = [];
+
+  targetConc.disciplines.forEach((disc) => {
+    const subjects = disc.subjects || [];
+    const parentIds = new Set(subjects.map((s) => s.parentId).filter(Boolean));
+    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+
+    subjects.forEach((sub) => {
+      // Ignora assuntos pais de hierarquia
+      if (parentIds.has(sub.id)) return;
+
+      const lastReviewStr = sub.fsrs?.lastReview
+        ? String(sub.fsrs.lastReview).split("T")[0]
+        : null;
+      const studiedToday =
+        Array.isArray(sub.studiedDates) &&
+        sub.studiedDates.some((d) => String(d).split("T")[0] === todayStr);
+
+      if (lastReviewStr === todayStr || studiedToday) {
+        const parentSub = sub.parentId ? subjectMap.get(sub.parentId) : null;
+        reviewed.push({
+          concursoId: targetConc.id,
+          concursoName: targetConc.name,
+          disciplineId: disc.id,
+          disciplineName: disc.name,
+          disciplineTags: disc.tags || [],
+          subjectId: sub.id,
+          subjectName: sub.name,
+          subjectTags: sub.tags || [],
+          parentId: sub.parentId || null,
+          parentSubjectName: parentSub ? parentSub.name : null,
+          isPriority: Boolean(sub.isPriority),
+          lastReviewDate: lastReviewStr,
+          stabilityDays: Number((sub.fsrs?.stability || 0).toFixed(1)),
+          retrievability: Math.round((sub.fsrs?.retrievability ?? 1) * 100),
+          nextReview: sub.fsrs?.nextReview || null,
+        });
+      }
+    });
+  });
+
+  return reviewed;
 }
 
 /**

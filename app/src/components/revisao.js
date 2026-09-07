@@ -12,6 +12,7 @@ import {
   getDisciplineById,
   computePapireiScores,
   getTodayRecommendations,
+  getSubjectsReviewedToday,
   recordSubjectReview,
   undoSubjectReview,
   previewIntervals,
@@ -165,13 +166,15 @@ export function renderRevisao() {
 
     // Tabs navigation HTML (matching Disciplinas screen style)
     const tabsHTML = `
-      <div class="flex items-center gap10 mb16 flex-wrap" id="revisao-tabs">
-        <button class="btn ${currentTab === "normal" ? "btn-primary" : "btn-ghost"}" onclick="window.__setRevisaoTab('normal')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
-          📋 Fila Normal (${counts.normal})
-        </button>
-        <button class="btn ${currentTab === "priority" ? "btn-primary" : "btn-ghost"}" onclick="window.__setRevisaoTab('priority')" style="border-radius:var(--radius-full);padding:7px 18px;font-size:13px;font-weight:600;">
-          ⭐ Modo Prioridade (${counts.priority})
-        </button>
+      <div class="mb20" id="revisao-tabs">
+        <div class="detail-segmented-nav" style="margin-bottom:0;">
+          <button class="detail-segmented-btn ${currentTab === "normal" ? "active" : ""}" onclick="window.__setRevisaoTab('normal')">
+            📋 Fila Normal (${counts.normal})
+          </button>
+          <button class="detail-segmented-btn ${currentTab === "priority" ? "active" : ""}" onclick="window.__setRevisaoTab('priority')">
+            ⭐ Modo Prioridade (${counts.priority})
+          </button>
+        </div>
       </div>
     `;
 
@@ -293,11 +296,21 @@ export function renderRevisao() {
       }
     } else {
       const todayStr = new Date().toISOString().slice(0, 10);
+      const allReviewedToday = getSubjectsReviewedToday(
+        currentConcurso.id,
+        todayStr,
+      );
+      const reviewedTodayInQueue = allReviewedToday.filter((s) =>
+        currentTab === "priority" ? s.isPriority : !s.isPriority,
+      );
+
       const completedDaily = getCompletedDailyReview(
         currentConcurso.id,
         currentTab,
         todayStr,
+        Boolean(primary),
       );
+
       const heroHTML = buildHeroSection(
         primary,
         secondary,
@@ -305,6 +318,7 @@ export function renderRevisao() {
         currentTab,
         completedDaily,
         todayCandidates,
+        reviewedTodayInQueue,
       );
       const queueHTML = buildTodayQueueSection(
         todayCandidates,
@@ -406,7 +420,13 @@ function getCompletedDailyReview(
   concursoId,
   queueType,
   todayStr = new Date().toISOString().slice(0, 10),
+  hasPendingPrimary = false,
 ) {
+  // Se ainda existe um assunto primário sugerido aguardando revisão hoje,
+  // a recomendação principal do Card Hero NÃO foi finalizada!
+  if (hasPendingPrimary) {
+    return null;
+  }
   const reviews = S.revisaoConfig?.completedDailyReviews;
   if (!reviews) return null;
   const entry = reviews[concursoId]?.[queueType];
@@ -437,6 +457,51 @@ function clearCompletedDailyReview(concursoId, queueType, subjectId) {
 }
 
 // ══════════════════════════════════════════════
+// SESSÃO INFERIOR: ASSUNTOS REVISADOS HOJE
+// ══════════════════════════════════════════════
+
+function buildReviewedTodayLowerSection(
+  reviewedSubjects,
+  isConcludedHero = false,
+) {
+  if (!reviewedSubjects || reviewedSubjects.length === 0) return "";
+
+  const titleText = isConcludedHero
+    ? `Outros assuntos revisados hoje (${reviewedSubjects.length})`
+    : `Assuntos revisados hoje (${reviewedSubjects.length})`;
+
+  const chipsHTML = reviewedSubjects
+    .map(
+      (item) => `
+    <div class="rev-hero-reviewed-chip" onclick="window.__openSubjectDetail('${item.concursoId}', '${item.disciplineId}', '${item.subjectId}', 'revisao')" title="Clique para gerenciar ${escHtml(item.subjectName)}">
+      <span class="chip-check" style="color:#10b981;font-weight:800;">✓</span>
+      <span class="chip-disc">${escHtml(item.disciplineName)}:</span>
+      <span class="chip-name">${escHtml(item.subjectName)}</span>
+      ${item.parentSubjectName ? `<span style="font-size:10.5px;color:var(--text-3);font-weight:400;margin-left:2px;">(${escHtml(item.parentSubjectName)})</span>` : ""}
+    </div>
+  `,
+    )
+    .join("");
+
+  return `
+    <div class="rev-hero-reviewed-section">
+      <div class="rev-hero-reviewed-header">
+        <div class="rev-hero-reviewed-title">
+          <span class="check-icon">✓</span>
+          <span>${titleText}</span>
+        </div>
+        <span class="rev-hero-reviewed-sub">
+          ${isConcludedHero ? "Revisões adicionais finalizadas no dia" : "Revisões concluídas hoje fora da recomendação principal"}
+        </span>
+      </div>
+      <div class="rev-hero-reviewed-chips-grid">
+        ${chipsHTML}
+      </div>
+    </div>
+  `;
+}
+
+// ══════════════════════════════════════════════
 // HERO SECTION: VISUALIZAÇÃO DE REVISÃO CONCLUÍDA
 // ══════════════════════════════════════════════
 
@@ -445,12 +510,18 @@ function buildHeroConcludedSection(
   nextCandidate,
   cfg,
   queueType = "normal",
+  reviewedToday = [],
 ) {
   const slotMin = cfg.slotMinutes || 40;
   const queueBadge =
     queueType === "priority"
       ? `<span class="pill pill-primary" style="font-size:10.5px;">Modo Prioridade</span>`
       : "";
+
+  const otherReviewed = (reviewedToday || []).filter(
+    (s) => s.subjectId !== completed.subjectId,
+  );
+  const reviewedLowerHTML = buildReviewedTodayLowerSection(otherReviewed, true);
 
   return `
     <div class="rev-hero-card rev-hero-card-concluded card mb20 animate-float-in">
@@ -549,6 +620,8 @@ function buildHeroConcludedSection(
             }
           </div>
         </div>
+
+        ${reviewedLowerHTML}
       </div>
     </div>
   `;
@@ -565,6 +638,7 @@ function buildHeroSection(
   queueType = "normal",
   completedDaily = null,
   todayCandidates = [],
+  reviewedToday = [],
 ) {
   if (completedDaily) {
     const nextCandidate =
@@ -576,11 +650,13 @@ function buildHeroSection(
       nextCandidate,
       cfg,
       queueType,
+      reviewedToday,
     );
   }
 
   if (!primary || (todayCandidates.length === 0 && !completedDaily)) {
     const hasNovos = todayCandidates.some((c) => c.tipo === "novo" || c.isNew);
+    const reviewedLowerHTML = buildReviewedTodayLowerSection(reviewedToday, false);
     return `
       <div class="card mb20">
         <div class="card-body" style="text-align:center;padding:36px 20px;">
@@ -593,6 +669,7 @@ function buildHeroSection(
                 : "Seus assuntos estão com a retenção biológica em dia!"
             }
           </p>
+          ${reviewedLowerHTML}
         </div>
       </div>
     `;
@@ -765,6 +842,7 @@ function buildHeroSection(
         </div>
 
         ${secondaryHTML}
+        ${buildReviewedTodayLowerSection(reviewedToday, false)}
       </div>
     </div>
   `;
@@ -1483,14 +1561,34 @@ function openExecuteReviewModal(concursoId, disciplineId, subjectId) {
           
           <div class="flex gap4 justify-center flex-wrap" id="rev-timer-controls-stopwatch">
             <button type="button" class="btn btn-xs btn-primary" id="btn-timer-toggle" onclick="window.__toggleModalTimer()">▶ Iniciar</button>
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-timer-save-sw" onclick="window.__saveModalTimer()" style="font-weight:700;display:none;">✓ Salvar Tempo</button>
             <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetModalTimer()">Reset</button>
           </div>
 
           <div class="flex gap4 justify-center flex-wrap" id="rev-timer-controls-countdown" style="display:none;">
             <button type="button" class="btn btn-xs btn-primary" id="btn-timer-toggle-cd" onclick="window.__toggleModalTimer()">▶ Iniciar</button>
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-timer-save-cd" onclick="window.__saveModalTimer()" style="font-weight:700;display:none;">✓ Salvar Tempo</button>
             <button type="button" class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(5)">+5m</button>
             <button type="button" class="btn btn-xs btn-ghost" onclick="window.__addModalTimer(10)">+10m</button>
             <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetModalTimer()">Reset</button>
+          </div>
+        </div>
+
+        <!-- Visualização de Tempo Salvo / Confirmado (Estilo Questões Salvas) -->
+        <div id="rev-timer-saved-view" style="display:none;" class="animate-float-in">
+          <div class="fs11 font-bold mb4" style="color:var(--success);display:flex;align-items:center;justify-content:center;gap:4px;">
+            <span>✓ Tempo salvo com sucesso!</span>
+          </div>
+          <div class="fs15 font-mono fw700 text-center mb4" id="rev-timer-saved-summary" style="color:var(--primary-text);">
+            0 min
+          </div>
+          <div class="fs10 text-3 text-center mb6">
+            Pronto para ser registrado na finalização
+          </div>
+          <div class="flex gap4 justify-center">
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__editModalTimer()" style="padding:2px 8px;font-size:10.5px;">
+              ✏️ Continuar / Ajustar
+            </button>
           </div>
         </div>
 
@@ -1991,6 +2089,23 @@ function startModalTimerTicker() {
   }, 1000);
 }
 
+function freezeModalTimer() {
+  if (modalTimer.mode === "manual" && modalTimer.manualMinutes === null) {
+    const inputVal = parseInt(document.getElementById("rev-manual-timer-input")?.value, 10);
+    if (!isNaN(inputVal) && inputVal > 0) {
+      modalTimer.manualMinutes = inputVal;
+      modalTimer.userEngaged = true;
+    }
+  }
+  if (modalTimer.startedAt) {
+    modalTimer.accumulatedMs += Date.now() - modalTimer.startedAt;
+    modalTimer.startedAt = null;
+  }
+  modalTimer.running = false;
+  stopModalTimerTicker();
+  restoreDocTitle();
+}
+
 function initModalTimer(slotMinutes = 40) {
   stopModalTimerTicker();
   restoreDocTitle();
@@ -2006,6 +2121,13 @@ function initModalTimer(slotMinutes = 40) {
     intervalId: null,
   };
 
+  const digitsView = document.getElementById("rev-timer-digits-view");
+  const savedView = document.getElementById("rev-timer-saved-view");
+  const manualView = document.getElementById("rev-timer-manual-view");
+  if (digitsView) digitsView.style.display = "block";
+  if (savedView) savedView.style.display = "none";
+  if (manualView) manualView.style.display = "none";
+
   updateModalTimerDisplay();
 }
 
@@ -2017,7 +2139,7 @@ function getModalTimerElapsedSeconds() {
     return 0;
   }
   let ms = modalTimer.accumulatedMs;
-  if (modalTimer.running && modalTimer.startedAt) {
+  if (modalTimer.startedAt) {
     ms += Date.now() - modalTimer.startedAt;
   }
   return Math.max(0, Math.floor(ms / 1000));
@@ -2033,13 +2155,30 @@ function formatSecondsToDigital(totalSec) {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function formatSecondsToHuman(totalSec) {
+  if (totalSec <= 0) return "0s";
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) {
+    return s > 0 ? `${h}h ${m}m ${s}s` : `${h}h ${m}m`;
+  }
+  if (m > 0) {
+    return s > 0 ? `${m}m ${s}s` : `${m}m`;
+  }
+  return `${s}s`;
+}
+
 function updateModalTimerDisplay() {
   const el = document.getElementById("modal-timer-display");
   const sublabel = document.getElementById("modal-timer-sublabel");
   const btnSw = document.getElementById("btn-timer-toggle");
   const btnCd = document.getElementById("btn-timer-toggle-cd");
+  const btnSaveSw = document.getElementById("btn-timer-save-sw");
+  const btnSaveCd = document.getElementById("btn-timer-save-cd");
 
   const elapsedSec = getModalTimerElapsedSeconds();
+  const humanElapsed = formatSecondsToHuman(elapsedSec);
 
   let displayStr = "00:00";
   let isOvertime = false;
@@ -2062,20 +2201,22 @@ function updateModalTimerDisplay() {
   }
 
   if (sublabel) {
-    if (!modalTimer.userEngaged) {
+    if (!modalTimer.userEngaged || elapsedSec === 0) {
       sublabel.innerText = "Não iniciado · opcional";
       sublabel.style.color = "var(--text-3)";
     } else if (modalTimer.running) {
       if (isOvertime) {
-        sublabel.innerText = "⚠️ Tempo excedente (hora extra)";
+        sublabel.innerText = `⚠️ Tempo excedente · ${humanElapsed} estudados`;
         sublabel.style.color = "var(--warning, #f59e0b)";
       } else {
-        sublabel.innerText = modalTimer.mode === "countdown" ? "Contagem regressiva ativa" : "Cronômetro ativo (conta em 2º plano)";
+        sublabel.innerText = modalTimer.mode === "countdown"
+          ? `⏱️ Contagem ativa · ${humanElapsed} estudados`
+          : `⏱️ Cronômetro ativo · ${humanElapsed} estudados`;
         sublabel.style.color = "var(--primary-light, #38bdf8)";
       }
     } else {
-      sublabel.innerText = `Pausado em ${displayStr}`;
-      sublabel.style.color = "var(--text-3)";
+      sublabel.innerText = `✓ Pausado · ${humanElapsed} prontos para salvar`;
+      sublabel.style.color = "var(--success, #10b981)";
     }
   }
 
@@ -2086,6 +2227,9 @@ function updateModalTimerDisplay() {
       : "▶ Iniciar";
   if (btnSw) btnSw.innerText = toggleText;
   if (btnCd) btnCd.innerText = toggleText;
+
+  if (btnSaveSw) btnSaveSw.style.display = elapsedSec > 0 ? "inline-flex" : "none";
+  if (btnSaveCd) btnSaveCd.style.display = elapsedSec > 0 ? "inline-flex" : "none";
 
   // Atualiza título da aba do navegador para visibilidade durante estudo em outra guia (ex: TEC)
   if (modalTimer.running) {
@@ -2408,6 +2552,14 @@ function registerGlobalHandlers() {
     modalTimer.userEngaged = false;
     modalTimer.manualMinutes = null;
     modalTimer.countdownInitialSec = defaultSlot * 60;
+
+    const digitsView = document.getElementById("rev-timer-digits-view");
+    const savedView = document.getElementById("rev-timer-saved-view");
+    const manualView = document.getElementById("rev-timer-manual-view");
+    if (digitsView) digitsView.style.display = "block";
+    if (savedView) savedView.style.display = "none";
+    if (manualView) manualView.style.display = "none";
+
     updateModalTimerDisplay();
   };
 
@@ -2422,9 +2574,12 @@ function registerGlobalHandlers() {
     });
 
     const digitsView = document.getElementById("rev-timer-digits-view");
+    const savedView = document.getElementById("rev-timer-saved-view");
     const manualView = document.getElementById("rev-timer-manual-view");
     const swControls = document.getElementById("rev-timer-controls-stopwatch");
     const cdControls = document.getElementById("rev-timer-controls-countdown");
+
+    if (savedView) savedView.style.display = "none";
 
     if (mode === "manual") {
       if (digitsView) digitsView.style.display = "none";
@@ -2439,6 +2594,32 @@ function registerGlobalHandlers() {
       if (swControls) swControls.style.display = mode === "stopwatch" ? "flex" : "none";
       if (cdControls) cdControls.style.display = mode === "countdown" ? "flex" : "none";
     }
+    updateModalTimerDisplay();
+  };
+
+  window.__saveModalTimer = () => {
+    freezeModalTimer();
+    const elapsedSec = getModalTimerElapsedSeconds();
+    if (elapsedSec <= 0) {
+      toast("Inicie o cronômetro antes de salvar o tempo.", "error");
+      return;
+    }
+    const digitsView = document.getElementById("rev-timer-digits-view");
+    const savedView = document.getElementById("rev-timer-saved-view");
+    const savedSummary = document.getElementById("rev-timer-saved-summary");
+
+    if (digitsView) digitsView.style.display = "none";
+    if (savedView) savedView.style.display = "block";
+    if (savedSummary) savedSummary.innerText = `${formatSecondsToHuman(elapsedSec)} (${formatSecondsToDigital(elapsedSec)})`;
+
+    toast(`Tempo salvo com sucesso! (${formatSecondsToHuman(elapsedSec)})`);
+  };
+
+  window.__editModalTimer = () => {
+    const digitsView = document.getElementById("rev-timer-digits-view");
+    const savedView = document.getElementById("rev-timer-saved-view");
+    if (digitsView) digitsView.style.display = "block";
+    if (savedView) savedView.style.display = "none";
     updateModalTimerDisplay();
   };
 
@@ -2572,10 +2753,8 @@ function registerGlobalHandlers() {
           }
         : null;
 
-    // Stop timer ticker immediately and compute time spent
-    stopModalTimerTicker();
-    restoreDocTitle();
-    modalTimer.running = false;
+    // Freeze and capture timer immediately (accumulates any ongoing running time)
+    freezeModalTimer();
 
     const totalTimeSeconds = getModalTimerElapsedSeconds();
 
@@ -2640,31 +2819,36 @@ function registerGlobalHandlers() {
     const daysLabel =
       scheduledDays === 1 ? "em 1 dia" : `em ${scheduledDays} dias`;
 
-    // Grava metadados da revisão diária concluída para o Card Hero
-    const parentSub = subject?.parentId
-      ? (disc?.subjects || []).find((s) => s.id === subject.parentId)
-      : null;
+    // Grava metadados da revisão diária concluída para o Card Hero SOMENTE se o assunto revisado era a recomendação principal do Card Hero
+    const currentRecs = getTodayRecommendations(concId, currentTab);
+    const isSuggestedPrimary = currentRecs?.primary?.subjectId === subId;
 
-    setCompletedDailyReview(concId, currentTab, {
-      date: new Date().toISOString().slice(0, 10),
-      subjectId: subId,
-      subjectName: subject?.name || "",
-      disciplineId: discId,
-      disciplineName: disc?.name || "",
-      parentSubjectName: parentSub ? parentSub.name : null,
-      disciplineTags: disc?.tags || [],
-      subjectTags: subject?.tags || [],
-      concursoName: conc?.name || "",
-      concursoId: concId,
-      nextReviewFormatted: formattedDate,
-      weekday,
-      scheduledDays,
-      stabilityDays: (result.fsrs?.stability || 0).toFixed(1),
-      retrievability: Math.round((result.fsrs?.retrievability ?? 1) * 100),
-      formattedTime,
-      reviewedAt: new Date().toISOString(),
-    });
-    persist();
+    if (isSuggestedPrimary) {
+      const parentSub = subject?.parentId
+        ? (disc?.subjects || []).find((s) => s.id === subject.parentId)
+        : null;
+
+      setCompletedDailyReview(concId, currentTab, {
+        date: new Date().toISOString().slice(0, 10),
+        subjectId: subId,
+        subjectName: subject?.name || "",
+        disciplineId: discId,
+        disciplineName: disc?.name || "",
+        parentSubjectName: parentSub ? parentSub.name : null,
+        disciplineTags: disc?.tags || [],
+        subjectTags: subject?.tags || [],
+        concursoName: conc?.name || "",
+        concursoId: concId,
+        nextReviewFormatted: formattedDate,
+        weekday,
+        scheduledDays,
+        stabilityDays: (result.fsrs?.stability || 0).toFixed(1),
+        retrievability: Math.round((result.fsrs?.retrievability ?? 1) * 100),
+        formattedTime,
+        reviewedAt: new Date().toISOString(),
+      });
+      persist();
+    }
 
     // Transform flashcard into concluded state
     const cardEl = document.getElementById("rev-modal-flashcard");
