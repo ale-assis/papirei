@@ -1916,7 +1916,61 @@ function renderActiveCycle(container) {
 
     document.getElementById("btn-date-cancel").onclick = () => closeModal();
 
+    function showLeiSecaStudyChoice(dk, fDate, cycleState) {
+      const discName = cycleState.currentDisc
+        ? cycleState.currentDisc.name
+        : "Disciplina";
+
+      openModal(`
+        <div class="modal-title">📜 Modo Lei Seca Ativado</div>
+        <div class="modal-sub" style="margin-bottom:20px">
+          O modo lei seca está ativado. Escolha o que você estudou nesse dia.
+        </div>
+        <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+          <button class="btn cycle-btn-lei-seca" id="btn-choice-lei-seca" style="width:100%;text-align:center;justify-content:center">
+            <span style="font-size:18px">📜</span> Estudei lei seca
+          </button>
+          <button class="btn cycle-btn-studied" id="btn-choice-disc" style="width:100%;text-align:center;justify-content:center">
+            <span style="font-size:18px">✓</span> Estudei ${discName}
+          </button>
+          <button class="btn btn-ghost" id="btn-choice-back" style="width:100%;text-align:center;margin-top:4px">
+            ← Voltar
+          </button>
+        </div>
+      `);
+
+      document.getElementById("btn-choice-back").onclick = () => {
+        window.__cyclePromptLogDate(dk);
+      };
+
+      document.getElementById("btn-choice-lei-seca").onclick = () => {
+        closeModal();
+        cc.log[dk] = {
+          status: "studied_lei_seca",
+          disciplineId: LEI_SECA_DISC_ID,
+        };
+        notifyCycleChange();
+        renderCiclo();
+        toast(`📜 Dia ${fDate} registrado como Lei Seca estudada ✓`);
+      };
+
+      document.getElementById("btn-choice-disc").onclick = () => {
+        closeModal();
+        cc.log[dk] = {
+          status: "studied",
+          disciplineId: cycleState.currentDisc.id,
+        };
+        notifyCycleChange();
+        renderCiclo();
+        toast(`Dia ${fDate} registrado como ${discName} estudada ✓`);
+      };
+    }
+
     document.getElementById("btn-date-studied").onclick = () => {
+      if (cc.leiSeca) {
+        showLeiSecaStudyChoice(dateKey, formattedDate, st);
+        return;
+      }
       closeModal();
       cc.log[dateKey] = { status: "studied", disciplineId: st.currentDisc.id };
       notifyCycleChange();

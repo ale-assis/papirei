@@ -3629,9 +3629,7 @@ body.modal-open {
   border-bottom: 1px solid var(--border);
 }
 
-.concurso-body {
-  /* container for discipline accordions */
-}
+/* container for discipline accordions (estilizado na linha 3537) */
 
 .concurso-badge-active {
   color: var(--green-text);
