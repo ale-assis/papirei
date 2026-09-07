@@ -16,7 +16,7 @@
 }
 .page.active {
   display: block;
-  animation: floatIn 0.6s var(--ease-smooth) both;
+  animation: floatIn 0.25s var(--ease-smooth) both;
 }
 
 .page-header {
@@ -45,9 +45,11 @@
   border-radius: var(--radius-3xl);
   overflow: hidden;
   transition:
-    border-color 0.2s var(--ease),
-    box-shadow 0.2s var(--ease),
-    transform 0.2s var(--ease);
+    border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .card:hover {
@@ -100,11 +102,18 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-3xl);
   padding: 24px;
-  transition: all 0.2s var(--ease);
+  transition:
+    border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .stat-card:hover {
   border-color: rgba(212, 148, 60, 0.3);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -4px rgba(0, 0, 0, 0.35);
 }
 
 .stat-card.glow {
@@ -409,7 +418,12 @@
   border-radius: var(--radius-2xl);
   overflow: hidden;
   margin-bottom: 12px;
-  transition: all 0.2s var(--ease);
+  transition:
+    border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .day-block.is-today {

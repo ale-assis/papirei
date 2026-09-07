@@ -18,6 +18,8 @@
   overflow-y: auto;
   z-index: 50;
   transition: transform 0.3s var(--ease);
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .sidebar-overlay {
@@ -102,15 +104,24 @@
   background: none;
   width: calc(100% - 16px);
   text-align: left;
-  transition: all 0.15s var(--ease);
+  transition:
+    background 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   font-family: var(--font);
   border-radius: var(--radius);
+  will-change: transform;
 }
 
 .nav-item:hover {
   color: var(--text);
   background: rgba(255, 255, 255, 0.05);
+  transform: translateX(2px);
+}
+
+.nav-item:active {
+  transform: translateX(0);
 }
 
 .nav-item.active {

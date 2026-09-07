@@ -443,7 +443,7 @@ export function renderSubjectDetail(
 
         <!-- Botões de Ação no Bottom da Sessão -->
         <div class="detail-hero-actions-bottom">
-          <button class="btn btn-primary" onclick="window.__saveSubjectAllParams()" style="padding:8px 20px;font-size:13px;font-weight:700;border-radius:var(--radius-pill);box-shadow:0 4px 16px rgba(212,148,60,0.3);white-space:nowrap;">
+          <button class="btn btn-primary" onclick="window.__saveSubjectAllParams()" style="padding:8px 20px;font-size:13px;font-weight:700;border-radius:var(--radius-pill);white-space:nowrap;">
             💾 Salvar Parâmetros
           </button>
           <button class="btn ${isFinished ? "btn-ghost" : "btn-success"}" onclick="window.__toggleSubjectFinishedInDetail()" style="padding:8px 18px;font-size:13px;font-weight:600;border-radius:var(--radius-pill);white-space:nowrap;">

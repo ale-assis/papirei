@@ -127,10 +127,13 @@
   --shadow-glow-b2: 0 0 20px rgba(16, 185, 129, 0.15);
   --shadow-glow-primary: 0 0 25px -5px rgba(212, 148, 60, 0.15);
 
-  /* Transitions */
+  /* Transitions & Motion */
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --anim-fast: 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  --anim-normal: 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  --anim-slow: 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Sidebar */
   --sidebar-w: 260px;
@@ -149,6 +152,19 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 body {

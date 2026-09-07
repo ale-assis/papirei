@@ -166,7 +166,7 @@ export function renderDisciplineDetail(concId, discId) {
             ${discTagsHeaderHTML ? `<div class="mt16">${discTagsHeaderHTML}</div>` : ""}
           </div>
           <div class="detail-hero-actions">
-            <button class="btn btn-primary" onclick="window.__saveDisciplineAllParams()" style="padding:14px 32px;font-size:14.5px;font-weight:700;border-radius:var(--radius-pill);box-shadow:0 6px 20px rgba(212,148,60,0.35);white-space:nowrap;">
+            <button class="btn btn-primary" onclick="window.__saveDisciplineAllParams()" style="padding:14px 32px;font-size:14.5px;font-weight:700;border-radius:var(--radius-pill);white-space:nowrap;">
               💾 Salvar Alterações
             </button>
           </div>
