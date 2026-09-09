@@ -11,7 +11,7 @@ import './styles/auth.css';
 
 import { S, setBackupNotifier, persist, saveState } from './state.js';
 import { initBackup, notifyChange as backupNotify } from './backup.js';
-import { registerPage, navigate } from './router.js';
+import { registerPage, navigate, goBack, getCurrentPage } from './router.js';
 import { renderSidebar, initMobileMenu } from './components/sidebar.js';
 import { renderDashboard } from './components/dashboard.js';
 import { createBlocoRenderer } from './components/bloco.js';
@@ -33,26 +33,34 @@ window.__currentGroupContext = { concId: null };
 window.__currentDisciplineContext = { concId: null, discId: null };
 window.__currentSubjectContext = { concId: null, discId: null, subId: null, fromSource: 'disciplinas' };
 
+// Global unified goBack function
+window.__goBack = (fallbackPage = null, fallbackParams = null) => goBack(fallbackPage, fallbackParams);
+
 window.__openGroupDetail = (concId) => {
   window.__currentGroupContext = { concId };
-  renderGroupDetail(concId);
-  navigate('grupo-detail');
+  navigate('grupo-detail', { concId });
 };
 
 window.__goBackFromGroup = () => {
-  navigate('disciplinas');
+  goBack('disciplinas');
 };
 
 window.__openDisciplineDetail = (concId, discId) => {
   window.__currentDisciplineContext = { concId, discId };
-  renderDisciplineDetail(concId, discId);
-  navigate('disciplina-detail');
+  navigate('disciplina-detail', { concId, discId });
+};
+
+window.__goBackFromDiscipline = () => {
+  goBack('disciplinas');
 };
 
 window.__openSubjectDetail = (concId, discId, subId, fromSource = 'disciplinas') => {
   window.__currentSubjectContext = { concId, discId, subId, fromSource };
-  renderSubjectDetail(concId, discId, subId, fromSource);
-  navigate('assunto-detail');
+  navigate('assunto-detail', { concId, discId, subId, fromSource });
+};
+
+window.__goBackFromSubject = () => {
+  goBack();
 };
 
 // ── Build page containers ──
@@ -112,28 +120,33 @@ function buildPageContainers() {
 function registerPages() {
   registerPage('dashboard', renderDashboard);
   registerPage('disciplinas', renderDisciplinas);
-  registerPage('grupo-detail', () => {
-    if (window.__currentGroupContext?.concId) {
-      renderGroupDetail(window.__currentGroupContext.concId);
+  registerPage('grupo-detail', (params) => {
+    const concId = params?.concId || window.__currentGroupContext?.concId;
+    if (concId) {
+      window.__currentGroupContext = { concId };
+      renderGroupDetail(concId);
     } else {
       renderDisciplinas();
     }
   });
-  registerPage('disciplina-detail', () => {
-    if (window.__currentDisciplineContext?.concId && window.__currentDisciplineContext?.discId) {
-      renderDisciplineDetail(window.__currentDisciplineContext.concId, window.__currentDisciplineContext.discId);
+  registerPage('disciplina-detail', (params) => {
+    const concId = params?.concId || window.__currentDisciplineContext?.concId;
+    const discId = params?.discId || window.__currentDisciplineContext?.discId;
+    if (concId && discId) {
+      window.__currentDisciplineContext = { concId, discId };
+      renderDisciplineDetail(concId, discId);
     } else {
       renderDisciplinas();
     }
   });
-  registerPage('assunto-detail', () => {
-    if (window.__currentSubjectContext?.concId && window.__currentSubjectContext?.discId && window.__currentSubjectContext?.subId) {
-      renderSubjectDetail(
-        window.__currentSubjectContext.concId,
-        window.__currentSubjectContext.discId,
-        window.__currentSubjectContext.subId,
-        window.__currentSubjectContext.fromSource
-      );
+  registerPage('assunto-detail', (params) => {
+    const concId = params?.concId || window.__currentSubjectContext?.concId;
+    const discId = params?.discId || window.__currentSubjectContext?.discId;
+    const subId = params?.subId || window.__currentSubjectContext?.subId;
+    const fromSource = params?.fromSource || window.__currentSubjectContext?.fromSource || 'disciplinas';
+    if (concId && discId && subId) {
+      window.__currentSubjectContext = { concId, discId, subId, fromSource };
+      renderSubjectDetail(concId, discId, subId, fromSource);
     } else {
       renderDisciplinas();
     }
@@ -161,7 +174,13 @@ async function init() {
   initMobileMenu();
   initPages();
   renderSidebar();
-  navigate('dashboard');
+
+  const initialHash = window.location.hash.replace('#', '');
+  if (initialHash && ['dashboard', 'disciplinas', 'revisao', 'ciclo', 'redacao', 'config'].includes(initialHash)) {
+    navigate(initialHash);
+  } else {
+    navigate('dashboard');
+  }
 
   // Initialize backup system
   setBackupNotifier(backupNotify);
@@ -196,7 +215,7 @@ async function init() {
         }
         persist();
         initPages();
-        navigate('dashboard');
+        navigate(getCurrentPage() || 'dashboard');
       }
     } else if (!isGuest) {
       // First visit or not logged in: show the Auth / Guest Modal

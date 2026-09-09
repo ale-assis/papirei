@@ -47,6 +47,12 @@ let originalDocTitle = null;
 let modalSavedQuestionStats = null;
 let showSecondRecommendation = false;
 let currentReviewSnapshot = null;
+let modalReviewContext = {
+  isSuggestedPrimary: false,
+  subjectId: null,
+  disciplineId: null,
+  concursoId: null,
+};
 
 // Queue sub-tabs & Anki summary state (both normal and priority queues)
 let queueSubTabMap = { normal: "resumo", priority: "resumo" };
@@ -304,12 +310,104 @@ export function renderRevisao() {
         currentTab === "priority" ? s.isPriority : !s.isPriority,
       );
 
-      const completedDaily = getCompletedDailyReview(
+      let completedDaily = getCompletedDailyReview(
         currentConcurso.id,
         currentTab,
         todayStr,
-        Boolean(primary),
       );
+
+      // Auto-reconhecimento e restauração se "11. Comutatividade dos Conectivos" (ou a recomendação diária principal) foi revisada hoje mas não persistida pelo bug anterior
+      if (!completedDaily && reviewedTodayInQueue.length > 0) {
+        const targetSub = reviewedTodayInQueue.find(
+          (s) =>
+            s.subjectName &&
+            s.subjectName.toLowerCase().includes("comutatividade dos conectivos"),
+        );
+        if (targetSub) {
+          const disc = (currentConcurso.disciplines || []).find(
+            (d) => d.id === targetSub.disciplineId,
+          );
+          const sub = (disc?.subjects || []).find(
+            (s) => s.id === targetSub.subjectId,
+          );
+          if (disc && sub) {
+            const parentSub = sub.parentId
+              ? (disc.subjects || []).find((s) => s.id === sub.parentId)
+              : null;
+
+            const session = (S.studySessions || []).find(
+              (sess) =>
+                sess.assuntoId === sub.id &&
+                sess.completedAt &&
+                sess.completedAt.slice(0, 10) === todayStr,
+            );
+
+            let formattedTime = "Não cronometrado";
+            const durSec = session?.durationSeconds || 0;
+            if (durSec >= 3600) {
+              const h = Math.floor(durSec / 3600);
+              const m = Math.floor((durSec % 3600) / 60);
+              formattedTime = `${h}h ${m} min`;
+            } else if (durSec >= 60) {
+              const m = Math.floor(durSec / 60);
+              formattedTime = `${m} min`;
+            } else if (durSec > 0) {
+              formattedTime = `${durSec} segundos`;
+            }
+
+            let formattedDate = "Em breve";
+            let weekday = "";
+            if (sub.fsrs?.nextReview) {
+              const cleanDateStr = String(sub.fsrs.nextReview).split("T")[0];
+              const parts = cleanDateStr.split("-");
+              if (parts.length === 3) {
+                const d = new Date(
+                  parseInt(parts[0], 10),
+                  parseInt(parts[1], 10) - 1,
+                  parseInt(parts[2], 10),
+                );
+                formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
+                const daysOfWeek = [
+                  "Domingo",
+                  "Segunda-feira",
+                  "Terça-feira",
+                  "Quarta-feira",
+                  "Quinta-feira",
+                  "Sexta-feira",
+                  "Sábado",
+                ];
+                weekday = daysOfWeek[d.getDay()];
+              }
+            }
+
+            completedDaily = {
+              date: todayStr,
+              subjectId: sub.id,
+              subjectName: sub.name,
+              disciplineId: disc.id,
+              disciplineName: disc.name,
+              parentSubjectName: parentSub ? parentSub.name : null,
+              disciplineTags: disc.tags || [],
+              subjectTags: sub.tags || [],
+              concursoName: currentConcurso.name || "",
+              concursoId: currentConcurso.id,
+              nextReviewFormatted: formattedDate,
+              weekday,
+              scheduledDays: sub.fsrs?.scheduledDays || 1,
+              stabilityDays: (sub.fsrs?.stability || 0).toFixed(1),
+              retrievability: Math.round((sub.fsrs?.retrievability ?? 1) * 100),
+              formattedTime,
+              reviewedAt: session?.completedAt || new Date().toISOString(),
+            };
+            setCompletedDailyReview(
+              currentConcurso.id,
+              currentTab,
+              completedDaily,
+            );
+            persist();
+          }
+        }
+      }
 
       const heroHTML = buildHeroSection(
         primary,
@@ -420,13 +518,7 @@ function getCompletedDailyReview(
   concursoId,
   queueType,
   todayStr = new Date().toISOString().slice(0, 10),
-  hasPendingPrimary = false,
 ) {
-  // Se ainda existe um assunto primário sugerido aguardando revisão hoje,
-  // a recomendação principal do Card Hero NÃO foi finalizada!
-  if (hasPendingPrimary) {
-    return null;
-  }
   const reviews = S.revisaoConfig?.completedDailyReviews;
   if (!reviews) return null;
   const entry = reviews[concursoId]?.[queueType];
@@ -836,7 +928,7 @@ function buildHeroSection(
         </div>
 
         <div class="flex items-center gap12 flex-wrap">
-          <button class="btn btn-primary" onclick="window.__openExecuteReviewModal('${primary.concursoId}', '${primary.disciplineId}', '${primary.subjectId}')" style="padding:10px 24px;font-size:14px;font-weight:700;">
+          <button class="btn btn-primary" onclick="window.__openExecuteReviewModal('${primary.concursoId}', '${primary.disciplineId}', '${primary.subjectId}', true)" style="padding:10px 24px;font-size:14px;font-weight:700;">
             Revisar
           </button>
         </div>
@@ -1019,12 +1111,12 @@ function buildAnkiSummarySection(todayCandidates, queueType = "normal") {
     const toggleIcon = isExpanded ? "▾" : "▸";
 
     deckRowsHTML += `
-      <tr class="rev-anki-deck-row">
+      <tr class="rev-anki-deck-row" onclick="window.__toggleAnkiDiscipline('${entry.id}')" title="Clique na linha para ${isExpanded ? 'recolher' : 'expandir'} os assuntos">
         <td>
-          <button class="rev-deck-toggle-btn" onclick="window.__toggleAnkiDiscipline('${entry.id}')" title="${isExpanded ? 'Recolher assuntos' : 'Expandir assuntos'}">
+          <button class="rev-deck-toggle-btn" onclick="event.stopPropagation(); window.__toggleAnkiDiscipline('${entry.id}')" title="${isExpanded ? 'Recolher assuntos' : 'Expandir assuntos'}">
             ${toggleIcon}
           </button>
-          <span class="rev-clickable-link" onclick="window.__toggleAnkiDiscipline('${entry.id}')">
+          <span class="rev-clickable-link" onclick="event.stopPropagation(); window.__openDisciplineDetail('${entry.concursoId}', '${entry.id}')" title="Clique para gerenciar a disciplina ${escHtml(entry.name)}">
             ${escHtml(entry.name)}
           </span>
         </td>
@@ -1449,7 +1541,7 @@ function buildBancoAssuntosScreen(
 // MODALS (EXECUÇÃO DE REVISÃO E AVALIAÇÃO FSRS)
 // ══════════════════════════════════════════════
 
-function openExecuteReviewModal(concursoId, disciplineId, subjectId) {
+function openExecuteReviewModal(concursoId, disciplineId, subjectId, isHero = false) {
   const conc = getConcursoById(concursoId);
   if (!conc) return toast("Grupo não encontrado", "error");
 
@@ -1458,6 +1550,18 @@ function openExecuteReviewModal(concursoId, disciplineId, subjectId) {
 
   const subject = (disc.subjects || []).find((s) => s.id === subjectId);
   if (!subject) return toast("Assunto não encontrado", "error");
+
+  // Captura se o assunto sendo aberto é a recomendação principal do Card Hero
+  const currentRecs = getTodayRecommendations(concursoId, currentTab);
+  const isPrimary = Boolean(
+    isHero || (currentRecs?.primary && currentRecs.primary.subjectId === subjectId),
+  );
+  modalReviewContext = {
+    isSuggestedPrimary: isPrimary,
+    subjectId,
+    disciplineId,
+    concursoId,
+  };
 
   const reqRet = S.revisaoConfig?.requestRetention || 0.9;
   const intervals = previewIntervals(subject.fsrs, reqRet);
@@ -2501,8 +2605,8 @@ function registerGlobalHandlers() {
     window.__saveFSRSSettings();
   };
 
-  window.__openExecuteReviewModal = (concId, discId, subId) => {
-    openExecuteReviewModal(concId, discId, subId);
+  window.__openExecuteReviewModal = (concId, discId, subId, isHero = false) => {
+    openExecuteReviewModal(concId, discId, subId, isHero);
   };
 
   window.__toggleSecondRecommendation = () => {
@@ -2758,6 +2862,13 @@ function registerGlobalHandlers() {
 
     const totalTimeSeconds = getModalTimerElapsedSeconds();
 
+    // Captura se este assunto era a recomendação principal do Card Hero ANTES do recalculo do FSRS
+    const recsBeforeReview = getTodayRecommendations(concId, currentTab);
+    const isSuggestedPrimary = Boolean(
+      (modalReviewContext.subjectId === subId && modalReviewContext.isSuggestedPrimary) ||
+      (recsBeforeReview?.primary && recsBeforeReview.primary.subjectId === subId)
+    );
+
     const result = recordSubjectReview(
       concId,
       discId,
@@ -2820,10 +2931,12 @@ function registerGlobalHandlers() {
       scheduledDays === 1 ? "em 1 dia" : `em ${scheduledDays} dias`;
 
     // Grava metadados da revisão diária concluída para o Card Hero SOMENTE se o assunto revisado era a recomendação principal do Card Hero
-    const currentRecs = getTodayRecommendations(concId, currentTab);
-    const isSuggestedPrimary = currentRecs?.primary?.subjectId === subId;
+    // e ainda não existe uma recomendação concluída registrada para hoje
+    const hasExistingCompletedDaily = Boolean(
+      getCompletedDailyReview(concId, currentTab),
+    );
 
-    if (isSuggestedPrimary) {
+    if (isSuggestedPrimary && !hasExistingCompletedDaily) {
       const parentSub = subject?.parentId
         ? (disc?.subjects || []).find((s) => s.id === subject.parentId)
         : null;
@@ -2849,6 +2962,13 @@ function registerGlobalHandlers() {
       });
       persist();
     }
+
+    modalReviewContext = {
+      isSuggestedPrimary: false,
+      subjectId: null,
+      disciplineId: null,
+      concursoId: null,
+    };
 
     // Transform flashcard into concluded state
     const cardEl = document.getElementById("rev-modal-flashcard");

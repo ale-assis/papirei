@@ -3802,9 +3802,10 @@ body.modal-open {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 20px;
-  transition: background 0.15s;
+  transition: background var(--anim-fast, 0.12s var(--ease-smooth));
   min-height: 42px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+  flex-wrap: nowrap;
 }
 
 .subject-item.is-parent-row {
@@ -3828,9 +3829,14 @@ body.modal-open {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   flex: 1;
   min-width: 0;
+}
+
+.subject-item-left .papirei-tag-list {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 /* Expand arrow for parent subject */
@@ -3839,7 +3845,7 @@ body.modal-open {
   color: var(--text-3);
   transition:
     transform 0.2s var(--ease-smooth),
-    color 0.15s ease;
+    color var(--anim-fast, 0.12s var(--ease-smooth));
   width: 14px;
   text-align: center;
   cursor: pointer;
@@ -3899,14 +3905,22 @@ body.modal-open {
   font-weight: 600;
   padding: 3px 6px;
   cursor: pointer;
-  transition: color 0.15s var(--ease);
+  transition: color var(--anim-fast, 0.12s var(--ease-smooth));
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 720px;
+  min-width: 0;
+  flex-shrink: 1;
+  display: inline-block;
+  vertical-align: middle;
 }
 
 .subject-name-text.subtopic-name {
   font-size: 13.5px;
   font-weight: 500;
   color: var(--text-2);
+  max-width: 680px;
 }
 
 .subject-name-text:hover {
@@ -3931,7 +3945,7 @@ body.modal-open {
   color: var(--primary-text);
   border: 1px solid rgba(212, 148, 60, 0.35);
   cursor: pointer;
-  transition: all 0.15s var(--ease);
+  transition: transform var(--anim-fast, 0.12s var(--ease-smooth)), background var(--anim-fast, 0.12s var(--ease-smooth)), border-color var(--anim-fast, 0.12s var(--ease-smooth));
   white-space: nowrap;
   user-select: none;
   flex-shrink: 0;
@@ -3951,6 +3965,7 @@ body.modal-open {
   flex-shrink: 0;
   min-width: 175px;
   justify-content: flex-end;
+  margin-left: auto;
 }
 
 .subject-edit-btns {
@@ -3958,7 +3973,7 @@ body.modal-open {
   align-items: center;
   gap: 2px;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--anim-fast, 0.12s var(--ease-smooth));
   min-width: 68px;
   justify-content: flex-end;
 }
@@ -3968,7 +3983,7 @@ body.modal-open {
 }
 
 .btn-finish-subject {
-  transition: all 0.15s var(--ease);
+  transition: transform var(--anim-fast, 0.12s var(--ease-smooth)), background var(--anim-fast, 0.12s var(--ease-smooth)), border-color var(--anim-fast, 0.12s var(--ease-smooth)), color var(--anim-fast, 0.12s var(--ease-smooth));
   min-width: 86px;
   text-align: center;
 }
@@ -5065,14 +5080,18 @@ body.modal-open {
 }
 
 .rev-anki-deck-row {
+  cursor: pointer;
+  user-select: none;
   transition: background 0.12s var(--ease, ease);
 }
 
 .rev-anki-deck-row:hover td {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.04);
 }
 
-.rev-anki-deck-row.deck-row-total td {
+.rev-anki-deck-row.deck-row-total {
+  cursor: default;
+  user-select: auto;
   font-weight: 800;
   border-top: 2px solid rgba(255, 255, 255, 0.09);
   border-bottom: none;
@@ -5399,6 +5418,12 @@ body.modal-open {
   display: inline-block;
   vertical-align: middle;
   cursor: help;
+}
+
+.text-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── Sessão Inferior do Card Hero: Assuntos Revisados Hoje ── */

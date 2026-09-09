@@ -30,7 +30,7 @@ export function renderDisciplineDetail(concId, discId) {
     container.innerHTML = `
       <div class="card p32 text-center" style="margin-top:20px;">
         <p class="text-2 mb16 fs16">Disciplina não encontrada.</p>
-        <button class="btn btn-primary" onclick="window.__goBackFromDiscipline()">← Voltar para Disciplinas</button>
+        <button class="btn btn-primary" onclick="window.__goBackFromDiscipline()">← Voltar</button>
       </div>
     `;
     return;
@@ -140,8 +140,8 @@ export function renderDisciplineDetail(concId, discId) {
     <div class="detail-view-wrapper">
       <!-- Top Nav Bar -->
       <div class="detail-nav-bar">
-        <button class="detail-back-btn" onclick="window.__goBackFromDiscipline()">
-          <span style="font-size:14px;">←</span> Voltar para Disciplinas
+        <button class="detail-back-btn" onclick="window.__goBackFromDiscipline()" title="Voltar para a página anterior">
+          <span style="font-size:14px;">←</span> Voltar
         </button>
         <div class="detail-breadcrumb-pill">
           <span>📁 ${escHtml(conc.name)}</span>
@@ -467,7 +467,9 @@ function registerDisciplineDetailHandlers() {
   };
 
   window.__goBackFromDiscipline = () => {
-    if (window.__nav) {
+    if (window.__goBack) {
+      window.__goBack("disciplinas");
+    } else if (window.__nav) {
       window.__nav("disciplinas");
     }
   };

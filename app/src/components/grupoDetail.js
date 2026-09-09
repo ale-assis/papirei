@@ -36,7 +36,7 @@ export function renderGroupDetail(concId) {
     container.innerHTML = `
       <div class="card p32 text-center" style="margin-top:20px;">
         <p class="text-2 mb16 fs16">Grupo não encontrado.</p>
-        <button class="btn btn-primary" onclick="window.__goBackFromGroup()">← Voltar para Disciplinas</button>
+        <button class="btn btn-primary" onclick="window.__goBackFromGroup()">← Voltar</button>
       </div>
     `;
     return;
@@ -131,8 +131,8 @@ export function renderGroupDetail(concId) {
     <div class="detail-view-wrapper">
       <!-- Top Nav Bar -->
       <div class="detail-nav-bar">
-        <button class="detail-back-btn" onclick="window.__goBackFromGroup()">
-          <span style="font-size:14px;">←</span> Voltar para Disciplinas
+        <button class="detail-back-btn" onclick="window.__goBackFromGroup()" title="Voltar para a página anterior">
+          <span style="font-size:14px;">←</span> Voltar
         </button>
         <div class="detail-breadcrumb-pill">
           <span>📁 Grupo</span>
@@ -449,7 +449,9 @@ function registerGroupDetailHandlers() {
   };
 
   window.__goBackFromGroup = () => {
-    if (window.__nav) {
+    if (window.__goBack) {
+      window.__goBack("disciplinas");
+    } else if (window.__nav) {
       window.__nav("disciplinas");
     }
   };

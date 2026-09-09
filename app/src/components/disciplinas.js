@@ -490,7 +490,7 @@ function buildRootSubjectItem(
         <span class="subject-number">${displayIndex + 1}.</span>
         <span class="subject-name-text"
           onclick="event.stopPropagation(); window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'disciplinas')"
-          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || "Assunto")}">
+          title="${escHtml(sub.name || "Assunto")} — Abrir Dashboard de Revisão FSRS">
           ${escHtml(sub.name || "Assunto sem nome")}
         </span>
         <button class="btn-add-subtopic"
@@ -500,7 +500,6 @@ function buildRootSubjectItem(
         </button>
         ${subTagsHTML}
       </div>
-      <div style="flex:1;min-width:12px;"></div>
       <div class="subject-actions" onclick="event.stopPropagation()">
         <button class="btn btn-xs ${isFinished ? "btn-success" : "btn-ghost"} btn-finish-subject"
           onclick="window.__discToggleSubjectFinished('${conc.id}', '${disc.id}', '${sub.id}')"
@@ -544,12 +543,11 @@ function buildSubtopicItem(
         <span class="subtopic-number">${rootIdx + 1}.${childIdx + 1}</span>
         <span class="subject-name-text subtopic-name"
           onclick="event.stopPropagation(); window.__openSubjectDetail('${conc.id}', '${disc.id}', '${sub.id}', 'disciplinas')"
-          title="Abrir Dashboard de Revisão FSRS de '${escHtml(sub.name || "Subtópico")}">
+          title="${escHtml(sub.name || "Subtópico")} — Abrir Dashboard de Revisão FSRS">
           ${escHtml(sub.name || "Subtópico sem nome")}
         </span>
         ${subTagsHTML}
       </div>
-      <div style="flex:1;min-width:12px;"></div>
       <div class="subject-actions" onclick="event.stopPropagation()">
         <button class="btn btn-xs ${isFinished ? "btn-success" : "btn-ghost"} btn-finish-subject"
           onclick="window.__discToggleSubjectFinished('${conc.id}', '${disc.id}', '${sub.id}')"

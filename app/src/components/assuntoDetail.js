@@ -395,7 +395,7 @@ export function renderSubjectDetail(
     <div class="detail-view-wrapper">
       <!-- Top Nav Bar -->
       <div class="detail-nav-bar">
-        <button class="detail-back-btn" onclick="window.__goBackFromSubject()">
+        <button class="detail-back-btn" onclick="window.__goBackFromSubject()" title="Voltar para a página anterior">
           <span style="font-size:13px;">←</span> Voltar
         </button>
         <div class="detail-breadcrumb-pill">
@@ -1269,7 +1269,16 @@ function registerSubjectDetailHandlers() {
   };
 
   window.__goBackFromSubject = () => {
-    if (currentContext.fromSource === "discipline") {
+    if (window.__goBack) {
+      window.__goBack(
+        currentContext.fromSource === "discipline" && currentContext.concId && currentContext.discId
+          ? "disciplina-detail"
+          : "disciplinas",
+        currentContext.fromSource === "discipline" && currentContext.concId && currentContext.discId
+          ? { concId: currentContext.concId, discId: currentContext.discId }
+          : null
+      );
+    } else if (currentContext.fromSource === "discipline") {
       if (window.__openDisciplineDetail) {
         window.__openDisciplineDetail(
           currentContext.concId,
