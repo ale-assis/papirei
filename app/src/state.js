@@ -96,6 +96,9 @@ function createDefaultState() {
       lastBackupTime: null, // ISO string do último backup
     },
 
+    // ── Preferência de exibição da barra de progresso da sidebar ('cycle' | 'block') ──
+    sidebarProgressMode: "cycle",
+
     // Migration flag
     _migrated: false,
   };
@@ -331,6 +334,11 @@ function normalizeState(state) {
 
   if (!Array.isArray(state.studySessions)) {
     state.studySessions = [];
+  }
+
+  // Ensure sidebarProgressMode is valid
+  if (state.sidebarProgressMode !== "block" && state.sidebarProgressMode !== "cycle") {
+    state.sidebarProgressMode = "cycle";
   }
 
   // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags

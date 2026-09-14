@@ -253,6 +253,7 @@ export async function migrateLocalStorageToSupabase(user) {
     rotation_state: {
       ...(state.rotation || {}),
       blocks: state.blocks || [],
+      sidebarProgressMode: state.sidebarProgressMode || 'cycle',
       customCycleDetails: {
         disciplines: state.customCycle?.disciplines || [],
         startDate: state.customCycle?.startDate || null,

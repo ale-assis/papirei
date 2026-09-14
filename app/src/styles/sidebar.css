@@ -210,6 +210,20 @@
   border-radius: var(--radius-xl);
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.15s var(--ease-smooth), border-color 0.15s var(--ease-smooth), transform 0.15s var(--ease-smooth), box-shadow 0.15s var(--ease-smooth);
+  user-select: none;
+}
+
+.sidebar-footer-card:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(212, 148, 60, 0.35);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.sidebar-footer-card:active {
+  transform: scale(0.98) translateY(0);
 }
 
 .sidebar-footer-card .footer-label {
@@ -222,11 +236,13 @@
 
 .sidebar-footer-card .footer-label span:first-child {
   color: var(--text-2);
+  font-weight: 500;
+  font-size: 11.5px;
 }
 
 .sidebar-footer-card .footer-label span:last-child {
   color: var(--primary-text);
-  font-weight: 600;
+  font-weight: 700;
   font-family: var(--font-heading);
 }
 
@@ -242,7 +258,7 @@
   height: 100%;
   background: var(--primary);
   border-radius: var(--radius-pill);
-  transition: width 0.5s var(--ease);
+  transition: width 0.35s var(--ease-smooth);
 }
 
 

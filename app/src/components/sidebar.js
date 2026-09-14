@@ -8,6 +8,7 @@ import {
   getActiveConcursos,
   getBlockDisciplineCount,
 } from "../state.js";
+import { getCustomCycleStats } from "./ciclo.js";
 import { navigate } from "../router.js";
 import { getCurrentUser, isGuestMode, getUserDisplayName } from "../services/authService.js";
 import { showAuthModal, showLogoutConfirmModal, showAccountModal } from "./authModal.js";
@@ -15,6 +16,7 @@ import { icon, getIcon } from "../utils/icons.js";
 
 export function renderSidebar() {
   const sidebar = document.getElementById("sidebar");
+  if (!sidebar) return;
   const now = new Date();
   const dateStr = now.toLocaleDateString("pt-BR", {
     weekday: "long",
@@ -22,19 +24,30 @@ export function renderSidebar() {
     month: "short",
   });
 
-  const activeBlock = S.blocks[S.activeBlock];
-  const currentCycle = activeBlock ? activeBlock.cycle : "—";
-  const currentBlockNum = S.activeBlock + 1;
+  const progressMode = S.sidebarProgressMode || "cycle";
+  let progressPct = 0;
+  let tooltipText = "";
+  let targetPage = "ciclo";
 
-  // Compute cycle progress for footer
-  let totalDisc = 0;
-  let doneDisc = 0;
-  S.blocks.forEach((block) => {
-    totalDisc += getBlockDisciplineCount(block);
-    doneDisc += getDiscCompletedCount(block);
-  });
-  const progressPct =
-    totalDisc > 0 ? Math.round((doneDisc / totalDisc) * 100) : 0;
+  if (progressMode === "block") {
+    targetPage = "disciplinas";
+    const activeBlock = S.blocks && S.blocks[S.activeBlock];
+    const totalDisc = activeBlock ? getBlockDisciplineCount(activeBlock) : 0;
+    const doneDisc = activeBlock ? getDiscCompletedCount(activeBlock) : 0;
+    progressPct = totalDisc > 0 ? Math.round((doneDisc / totalDisc) * 100) : 0;
+    const blockName = activeBlock ? (activeBlock.name || `Bloco ${S.activeBlock + 1}`) : "Nenhum bloco";
+    tooltipText = `Progresso do Bloco (${blockName}): ${doneDisc}/${totalDisc} disciplinas finalizadas (${progressPct}%)`;
+  } else {
+    // Mode: cycle (Ciclo de Estudo)
+    targetPage = "ciclo";
+    const cycleStats = getCustomCycleStats();
+    progressPct = cycleStats.pct || 0;
+    if (cycleStats.hasDisciplines) {
+      tooltipText = `Progresso do Ciclo: ${cycleStats.studiedCycleDays}/${cycleStats.totalCycleDays} dias (${progressPct}%)`;
+    } else {
+      tooltipText = "Nenhum ciclo de estudos configurado";
+    }
+  }
 
   const user = getCurrentUser();
   const guest = isGuestMode();
@@ -92,9 +105,9 @@ export function renderSidebar() {
     </button>
 
     <div class="sidebar-footer">
-      <div class="sidebar-footer-card">
+      <div class="sidebar-footer-card" title="${tooltipText}" style="cursor: pointer;" onclick="window.__nav('${targetPage}')">
         <div class="footer-label">
-          <span>Ciclo ${currentCycle} · Bloco ${S.blocks.length > 0 ? currentBlockNum : "—"}</span>
+          <span>Progresso de estudos:</span>
           <span>${progressPct}%</span>
         </div>
         <div class="footer-progress">

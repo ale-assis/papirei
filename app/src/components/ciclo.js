@@ -200,9 +200,9 @@ function addLeiSecaSegment(cc, startDate, startsWithStudy) {
       });
     }
   }
-  // Remove existing segment with the exact same startDate
+  // Remove existing segment with startDate >= this startDate to supersede future ones
   cc.leiSecaSegments = cc.leiSecaSegments.filter(
-    (s) => s.startDate !== startDate,
+    (s) => s.startDate < startDate,
   );
   // Insert new segment
   cc.leiSecaSegments.push({ startDate, startsWithStudy });
@@ -235,21 +235,21 @@ function getRotatedOrder(cc) {
 }
 
 // ── Compute current cycle position ──
-function computeCycleState() {
-  const cc = S.customCycle;
-  if (!cc.active || cc.disciplines.length === 0 || !cc.startDate) return null;
+export function computeCycleState(targetCC) {
+  const cc = targetCC || S.customCycle;
+  if (!cc || !cc.active || !cc.disciplines || cc.disciplines.length === 0 || !cc.startDate) return null;
 
   const totalDays = cc.disciplines.reduce((s, d) => s + d.days, 0);
   const today = toKey(new Date());
   const order = getRotatedOrder(cc);
 
   // Count effective study days completed (studied only, excluding lei seca days)
-  const logDates = Object.keys(cc.log).sort();
+  const logDates = Object.keys(cc.log || {}).sort();
   let effectiveDaysCompleted = 0;
   logDates.forEach((dk) => {
     if (
-      cc.log[dk].status === "studied" &&
-      cc.log[dk].disciplineId !== LEI_SECA_DISC_ID
+      cc.log[dk]?.status === "studied" &&
+      cc.log[dk]?.disciplineId !== LEI_SECA_DISC_ID
     )
       effectiveDaysCompleted++;
   });
@@ -293,6 +293,74 @@ function computeCycleState() {
     todayLogged,
     todayIsLeiSeca,
     order,
+  };
+}
+
+// ── Exported helper for cycle statistics (used in ciclo.js and sidebar.js) ──
+export function getCustomCycleStats(cc = S.customCycle) {
+  if (!cc) cc = S.customCycle || {};
+  const hasDisciplines = Boolean(cc.disciplines && cc.disciplines.length > 0);
+  const isActive = Boolean(hasDisciplines && cc.active);
+  const state = hasDisciplines ? computeCycleState(cc) : null;
+
+  let totalDisciplineDays = 0;
+  let totalCycleDays = 0;
+  let totalLeiSecaDays = 0;
+  let loggedLeiSecaCount = 0;
+  let effectiveDaysCompleted = 0;
+  let studiedCycleDays = 0;
+  let pct = 0;
+  let currentDisc = null;
+  let finished = false;
+  let daysIntoCurrentDisc = 0;
+
+  if (hasDisciplines) {
+    totalDisciplineDays = cc.disciplines.reduce((s, d) => s + (d.days || 0), 0);
+    const projection = projectCycleDays(cc);
+    const cycleLogKeys = Object.keys(cc.log || {}).filter(
+      (k) => !cc.startDate || k >= cc.startDate,
+    );
+    loggedLeiSecaCount = cycleLogKeys.filter(
+      (k) =>
+        cc.log[k]?.disciplineId === LEI_SECA_DISC_ID ||
+        cc.log[k]?.status === "studied_lei_seca",
+    ).length;
+    const remainingLeiSecaDays = projection.filter((p) => p.leiSeca).length;
+    totalLeiSecaDays = loggedLeiSecaCount + remainingLeiSecaDays;
+    totalCycleDays = cc.leiSeca
+      ? totalDisciplineDays + totalLeiSecaDays
+      : totalDisciplineDays;
+
+    if (state) {
+      effectiveDaysCompleted = state.effectiveDaysCompleted;
+      currentDisc = state.currentDisc;
+      finished = state.finished;
+      daysIntoCurrentDisc = state.daysIntoCurrentDisc;
+    } else {
+      currentDisc = cc.disciplines[0];
+    }
+
+    studiedCycleDays = cc.leiSeca
+      ? effectiveDaysCompleted + loggedLeiSecaCount
+      : effectiveDaysCompleted;
+
+    pct = totalCycleDays > 0 ? Math.min(100, Math.round((studiedCycleDays / totalCycleDays) * 100)) : 0;
+  }
+
+  return {
+    hasDisciplines,
+    isActive,
+    totalDisciplineDays,
+    totalCycleDays,
+    totalLeiSecaDays,
+    loggedLeiSecaCount,
+    effectiveDaysCompleted,
+    studiedCycleDays,
+    pct,
+    finished,
+    currentDisc,
+    daysIntoCurrentDisc,
+    state,
   };
 }
 
@@ -353,28 +421,21 @@ export function renderCiclo() {
 // ═══ HUB VIEW (TELA INICIAL DE CICLOS) ═══
 function renderHub(container) {
   const cc = S.customCycle || {};
-  const hasDisciplines = Boolean(cc.disciplines && cc.disciplines.length > 0);
-  const isActive = Boolean(hasDisciplines && cc.active);
-  const state = hasDisciplines ? computeCycleState() : null;
-
-  let totalDays = 0;
-  let effectiveDaysCompleted = 0;
-  let pct = 0;
-  let currentDisc = null;
-  let finished = false;
-  let daysIntoCurrentDisc = 0;
-
-  if (state) {
-    totalDays = state.totalDays;
-    effectiveDaysCompleted = state.effectiveDaysCompleted;
-    pct = totalDays > 0 ? Math.min(100, Math.round((effectiveDaysCompleted / totalDays) * 100)) : 0;
-    currentDisc = state.currentDisc;
-    finished = state.finished;
-    daysIntoCurrentDisc = state.daysIntoCurrentDisc;
-  } else if (hasDisciplines) {
-    totalDays = cc.disciplines.reduce((s, d) => s + (d.days || 0), 0);
-    currentDisc = cc.disciplines[0];
-  }
+  const stats = getCustomCycleStats(cc);
+  const {
+    hasDisciplines,
+    isActive,
+    totalDisciplineDays,
+    totalCycleDays,
+    totalLeiSecaDays,
+    loggedLeiSecaCount,
+    effectiveDaysCompleted,
+    studiedCycleDays,
+    pct,
+    finished,
+    currentDisc,
+    daysIntoCurrentDisc,
+  } = stats;
 
   let statusBadge = "";
   if (finished) {
@@ -389,16 +450,49 @@ function renderHub(container) {
   const discBadgesHTML = (cc.disciplines || [])
     .map((d, i) => {
       const color = getDiscColor(d, i);
-      const isCur = currentDisc && (d.id === currentDisc.id || d.disciplineId === currentDisc.disciplineId);
+      const isCur = Boolean(isActive && stats.state && stats.state.currentDiscIndex === i);
       const prog = getDisciplineCycleProgress(d.disciplineId || d.id);
-      const isDone = prog.isFinished;
+      const isDone = Boolean(prog && prog.isFinished);
+      const isLast = i === cc.disciplines.length - 1;
+
+      const arrowHTML = !isLast
+        ? `<span class="cycle-prog-arrow" style="color:rgba(255,255,255,0.2);display:inline-flex;align-items:center;justify-content:center;user-select:none;margin-left:2px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14M12 5l7 7-7 7"/>
+            </svg>
+          </span>`
+        : cc.autoRepeat
+          ? `<span class="cycle-prog-arrow" title="Reinicia o ciclo no início (Loop)" style="color:rgba(16,185,129,0.7);display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:11px;font-weight:700;user-select:none;background:rgba(16,185,129,0.08);border:1px dashed rgba(16,185,129,0.3);padding:4px 9px;border-radius:var(--radius-pill);margin-left:2px;">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+              </svg>
+              <span>Reinicia D1</span>
+            </span>`
+          : "";
+
+      const itemBg = isCur
+        ? "rgba(212,148,60,0.08)"
+        : isDone
+          ? "rgba(16,185,129,0.06)"
+          : "rgba(255,255,255,0.02)";
+      const itemBorder = isCur
+        ? "1px solid rgba(212,148,60,0.35)"
+        : isDone
+          ? "1px solid rgba(16,185,129,0.22)"
+          : "1px solid rgba(255,255,255,0.07)";
+      const itemShadow = isCur
+        ? "0 2px 6px rgba(212,148,60,0.12)"
+        : "none";
 
       return `
-      <div style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:var(--radius-md);background:${isCur ? "rgba(212,148,60,0.15)" : isDone ? "rgba(16,185,129,0.1)" : "rgba(255,255,255,0.03)"};border:1px solid ${isCur ? "rgba(212,148,60,0.4)" : isDone ? "rgba(16,185,129,0.3)" : "var(--border)"};">
-        <span style="font-size:11px;font-weight:700;color:${color.fill};">D${i + 1}</span>
-        <span style="font-size:12px;font-weight:600;color:var(--text);">${escHtml(d.name)}</span>
-        <span style="font-size:11px;color:var(--text-3);font-family:var(--font-mono);">${d.days}d</span>
-        ${isDone ? '<span style="font-size:10px;color:#10B981;font-weight:700;">✓</span>' : ""}
+      <div style="display:inline-flex;align-items:center;gap:8px;">
+        <div style="display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:var(--radius-pill);background:${itemBg};border:${itemBorder};box-shadow:${itemShadow};transition:border-color var(--anim-fast), background var(--anim-fast);">
+          <span style="font-size:11.5px;font-weight:800;color:${color.fill};font-family:var(--font-heading);">D${i + 1}</span>
+          <span style="font-size:12.5px;font-weight:600;color:var(--text);">${escHtml(d.name)}</span>
+          <span style="font-size:11.5px;font-weight:700;color:#ffffff;font-family:var(--font-mono);background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.18);padding:2px 8px;border-radius:var(--radius-pill);letter-spacing:0.02em;">${d.days}d</span>
+          ${isDone ? '<span style="font-size:11px;color:#10B981;font-weight:800;">✓</span>' : ""}
+        </div>
+        ${arrowHTML}
       </div>`;
     })
     .join("");
@@ -413,68 +507,133 @@ function renderHub(container) {
 
   const cycleCardHTML = hasDisciplines
     ? `
-    <div class="card" style="border:1px solid rgba(212,148,60,0.3);background:linear-gradient(145deg, rgba(255,255,255,0.02) 0%, rgba(212,148,60,0.04) 100%);">
-      <div style="padding:20px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:14px;">
-          <div style="width:44px;height:44px;border-radius:12px;background:rgba(212,148,60,0.15);border:1px solid rgba(212,148,60,0.3);display:flex;align-items:center;justify-content:center;font-size:22px;">
-            🔄
+    <div class="card" style="border:1px solid rgba(212,148,60,0.3);background:linear-gradient(145deg, rgba(255,255,255,0.02) 0%, rgba(212,148,60,0.04) 100%);border-radius:var(--radius-3xl);">
+      <div style="padding:22px 26px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:16px;">
+          <div style="width:48px;height:48px;border-radius:var(--radius-xl);background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);display:flex;align-items:center;justify-content:center;color:#10B981;flex-shrink:0;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+              <path d="M16 21h5v-5"/>
+            </svg>
           </div>
-          <div>
-            <div style="font-size:16px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span>Ciclo: ${escHtml(cycleDisplayName)}</span>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <span style="font-size:17.5px;font-weight:700;color:var(--text);font-family:var(--font-heading);">Ciclo: ${escHtml(cycleDisplayName)}</span>
               ${statusBadge}
             </div>
-            <div class="fs12 text-3" style="margin-top:2px;">
-              ${cc.startDate ? `Iniciado em ${formatKeyDate(cc.startDate)}` : "Configurado e pronto para iniciar"} · ${cc.disciplines.length} disciplinas · ${totalDays} dias de duração
+            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--text-2);">
+              <span style="display:inline-flex;align-items:center;gap:5px;">
+                <span style="color:var(--text-3);">Início:</span>
+                <strong style="color:#ffffff;font-weight:600;">${cc.startDate ? formatKeyDate(cc.startDate) : "Não iniciado"}</strong>
+              </span>
+              <span style="color:rgba(255,255,255,0.18);">•</span>
+              <span style="display:inline-flex;align-items:center;gap:5px;">
+                <span style="color:var(--text-3);">Disciplinas:</span>
+                <strong style="color:#ffffff;font-weight:600;">${cc.disciplines.length} matérias</strong>
+              </span>
+              <span style="color:rgba(255,255,255,0.18);">•</span>
+              <span style="display:inline-flex;align-items:center;gap:5px;">
+                <span style="color:var(--text-3);">Duração total:</span>
+                <strong style="color:#3B82F6;font-weight:700;">${totalCycleDays} dias</strong>
+                ${cc.leiSeca ? `<span style="color:rgba(255,255,255,0.7);font-size:12px;font-weight:500;">(${totalDisciplineDays}d matérias + ${totalLeiSecaDays}d Lei Seca)</span>` : ""}
+              </span>
             </div>
           </div>
         </div>
         <div class="flex gap8">
-          <button class="btn btn-primary" onclick="window.__cycleOpenActive()" style="display:inline-flex;align-items:center;gap:8px;font-weight:700;padding:8px 18px;">
+          <button class="btn btn-primary" onclick="window.__cycleOpenActive()" style="display:inline-flex;align-items:center;gap:8px;font-weight:700;padding:9px 20px;">
             ${isActive ? "▶ Acessar Ciclo" : "🚀 Iniciar Ciclo"}
           </button>
-          <button class="btn btn-ghost" onclick="window.__cycleOpenEdit()" title="Editar disciplinas do ciclo">
-            ✏ Editar
+          <button class="btn btn-ghost" onclick="window.__cycleOpenEdit()" title="Editar ciclo e disciplinas" style="display:inline-flex;align-items:center;gap:7px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="21" x2="4" y2="14"></line>
+              <line x1="4" y1="10" x2="4" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12" y2="3"></line>
+              <line x1="20" y1="21" x2="20" y2="16"></line>
+              <line x1="20" y1="12" x2="20" y2="3"></line>
+              <line x1="1" y1="14" x2="7" y2="14"></line>
+              <line x1="9" y1="8" x2="15" y2="8"></line>
+              <line x1="17" y1="16" x2="23" y2="16"></line>
+            </svg>
+            <span>Editar</span>
           </button>
         </div>
       </div>
 
       <div class="card-body" style="padding:22px 24px;">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;margin-bottom:20px;">
-          <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-md);padding:14px 16px;">
-            <div class="fs11 text-3" style="text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-bottom:6px;">Progresso de Estudo</div>
-            <div style="font-size:18px;font-weight:700;color:var(--text);font-family:var(--font-heading);">
-              ${effectiveDaysCompleted}/${totalDays} dias <span class="fs12 text-2" style="font-weight:500;">(${pct}%)</span>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:14px;margin-bottom:22px;">
+          <!-- Box 1: Progresso de Estudo -->
+          <div style="background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);border-radius:var(--radius-2xl);padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <div style="font-size:11.5px;text-transform:uppercase;font-weight:700;letter-spacing:0.04em;color:var(--text-3);margin-bottom:6px;">Progresso de Estudo</div>
+              <div style="font-size:19px;font-weight:700;color:var(--text);font-family:var(--font-heading);">
+                ${studiedCycleDays}/${totalCycleDays} dias <span style="font-size:13px;color:var(--text-2);font-weight:500;">(${pct}%)</span>
+              </div>
+              <div class="progress-bar" style="margin-top:10px;height:6px;border-radius:var(--radius-pill);">
+                <div class="progress-fill" style="width:${pct}%;background:#10B981;border-radius:var(--radius-pill);"></div>
+              </div>
             </div>
-            <div class="progress-bar" style="margin-top:8px;height:6px;">
-              <div class="progress-fill" style="width:${pct}%;background:#10B981;"></div>
+            <div style="font-size:13px;color:#ffffff;font-weight:700;margin-top:10px;line-height:1.35;">
+              ${cc.leiSeca ? `${totalDisciplineDays}d matérias + ${totalLeiSecaDays}d Lei Seca` : "Total do ciclo em andamento"}
             </div>
           </div>
 
-          <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-md);padding:14px 16px;">
-            <div class="fs11 text-3" style="text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-bottom:6px;">Disciplina em Foco</div>
-            <div style="font-size:15px;font-weight:700;color:var(--primary-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${currentDisc ? escHtml(currentDisc.name) : "—"}
+          <!-- Box 2: Quantidade de Dias Estudados -->
+          <div style="background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);border-radius:var(--radius-2xl);padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <div style="font-size:11.5px;text-transform:uppercase;font-weight:700;letter-spacing:0.04em;color:var(--text-3);margin-bottom:6px;">Dias Estudados</div>
+              <div style="font-size:19px;font-weight:700;color:#10B981;font-family:var(--font-heading);">
+                ${studiedCycleDays} <span style="font-size:13px;color:var(--text-2);font-weight:500;">dias</span>
+              </div>
             </div>
-            <div class="fs11 text-3" style="margin-top:4px;">
+            <div style="font-size:13px;color:#ffffff;font-weight:700;margin-top:10px;line-height:1.35;">
+              ${cc.leiSeca ? `${effectiveDaysCompleted}d matérias + ${loggedLeiSecaCount}d Lei Seca` : "Cumpridos até hoje"}
+            </div>
+          </div>
+
+          <!-- Box 3: Disciplina em Foco -->
+          <div style="background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);border-radius:var(--radius-2xl);padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <div style="font-size:11.5px;text-transform:uppercase;font-weight:700;letter-spacing:0.04em;color:var(--text-3);margin-bottom:6px;">Disciplina em Foco</div>
+              <div style="font-size:16px;font-weight:700;color:var(--primary-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${currentDisc ? escHtml(currentDisc.name) : "—"}
+              </div>
+            </div>
+            <div style="font-size:13px;color:#ffffff;font-weight:700;margin-top:10px;line-height:1.35;">
               ${isActive && currentDisc ? `Dia ${daysIntoCurrentDisc + 1} de ${currentDisc.days}` : "Aguardando início"}
             </div>
           </div>
 
-          <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:var(--radius-md);padding:14px 16px;">
-            <div class="fs11 text-3" style="text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-bottom:6px;">Configuração</div>
-            <div class="fs12 fw600" style="color:var(--text);margin-top:2px;">
-              ${cc.autoRepeat ? "🔁 Repete automaticamente" : "⏹ 1 Volta única"}
+          <!-- Box 4: Configuração -->
+          <div style="background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);border-radius:var(--radius-2xl);padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <div style="font-size:11.5px;text-transform:uppercase;font-weight:700;letter-spacing:0.04em;color:var(--text-3);margin-bottom:6px;">Configuração</div>
+              <div style="font-size:14px;font-weight:700;color:var(--text);margin-top:2px;">
+                ${cc.autoRepeat ? "Repete automaticamente" : "1 Volta única"}
+              </div>
             </div>
-            <div class="fs11 text-3" style="margin-top:4px;">
-              ${cc.leiSeca ? "📜 Lei Seca Ativa" : "📘 Estudo Contínuo"} · ${cc.includeSundays ? "Com Domingos" : "Domingos Livres"}
+            <div style="font-size:13px;color:#ffffff;font-weight:700;margin-top:10px;line-height:1.35;">
+              ${cc.leiSeca ? "Lei Seca Ativa" : "Estudo Contínuo"} · ${cc.includeSundays ? "Com Domingos" : "Domingos Livres"}
             </div>
           </div>
         </div>
 
-        <div style="margin-bottom:20px;">
-          <div class="fs12 fw600 text-2" style="margin-bottom:10px;">Sequência das Disciplinas no Ciclo:</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div style="background:rgba(255,255,255,0.015);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-2xl);padding:18px 20px;margin-bottom:20px;">
+          <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:14px;display:flex;align-items:center;gap:8px;">
+            <span style="color:#10B981;display:inline-flex;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+                <path d="M16 21h5v-5"/>
+              </svg>
+            </span>
+            <span>Sequência das Disciplinas no Ciclo:</span>
+          </div>
+          <div style="display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;">
             ${discBadgesHTML}
           </div>
         </div>
@@ -1734,6 +1893,9 @@ function renderActiveCycle(container) {
   const totalCycleDays = cc.leiSeca
     ? totalDisciplineDays + totalLeiSecaDays
     : totalDisciplineDays;
+  const studiedCycleDays = cc.leiSeca
+    ? effectiveDaysCompleted + loggedLeiSecaCount
+    : effectiveDaysCompleted;
   const currentDiscDays = currentDisc
     ? currentDisc.skippedDebt
       ? 1
@@ -1795,11 +1957,23 @@ function renderActiveCycle(container) {
               <div class="cycle-stat-label">
                 <span>📅</span> Duração total do ciclo
               </div>
-              <div class="cycle-stat-val tone-primary">
-                ${totalCycleDays} <span class="cycle-stat-unit">dia${totalCycleDays !== 1 ? "s" : ""}</span>
+              <div class="cycle-stat-val">
+                <span style="color:#3B82F6;font-weight:700;">${totalCycleDays}</span> <span class="cycle-stat-unit">dia${totalCycleDays !== 1 ? "s" : ""}</span>
               </div>
               <div class="cycle-stat-sub" title="${totalDisciplineDays}d de matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d de Lei Seca` : ""}">
-                ${totalDisciplineDays}d matérias${cc.leiSeca ? ` + ${totalLeiSecaDays}d Lei Seca` : ""}
+                ${cc.leiSeca ? `${totalDisciplineDays}d matérias + ${totalLeiSecaDays}d Lei Seca` : "Quantidade total de dias do ciclo"}
+              </div>
+            </div>
+
+            <div class="cycle-stat-box">
+              <div class="cycle-stat-label">
+                <span>✅</span> Quantidade de dias estudados
+              </div>
+              <div class="cycle-stat-val">
+                <span style="color:#10B981;font-weight:700;">${studiedCycleDays}</span> <span class="cycle-stat-unit">dia${studiedCycleDays !== 1 ? "s" : ""}</span>
+              </div>
+              <div class="cycle-stat-sub" title="${cc.leiSeca ? `${effectiveDaysCompleted}d matérias + ${loggedLeiSecaCount}d Lei Seca` : `${studiedCycleDays} dias estudados até hoje`}">
+                ${cc.leiSeca ? `${effectiveDaysCompleted}d matérias + ${loggedLeiSecaCount}d Lei Seca` : "Dias estudados até hoje"}
               </div>
             </div>
 
@@ -1808,7 +1982,7 @@ function renderActiveCycle(container) {
                 <span>⏳</span> Dias restantes no ciclo
               </div>
               <div class="cycle-stat-val">
-                ${remainingTotalDays} <span class="cycle-stat-unit">dia${remainingTotalDays !== 1 ? "s" : ""}</span>
+                <span style="color:#F59E0B;font-weight:700;">${remainingTotalDays}</span> <span class="cycle-stat-unit">dia${remainingTotalDays !== 1 ? "s" : ""}</span>
               </div>
               <div class="cycle-stat-sub" title="${finished ? "Ciclo finalizado" : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : " restantes"}`}">
                 ${finished ? "Ciclo finalizado" : `${remainingDiscDays}d matérias${cc.leiSeca ? ` + ${remainingLeiSecaDays}d Lei Seca` : " restantes"}`}
@@ -1864,10 +2038,14 @@ function renderActiveCycle(container) {
     if (status === "studied_lei_seca") {
       // Lei seca day — use special discipline ID
       cc.log[key] = { status, disciplineId: LEI_SECA_DISC_ID };
+      addLeiSecaSegment(cc, key, false);
       notifyCycleChange();
       renderCiclo();
       toast("📜 Lei Seca registrada ✓");
     } else {
+      if (status === "studied" && cc.leiSeca) {
+        addLeiSecaSegment(cc, key, true);
+      }
       cc.log[key] = { status, disciplineId: st.currentDisc.id };
       notifyCycleChange();
       renderCiclo();
@@ -1949,6 +2127,7 @@ function renderActiveCycle(container) {
           status: "studied_lei_seca",
           disciplineId: LEI_SECA_DISC_ID,
         };
+        addLeiSecaSegment(cc, dk, false);
         notifyCycleChange();
         renderCiclo();
         toast(`📜 Dia ${fDate} registrado como Lei Seca estudada ✓`);
@@ -1960,6 +2139,7 @@ function renderActiveCycle(container) {
           status: "studied",
           disciplineId: cycleState.currentDisc.id,
         };
+        addLeiSecaSegment(cc, dk, true);
         notifyCycleChange();
         renderCiclo();
         toast(`Dia ${fDate} registrado como ${discName} estudada ✓`);
@@ -2175,7 +2355,61 @@ function renderActiveCycle(container) {
     }
 
     if (isToday) {
+      function showTodayLeiSecaStudyChoice() {
+        const discName = disc.name;
+
+        openModal(`
+          <div class="modal-title">📜 Modo Lei Seca Ativado</div>
+          <div class="modal-sub" style="margin-bottom:20px">
+            O modo lei seca está ativado. Escolha o que você estudou nesse dia.
+          </div>
+          <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+            <button class="btn cycle-btn-lei-seca" id="btn-choice-lei-seca" style="width:100%;text-align:center;justify-content:center">
+              <span style="font-size:18px">📜</span> Estudei lei seca
+            </button>
+            <button class="btn cycle-btn-studied" id="btn-choice-disc" style="width:100%;text-align:center;justify-content:center">
+              <span style="font-size:18px">✓</span> Estudei ${discName}
+            </button>
+            <button class="btn btn-ghost" id="btn-choice-back" style="width:100%;text-align:center;margin-top:4px">
+              ← Voltar
+            </button>
+          </div>
+        `);
+
+        document.getElementById("btn-choice-back").onclick = () => {
+          window.__cycleDiscAction(discIndex, dateKey);
+        };
+
+        document.getElementById("btn-choice-lei-seca").onclick = () => {
+          closeModal();
+          cc.log[todayKey] = {
+            status: "studied_lei_seca",
+            disciplineId: LEI_SECA_DISC_ID,
+          };
+          addLeiSecaSegment(cc, todayKey, false);
+          notifyCycleChange();
+          renderCiclo();
+          toast("📜 Dia registrado como Lei Seca estudada ✓");
+        };
+
+        document.getElementById("btn-choice-disc").onclick = () => {
+          closeModal();
+          cc.log[todayKey] = {
+            status: "studied",
+            disciplineId: disc.id,
+          };
+          addLeiSecaSegment(cc, todayKey, true);
+          notifyCycleChange();
+          renderCiclo();
+          toast(`Dia registrado como ${discName} estudada ✓`);
+        };
+      }
+
       document.getElementById("disc-act-studied").onclick = () => {
+        if (cc.leiSeca) {
+          showTodayLeiSecaStudyChoice();
+          return;
+        }
         closeModal();
         window.__cycleLogDay("studied");
       };

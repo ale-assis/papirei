@@ -162,6 +162,23 @@ export function renderConfig() {
         </div>
       </div>
 
+      <!-- Progresso na barra lateral -->
+      <div class="card">
+        <div class="card-header">Progresso na barra lateral</div>
+        <div class="card-body">
+          <div class="toggle-wrap mb12">
+            <button class="toggle-opt ${(S.sidebarProgressMode || 'cycle') === 'cycle' ? 'active' : ''}" onclick="window.__setSidebarProgressMode('cycle')">Ciclo de estudo</button>
+            <button class="toggle-opt ${S.sidebarProgressMode === 'block' ? 'active' : ''}" onclick="window.__setSidebarProgressMode('block')">Disciplinas do bloco</button>
+          </div>
+          <p class="fs12 text-2">
+            ${(S.sidebarProgressMode || 'cycle') === 'cycle'
+              ? 'Calcula a porcentagem com base nos dias estudados do ciclo de estudos atual.'
+              : 'Calcula a porcentagem com base nas disciplinas finalizadas e restantes do bloco ativo.'
+            }
+          </p>
+        </div>
+      </div>
+
       <!-- Tempo por disciplina -->
       <div class="card">
         <div class="card-header">Tempo por disciplina</div>
@@ -227,6 +244,19 @@ export function renderConfig() {
     persist();
     renderConfig();
     renderSidebar();
+  };
+
+  window.__setSidebarProgressMode = (mode) => {
+    S.sidebarProgressMode = mode;
+    persist();
+    renderConfig();
+    renderSidebar();
+    toast(
+      mode === "cycle"
+        ? "Barra lateral: exibindo progresso do Ciclo de Estudo"
+        : "Barra lateral: exibindo progresso das Disciplinas do Bloco",
+      "success"
+    );
   };
 
   window.__saveCfgTime = () => {

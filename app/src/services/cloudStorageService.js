@@ -492,6 +492,7 @@ export async function syncStateToCloud(user, state) {
         weekSessions: state.weekSessions || {},
         interleaving: state.interleaving || {},
         customMicroblock: state.customMicroblock || [],
+        sidebarProgressMode: state.sidebarProgressMode || 'cycle',
         customCycleDetails: {
           name: state.customCycle?.name || "Ciclo de Estudo Personalizado",
           disciplines: state.customCycle?.disciplines || [],
@@ -643,6 +644,9 @@ export function applyCloudDataToState(cloudData, state) {
       }
       if (Array.isArray(ccData.rotation_state.customMicroblock)) {
         state.customMicroblock = ccData.rotation_state.customMicroblock;
+      }
+      if (ccData.rotation_state.sidebarProgressMode) {
+        state.sidebarProgressMode = ccData.rotation_state.sidebarProgressMode;
       }
       if (ccData.rotation_state.customCycleDetails) {
         if (!state.customCycle) state.customCycle = {};
