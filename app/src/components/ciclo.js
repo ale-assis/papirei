@@ -1955,7 +1955,7 @@ function renderActiveCycle(container) {
           <div class="cycle-summary-grid">
             <div class="cycle-stat-box">
               <div class="cycle-stat-label">
-                <span>📅</span> Duração total do ciclo
+                Duração total do ciclo
               </div>
               <div class="cycle-stat-val">
                 <span style="color:#3B82F6;font-weight:700;">${totalCycleDays}</span> <span class="cycle-stat-unit">dia${totalCycleDays !== 1 ? "s" : ""}</span>
@@ -1967,7 +1967,7 @@ function renderActiveCycle(container) {
 
             <div class="cycle-stat-box">
               <div class="cycle-stat-label">
-                <span>✅</span> Quantidade de dias estudados
+                Quantidade de dias estudados
               </div>
               <div class="cycle-stat-val">
                 <span style="color:#10B981;font-weight:700;">${studiedCycleDays}</span> <span class="cycle-stat-unit">dia${studiedCycleDays !== 1 ? "s" : ""}</span>
@@ -1979,7 +1979,7 @@ function renderActiveCycle(container) {
 
             <div class="cycle-stat-box">
               <div class="cycle-stat-label">
-                <span>⏳</span> Dias restantes no ciclo
+                Dias restantes no ciclo
               </div>
               <div class="cycle-stat-val">
                 <span style="color:#F59E0B;font-weight:700;">${remainingTotalDays}</span> <span class="cycle-stat-unit">dia${remainingTotalDays !== 1 ? "s" : ""}</span>
@@ -1991,7 +1991,7 @@ function renderActiveCycle(container) {
 
             <div class="cycle-stat-box">
               <div class="cycle-stat-label">
-                <span>📖</span> Disciplina atual
+                Disciplina atual
               </div>
               <div class="cycle-stat-val">
                 ${currentDiscStudied} <span class="cycle-stat-unit">/ ${currentDiscDays} dia${currentDiscDays !== 1 ? "s" : ""}</span>
