@@ -339,9 +339,15 @@ export function renderSubjectDetail(
       const dateFormatted = h.date
         ? new Date(h.date + "T12:00:00").toLocaleDateString("pt-BR")
         : "—";
-      const nextFormatted = h.nextReview
-        ? new Date(h.nextReview + "T12:00:00").toLocaleDateString("pt-BR")
-        : "—";
+      let nextFormatted = "—";
+      if (h.nextReview) {
+        nextFormatted = new Date(h.nextReview + "T12:00:00").toLocaleDateString("pt-BR");
+      } else if (h.date && (h.scheduledDays || h.stability)) {
+        const interval = Math.max(1, Math.round(h.scheduledDays || h.stability || 1));
+        const nd = new Date(h.date + "T12:00:00");
+        nd.setDate(nd.getDate() + interval);
+        nextFormatted = nd.toLocaleDateString("pt-BR");
+      }
 
       return `
       <tr style="border-bottom:1px solid rgba(255,255,255,0.04);">

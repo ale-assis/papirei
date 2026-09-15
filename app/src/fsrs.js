@@ -297,6 +297,7 @@ export function scheduleReview(
     difficulty: newD,
     elapsedDays,
     scheduledDays: intervalDays,
+    nextReview: nextReviewStr,
   };
 
   return {

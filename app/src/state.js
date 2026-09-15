@@ -415,6 +415,9 @@ function normalizeState(state) {
   // Reconciliação histórica retroativa de sessões de estudo FSRS & métricas
   reconcileHistoricalStudySessions(state);
 
+  // Auto-cura e sincronização integral do estado FSRS com histórico e sessões
+  reconcileFSRSState(state);
+
   return state;
 }
 
@@ -519,6 +522,149 @@ export function reconcileHistoricalStudySessions(state) {
   }
 
   return backfilledCount;
+}
+
+/**
+ * Auto-cura e sincronização integral do motor FSRS:
+ * Garante que o estado ativo do cartão FSRS (stability, difficulty, scheduledDays,
+ * nextReview, lastReview, retrievability, reps, lapses) reflita fidedignamente
+ * a última revisão registrada no histórico (sub.fsrs.history) e na série temporal
+ * de sessões de estudo (state.studySessions).
+ * Preenche retroativamente datas ausentes de nextReview no histórico e corrige
+ * quaisquer descompassos entre a tela de Revisão e a de Gerenciamento do Assunto.
+ */
+export function reconcileFSRSState(state) {
+  if (!state || !Array.isArray(state.concursos)) return 0;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  let reconciledCount = 0;
+
+  state.concursos.forEach((conc) => {
+    (conc.disciplines || []).forEach((disc) => {
+      (disc.subjects || []).forEach((sub) => {
+        if (!sub.fsrs) sub.fsrs = createDefaultFSRSData();
+        if (!Array.isArray(sub.fsrs.history)) sub.fsrs.history = [];
+        if (!Array.isArray(sub.studiedDates)) sub.studiedDates = [];
+
+        // 1. Reconciliação a partir de sub.fsrs.history
+        if (sub.fsrs.history.length > 0) {
+          // Ordena histórico cronologicamente por data
+          sub.fsrs.history.sort((a, b) => {
+            const da = a.date ? String(a.date).split("T")[0] : "";
+            const db = b.date ? String(b.date).split("T")[0] : "";
+            return da.localeCompare(db);
+          });
+
+          // Preenche retroativamente nextReview nos itens do histórico se estiver ausente
+          sub.fsrs.history.forEach((h) => {
+            if (h.date) {
+              const hDateClean = String(h.date).split("T")[0];
+              if (!sub.studiedDates.includes(hDateClean)) {
+                sub.studiedDates.push(hDateClean);
+              }
+              if (!h.nextReview) {
+                const interval = Math.max(1, Math.round(h.scheduledDays || h.stability || 1));
+                const nextD = new Date(hDateClean + "T12:00:00");
+                nextD.setDate(nextD.getDate() + interval);
+                h.nextReview = nextD.toISOString().slice(0, 10);
+              }
+            }
+          });
+          sub.studiedDates.sort();
+
+          const lastEntry = sub.fsrs.history[sub.fsrs.history.length - 1];
+          const lastHistoryDate = lastEntry.date ? String(lastEntry.date).split("T")[0] : null;
+          const currentLastReview = sub.fsrs.lastReview ? String(sub.fsrs.lastReview).split("T")[0] : null;
+
+          // Se a última revisão do histórico for mais recente que sub.fsrs.lastReview,
+          // ou se houver discrepância de estabilidade/próxima data entre o cabeçalho e a última revisão feita:
+          const isOutdated =
+            !currentLastReview ||
+            (lastHistoryDate && lastHistoryDate > currentLastReview) ||
+            (lastHistoryDate && lastHistoryDate === currentLastReview && (
+              Number(sub.fsrs.stability) !== Number(lastEntry.stability) ||
+              !sub.fsrs.nextReview ||
+              sub.fsrs.nextReview <= currentLastReview
+            ));
+
+          if (isOutdated && lastHistoryDate) {
+            sub.fsrs.lastReview = lastHistoryDate;
+            sub.fsrs.stability = Number(lastEntry.stability) || sub.fsrs.stability || 1;
+            sub.fsrs.difficulty = Number(lastEntry.difficulty) || sub.fsrs.difficulty || 5;
+            sub.fsrs.scheduledDays = Number(lastEntry.scheduledDays) || Math.max(1, Math.round(sub.fsrs.stability));
+            sub.fsrs.reps = Math.max(sub.fsrs.reps || 0, sub.fsrs.history.length);
+            sub.fsrs.state = STATE.REVIEW;
+            sub.tipo = "revisao";
+
+            if (lastEntry.nextReview && lastEntry.nextReview > lastHistoryDate) {
+              sub.fsrs.nextReview = lastEntry.nextReview;
+            } else {
+              const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+              const nextD = new Date(lastHistoryDate + "T12:00:00");
+              nextD.setDate(nextD.getDate() + daysToAdd);
+              sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+              lastEntry.nextReview = sub.fsrs.nextReview;
+            }
+            reconciledCount++;
+          }
+        }
+
+        // 2. Reconciliação a partir de sessões cronometradas recentes (studySessions)
+        if (Array.isArray(state.studySessions)) {
+          const reviewSessions = state.studySessions
+            .filter((s) => s.assuntoId === sub.id && (s.sessionType === "review" || s.rating))
+            .sort((a, b) => {
+              const da = new Date(a.completedAt || a.created_at || 0).getTime();
+              const db = new Date(b.completedAt || b.created_at || 0).getTime();
+              return db - da; // decrescente (mais recente primeiro)
+            });
+
+          if (reviewSessions.length > 0) {
+            const latestSession = reviewSessions[0];
+            const sessionDate = latestSession.completedAt ? String(latestSession.completedAt).split("T")[0] : null;
+            if (sessionDate && !sub.studiedDates.includes(sessionDate)) {
+              sub.studiedDates.push(sessionDate);
+              sub.studiedDates.sort();
+            }
+
+            // Se a sessão mais recente for mais nova que sub.fsrs.lastReview e não estiver no histórico
+            if (sessionDate && (!sub.fsrs.lastReview || sessionDate > String(sub.fsrs.lastReview).split("T")[0])) {
+              const rating = Number(latestSession.rating) || 3;
+              const reqRet = state.revisaoConfig?.requestRetention || 0.9;
+              const maxInterval = state.revisaoConfig?.maxInterval || 365;
+              const fsrsWeights = state.revisaoConfig?.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
+
+              sub.fsrs = scheduleReview(
+                sub.fsrs,
+                rating,
+                sessionDate,
+                reqRet,
+                maxInterval,
+                fsrsWeights,
+              );
+              sub.tipo = "revisao";
+              reconciledCount++;
+            }
+          }
+        }
+
+        // 3. Auto-reparo final de integridade para nextReview se lastReview existir
+        if (sub.fsrs.lastReview) {
+          const lastClean = String(sub.fsrs.lastReview).split("T")[0];
+          if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
+            const daysToAdd = Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1));
+            const nextD = new Date(lastClean + "T12:00:00");
+            nextD.setDate(nextD.getDate() + daysToAdd);
+            sub.fsrs.nextReview = nextD.toISOString().slice(0, 10);
+          }
+        }
+
+        // 4. Recalcula retrievability hoje
+        sub.fsrs.retrievability = computeRetrievabilityToday(sub.fsrs, todayStr);
+      });
+    });
+  });
+
+  return reconciledCount;
 }
 
 /**
@@ -2535,6 +2681,23 @@ export function recordManualStudySession(
   if (!subject.studiedDates) subject.studiedDates = [];
   if (!subject.studiedDates.includes(dateStr)) {
     subject.studiedDates.push(dateStr);
+  }
+
+  // Se a sessão manual for do tipo revisão e possuir avaliação de retenção, agenda no FSRS
+  if (sessionData.sessionType === "review" && sessionData.rating) {
+    const reqRet = S.revisaoConfig?.requestRetention || 0.9;
+    const maxInterval = S.revisaoConfig?.maxInterval || 365;
+    const fsrsWeights = S.revisaoConfig?.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
+
+    subject.fsrs = scheduleReview(
+      subject.fsrs,
+      Number(sessionData.rating),
+      dateStr,
+      reqRet,
+      maxInterval,
+      fsrsWeights,
+    );
+    subject.tipo = "revisao";
   }
 
   persist();

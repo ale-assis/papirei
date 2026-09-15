@@ -27,6 +27,7 @@ import {
 } from "../state.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 import { renderSidebar } from "./sidebar.js";
+import { renderSubjectDetail } from "./assuntoDetail.js";
 
 // Internal UI state
 let currentTab = "normal"; // 'normal' | 'priority'
@@ -3106,6 +3107,15 @@ function registerGlobalHandlers() {
   window.__refreshRevisao = () => {
     renderRevisao();
     renderSidebar();
+    const detailContainer = document.getElementById("page-assunto-detail");
+    if (detailContainer && detailContainer.classList.contains("active") && window.__currentSubjectContext) {
+      renderSubjectDetail(
+        window.__currentSubjectContext.concId,
+        window.__currentSubjectContext.discId,
+        window.__currentSubjectContext.subId,
+        window.__currentSubjectContext.fromSource,
+      );
+    }
   };
 
   window.__onModalClose = () => {

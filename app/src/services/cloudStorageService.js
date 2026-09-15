@@ -3,7 +3,7 @@
    ═══════════════════════════════════════════════ */
 
 import { supabase } from '../lib/supabaseClient.js';
-import { ensureValidUUIDs, cleanupUnfinishedSubjectsFromReviewQueue } from '../state.js';
+import { ensureValidUUIDs, cleanupUnfinishedSubjectsFromReviewQueue, reconcileFSRSState } from '../state.js';
 
 export async function loadStateFromCloud(userId) {
   if (!userId) return null;
@@ -130,9 +130,49 @@ export async function loadStateFromCloud(userId) {
         .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
         .map((s) => {
           const sMeta = subjectMeta[s.id] || {};
-          const fsrs = Array.isArray(s.fsrs_states)
-            ? s.fsrs_states[0]
-            : s.fsrs_states;
+          let fsrs = null;
+          if (Array.isArray(s.fsrs_states) && s.fsrs_states.length > 0) {
+            fsrs = [...s.fsrs_states].sort((a, b) => {
+              const da = new Date(a.updated_at || a.last_review || a.due_date || 0).getTime();
+              const db = new Date(b.updated_at || b.last_review || b.due_date || 0).getTime();
+              return db - da;
+            })[0];
+          } else if (s.fsrs_states && !Array.isArray(s.fsrs_states)) {
+            fsrs = s.fsrs_states;
+          }
+
+          const metaFsrs = sMeta.fsrs || null;
+          const tableLastReview = fsrs?.last_review ? String(fsrs.last_review).split('T')[0] : null;
+          const metaLastReview = metaFsrs?.lastReview ? String(metaFsrs.lastReview).split('T')[0] : null;
+          const metaHistory = Array.isArray(metaFsrs?.history) ? metaFsrs.history : [];
+
+          let resolvedFsrs = undefined;
+          if (metaFsrs && metaLastReview && (!tableLastReview || metaLastReview >= tableLastReview)) {
+            // sMeta.fsrs está igual ou mais recente que fsrs_states (preserva histórico completo)
+            resolvedFsrs = {
+              ...metaFsrs,
+              history: metaHistory,
+            };
+          } else if (fsrs) {
+            resolvedFsrs = {
+              stability: Number(fsrs.stability || 0),
+              difficulty: Number(fsrs.difficulty || 0),
+              retrievability: Number(fsrs.retrievability || 1.0),
+              dueDate: fsrs.due_date,
+              nextReview: fsrs.due_date ? String(fsrs.due_date).split('T')[0] : (metaFsrs?.nextReview || null),
+              scheduledDays: Number(metaFsrs?.scheduledDays || Math.max(1, Math.round(fsrs.stability || 1))),
+              reps: Math.max(Number(fsrs.reps || 0), metaHistory.length),
+              lapses: Number(fsrs.lapses || 0),
+              state: Number(fsrs.state || 0),
+              lastReview: tableLastReview || metaLastReview || null,
+              history: metaHistory,
+            };
+          } else if (metaFsrs) {
+            resolvedFsrs = {
+              ...metaFsrs,
+              history: metaHistory,
+            };
+          }
 
           return {
             id: s.id,
@@ -155,24 +195,10 @@ export async function loadStateFromCloud(userId) {
             difficultyWeight: Number(s.difficulty_weight || 1.0),
             tags: Array.isArray(s.tags) && s.tags.length > 0 ? s.tags : (Array.isArray(sMeta.tags) ? sMeta.tags : []),
             createdAt: s.created_at,
-            fsrs: fsrs
-              ? {
-                  stability: Number(fsrs.stability || 0),
-                  difficulty: Number(fsrs.difficulty || 0),
-                  retrievability: Number(fsrs.retrievability || 1.0),
-                  dueDate: fsrs.due_date,
-                  nextReview: fsrs.due_date ? String(fsrs.due_date).split('T')[0] : (sMeta.fsrs?.nextReview || null),
-                  scheduledDays: Number(sMeta.fsrs?.scheduledDays || Math.max(1, Math.round(fsrs.stability || 1))),
-                  reps: Number(fsrs.reps || 0),
-                  lapses: Number(fsrs.lapses || 0),
-                  state: Number(fsrs.state || 0),
-                  lastReview: fsrs.last_review ? String(fsrs.last_review).split('T')[0] : (sMeta.fsrs?.lastReview || null),
-                  history: Array.isArray(sMeta.fsrs?.history) ? sMeta.fsrs.history : [],
-                }
-              : (sMeta.fsrs || undefined),
+            fsrs: resolvedFsrs,
             weight: sMeta.weight !== undefined ? sMeta.weight : null,
             difficultyBaseline: sMeta.difficultyBaseline || null,
-            tipo: s.tipo || sMeta.tipo || (fsrs?.last_review ? 'revisao' : 'novo'),
+            tipo: s.tipo || sMeta.tipo || (resolvedFsrs?.lastReview ? 'revisao' : 'novo'),
             lastStrategicContact: sMeta.lastStrategicContact || null,
           };
         });
@@ -388,7 +414,7 @@ export async function syncStateToCloud(user, state) {
             created_at: s.createdAt ? new Date(s.createdAt).toISOString() : new Date().toISOString(),
           });
 
-          if (s.fsrs && s.finished) {
+          if (s.fsrs && (s.finished || s.fsrs.lastReview || (s.fsrs.reps && s.fsrs.reps > 0))) {
             const nextDateVal = s.fsrs.nextReview || s.fsrs.dueDate;
             fsrsStates.push({
               user_id: userId,
@@ -438,7 +464,10 @@ export async function syncStateToCloud(user, state) {
     }
 
     if (fsrsStates.length > 0) {
-      const { error: fErr } = await supabase.from('fsrs_states').upsert(fsrsStates, { onConflict: 'assunto_id' });
+      const uniqueFsrsMap = new Map();
+      fsrsStates.forEach((st) => uniqueFsrsMap.set(st.assunto_id, st));
+      const uniqueFsrsList = Array.from(uniqueFsrsMap.values());
+      const { error: fErr } = await supabase.from('fsrs_states').upsert(uniqueFsrsList, { onConflict: 'assunto_id' });
       if (fErr) console.warn('[CloudStorage] Aviso ao salvar fsrs_states:', fErr.message);
     }
 
@@ -701,6 +730,9 @@ export function applyCloudDataToState(cloudData, state) {
 
   // 6. Auditoria e Saneamento da Fila de Revisão pós-carregamento da nuvem
   cleanupUnfinishedSubjectsFromReviewQueue(state);
+
+  // 7. Auto-cura e sincronização integral do estado FSRS pós-carregamento da nuvem
+  reconcileFSRSState(state);
 }
 
 /**
