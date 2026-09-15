@@ -1,0 +1,258 @@
+import assert from "node:assert/strict";
+import {
+  extractTrainingDataset,
+  computeLoss,
+  optimizeParameters,
+  getConfidenceLevel,
+  getMonthlyRecalibrationStatus,
+} from "./optimizer.js";
+import { DEFAULT_FSRS_WEIGHTS } from "./constants.js";
+
+async function runOptimizerTests() {
+  console.log("=== INICIANDO TESTES DO FSRS v6 OPTIMIZER (MOTOR HÓRUS) ===");
+
+  // ───────────────────────────────────────────────
+  // TESTE 1: SISTEMA DE NÍVEIS DE CONFIANÇA
+  // ───────────────────────────────────────────────
+  console.log("\n--- TESTE 1: Sistema de Níveis de Confiança ---");
+  const c1 = getConfidenceLevel(10, 5);
+  assert.equal(c1.level, "insufficient");
+  assert.equal(c1.isReady, false);
+  assert.equal(c1.remaining, 20);
+  assert.equal(c1.lambda, 0.05);
+
+  const c2 = getConfidenceLevel(45, 30);
+  assert.equal(c2.level, "moderate");
+  assert.equal(c2.isReady, true);
+  assert.equal(c2.remaining, 0);
+  assert.equal(c2.lambda, 0.02);
+
+  const c3 = getConfidenceLevel(120, 80);
+  assert.equal(c3.level, "high");
+  assert.equal(c3.isReady, true);
+  assert.equal(c3.lambda, 0.005);
+
+  const c4 = getConfidenceLevel(300, 200);
+  assert.equal(c4.level, "maximum");
+  assert.equal(c4.isReady, true);
+  assert.equal(c4.lambda, 0.001);
+
+  console.log("✓ Teste 1: Todos os níveis de confiança avaliados com precisão estatística.");
+
+  // ───────────────────────────────────────────────
+  // TESTE 2: CICLO MENSAL DE RECALIBRAÇÃO
+  // ───────────────────────────────────────────────
+  console.log("\n--- TESTE 2: Ciclo Mensal de Recalibração ---");
+  // 2.1 Menos de 30 revisões -> aguardando base inicial
+  const m1 = getMonthlyRecalibrationStatus(null, 15, 0);
+  assert.equal(m1.status, "awaiting_baseline");
+  assert.equal(m1.isDue, false);
+
+  // 2.2 Mais de 30 revisões mas nunca calibrado -> pronto para 1ª calibração
+  const m2 = getMonthlyRecalibrationStatus(null, 35, 0);
+  assert.equal(m2.status, "never_optimized");
+  assert.equal(m2.isDue, true);
+
+  // 2.3 Calibrado há 10 dias com +5 revisões -> em dia
+  const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+  const m3 = getMonthlyRecalibrationStatus(tenDaysAgo, 40, 35);
+  assert.equal(m3.status, "up_to_date");
+  assert.equal(m3.isDue, false);
+  assert.equal(m3.daysSince, 10);
+  assert.equal(m3.reviewsSince, 5);
+
+  // 2.4 Calibrado há 35 dias -> recomendado por tempo decorrido
+  const thirtyFiveDaysAgo = new Date(Date.now() - 35 * 24 * 60 * 60 * 1000).toISOString();
+  const m4 = getMonthlyRecalibrationStatus(thirtyFiveDaysAgo, 45, 40);
+  assert.equal(m4.status, "recommended");
+  assert.equal(m4.isDue, true);
+
+  // 2.5 Calibrado há 12 dias mas com +25 novas revisões -> recomendado por acúmulo de dados
+  const twelveDaysAgo = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000).toISOString();
+  const m5 = getMonthlyRecalibrationStatus(twelveDaysAgo, 70, 45);
+  assert.equal(m5.status, "recommended");
+  assert.equal(m5.isDue, true);
+  assert.equal(m5.reviewsSince, 25);
+
+  console.log("✓ Teste 2: Todos os estados do ciclo mensal de recalibração aprovados.");
+
+  // ───────────────────────────────────────────────
+  // TESTE 3: EXTRAÇÃO E PROTEÇÃO DE AMOSTRA MÍNIMA (<30 REVISÕES)
+  // ───────────────────────────────────────────────
+  console.log("\n--- TESTE 3: Proteção de Amostra Mínima ---");
+  const smallState = {
+    concursos: [
+      {
+        id: "conc-1",
+        disciplines: [
+          {
+            id: "disc-1",
+            subjects: [
+              {
+                id: "sub-1",
+                name: "Direito Constitucional - Direitos Fundamentais",
+                fsrs: {
+                  history: [
+                    { date: "2026-01-01", rating: 3, elapsedDays: 0 },
+                    { date: "2026-01-04", rating: 3, elapsedDays: 3 },
+                    { date: "2026-01-12", rating: 4, elapsedDays: 8 },
+                    { date: "2026-01-30", rating: 3, elapsedDays: 18 },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    studySessions: [],
+  };
+
+  const smallDataset = extractTrainingDataset(smallState);
+  assert.equal(smallDataset.totalReviews, 4);
+  assert.equal(smallDataset.confidence.level, "insufficient");
+  assert.equal(smallDataset.confidence.isReady, false);
+
+  // Sem force: true, deve recusar calibração para proteger os dados
+  const rejectedOpt = await optimizeParameters(smallDataset);
+  assert.equal(rejectedOpt.success, false);
+  assert.ok(rejectedOpt.message.includes("30 revisões"));
+  console.log("✓ Teste 3: Amostra insuficiente bloqueia calibração prematura conforme esperado.");
+
+  // ───────────────────────────────────────────────
+  // TESTE 4: TREINAMENTO REALISTA COM BASE SUFICIENTE (>= 30 REVISÕES)
+  // ───────────────────────────────────────────────
+  console.log("\n--- TESTE 4: Otimização Adam com Amostra Robusta (32 revisões) ---");
+  const robustState = {
+    concursos: [
+      {
+        id: "conc-1",
+        disciplines: [
+          {
+            id: "disc-1",
+            subjects: [
+              {
+                id: "sub-1",
+                name: "Direito Constitucional",
+                fsrs: {
+                  history: [
+                    { date: "2026-01-01", rating: 3, elapsedDays: 0 },
+                    { date: "2026-01-03", rating: 3, elapsedDays: 2 },
+                    { date: "2026-01-08", rating: 4, elapsedDays: 5 },
+                    { date: "2026-01-20", rating: 3, elapsedDays: 12 },
+                    { date: "2026-02-15", rating: 4, elapsedDays: 26 },
+                    { date: "2026-03-30", rating: 4, elapsedDays: 43 },
+                  ],
+                },
+              },
+              {
+                id: "sub-2",
+                name: "Direito Administrativo",
+                fsrs: {
+                  history: [
+                    { date: "2026-01-02", rating: 2, elapsedDays: 0 },
+                    { date: "2026-01-04", rating: 1, elapsedDays: 2 },
+                    { date: "2026-01-07", rating: 3, elapsedDays: 3 },
+                    { date: "2026-01-16", rating: 3, elapsedDays: 9 },
+                    { date: "2026-02-05", rating: 2, elapsedDays: 20 },
+                    { date: "2026-02-15", rating: 3, elapsedDays: 10 },
+                    { date: "2026-03-10", rating: 4, elapsedDays: 23 },
+                  ],
+                },
+              },
+              {
+                id: "sub-3",
+                name: "Raciocínio Lógico Matemático",
+                fsrs: {
+                  history: [
+                    { date: "2026-01-05", rating: 4, elapsedDays: 0 },
+                    { date: "2026-01-15", rating: 4, elapsedDays: 10 },
+                    { date: "2026-02-05", rating: 4, elapsedDays: 21 },
+                    { date: "2026-03-01", rating: 3, elapsedDays: 24 },
+                    { date: "2026-04-10", rating: 4, elapsedDays: 40 },
+                  ],
+                },
+              },
+              {
+                id: "sub-4",
+                name: "Língua Portuguesa",
+                fsrs: {
+                  history: [
+                    { date: "2026-01-06", rating: 3, elapsedDays: 0 },
+                    { date: "2026-01-09", rating: 2, elapsedDays: 3 },
+                    { date: "2026-01-15", rating: 3, elapsedDays: 6 },
+                    { date: "2026-01-28", rating: 3, elapsedDays: 13 },
+                    { date: "2026-02-20", rating: 4, elapsedDays: 23 },
+                    { date: "2026-03-25", rating: 4, elapsedDays: 33 },
+                    { date: "2026-05-01", rating: 3, elapsedDays: 37 },
+                  ],
+                },
+              },
+              {
+                id: "sub-5",
+                name: "Informática",
+                fsrs: {
+                  history: [
+                    { date: "2026-01-10", rating: 3, elapsedDays: 0 },
+                    { date: "2026-01-13", rating: 3, elapsedDays: 3 },
+                    { date: "2026-01-20", rating: 4, elapsedDays: 7 },
+                    { date: "2026-02-05", rating: 3, elapsedDays: 16 },
+                    { date: "2026-02-28", rating: 4, elapsedDays: 23 },
+                    { date: "2026-04-05", rating: 4, elapsedDays: 36 },
+                    { date: "2026-05-20", rating: 4, elapsedDays: 45 },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    studySessions: [],
+  };
+
+  const robustDataset = extractTrainingDataset(robustState);
+  assert.equal(robustDataset.cards.length, 5);
+  assert.equal(robustDataset.totalReviews, 32);
+  assert.equal(robustDataset.predictionPairs, 27); // 32 - 5
+  assert.equal(robustDataset.confidence.level, "moderate");
+  assert.equal(robustDataset.confidence.isReady, true);
+  assert.equal(robustDataset.confidence.lambda, 0.02);
+
+  const lossBefore = computeLoss(DEFAULT_FSRS_WEIGHTS, robustDataset);
+  assert.ok(lossBefore.logLoss > 0);
+  assert.equal(lossBefore.count, 27);
+
+  let progressTicks = 0;
+  const optResult = await optimizeParameters(robustDataset, {
+    epochs: 35,
+    lr: 0.04,
+    onProgress: (p) => {
+      progressTicks++;
+    },
+  });
+
+  assert.equal(optResult.success, true);
+  assert.equal(optResult.optimizedWeights.length, 21);
+  assert.ok(optResult.lossAfter <= optResult.lossBefore + 0.001);
+  assert.ok(progressTicks > 0);
+  assert.equal(optResult.confidence.level, "moderate");
+
+  console.log(`✓ Teste 4: Otimização Adam concluída com sucesso:`);
+  console.log(`  - Total de revisões: ${optResult.datasetStats.totalReviews}`);
+  console.log(`  - Pares de predição: ${optResult.datasetStats.predictionPairs}`);
+  console.log(`  - Nível de Confiança: ${optResult.confidence.label} (λ=${optResult.confidence.lambda})`);
+  console.log(`  - Log-Loss Anterior: ${optResult.lossBefore}`);
+  console.log(`  - Log-Loss Otimizado: ${optResult.lossAfter}`);
+  console.log(`  - Melhoria: +${optResult.improvementPercent}%`);
+  console.log(`  - Amostra dos pesos [w0..w3]: ${optResult.optimizedWeights.slice(0, 4).join(", ")}`);
+
+  console.log("\n=======================================================");
+  console.log("TODOS OS TESTES DO OTIMIZADOR HÓRUS PASSARAM COM 100%!");
+  console.log("=======================================================");
+}
+
+runOptimizerTests().catch((err) => {
+  console.error("FALHA NOS TESTES DO OPTIMIZER:", err);
+  process.exit(1);
+});

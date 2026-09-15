@@ -24,10 +24,16 @@ import {
   isTodayLeiSeca,
   DEFAULT_FSRS_WEIGHTS,
   exportRevlogCSV,
+  extractTrainingDataset,
+  computeLoss,
+  optimizeParameters,
+  getConfidenceLevel,
+  getMonthlyRecalibrationStatus,
 } from "../state.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 import { renderSidebar } from "./sidebar.js";
 import { renderSubjectDetail } from "./assuntoDetail.js";
+import { icon } from "../utils/icons.js";
 
 // Internal UI state
 let currentTab = "normal"; // 'normal' | 'priority'
@@ -434,8 +440,8 @@ export function renderRevisao() {
           <div>
             <div class="page-title" style="margin-bottom:0;">Revisão Ativa</div>
           </div>
-          <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()" title="Configurações do Algoritmo FSRS">
-            ⚙️ Configurações
+          <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()" title="Configurações do Algoritmo FSRS" style="display:inline-flex;align-items:center;gap:6px;">
+            ${icon('config', { size: 14 })} Configurações
           </button>
         </div>
 
@@ -1495,8 +1501,8 @@ function buildBancoAssuntosScreen(
           </div>
         </div>
         <div class="flex items-center gap8">
-          <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()">
-            ⚙️ Configurações
+          <button class="btn btn-sm btn-ghost" onclick="window.__openRevisaoConfigModal()" style="display:inline-flex;align-items:center;gap:6px;">
+            ${icon('config', { size: 14 })} Configurações
           </button>
         </div>
       </div>
@@ -1984,6 +1990,13 @@ function buildFSRSSettingsScreen() {
   const w1Percent = Math.round((w.relevance ?? 0.2) * 100);
   const sumWeights = w1Percent + w2Percent + w3Percent;
 
+  const dataset = extractTrainingDataset(S);
+  const recalibrationStatus = getMonthlyRecalibrationStatus(
+    cfg.optimizedAt,
+    dataset.totalReviews,
+    cfg.optimizerStats?.reviewsAtCalibration || 0,
+  );
+
   return `
     <div class="animate-float-in rev-settings-container">
       <!-- Top Navigation & Header -->
@@ -1992,17 +2005,17 @@ function buildFSRSSettingsScreen() {
           <button class="btn btn-sm btn-ghost mb8" onclick="window.__closeRevisaoConfig()" style="padding-left:0;color:var(--primary-text);font-weight:600;">
             ← Voltar para Revisão Ativa
           </button>
-          <div class="page-title" style="margin-bottom:4px;font-size:24px;">Configurações do Sistema de Revisão (FSRS e Osíris)</div>
+          <div class="page-title" style="margin-bottom:4px;font-size:24px;">Hórus — Sistema Integrado de Revisão</div>
           <div class="page-sub" style="font-size:13.5px;color:var(--text-2);">
-            Ajuste os parâmetros matemáticos do algoritmo FSRS e da calibração multicritério do ranking de estudos.
+            Ajuste os parâmetros matemáticos do algoritmo FSRS, calibração multicritério do ranking de estudos e otimização periódica de pesos DSR.
           </div>
         </div>
         <div class="flex items-center gap10 flex-wrap">
           <button class="btn btn-sm btn-ghost" onclick="window.__resetFSRSSettings()" title="Restaurar configurações recomendadas de fábrica" style="border:1px solid rgba(239, 68, 68, 0.35);color:#fca5a5;">
-            ↺ Reset Defaults
+            Restaurar Padrões
           </button>
           <button class="btn btn-sm btn-primary" onclick="window.__saveFSRSSettings()" style="box-shadow:0 4px 14px rgba(212,148,60,0.35);font-weight:700;">
-            💾 Salvar Configurações
+            Salvar Configurações
           </button>
         </div>
       </div>
@@ -2051,29 +2064,31 @@ function buildFSRSSettingsScreen() {
       <!-- CARD 3: FSRS PARAMETER WEIGHTS & OPTIMIZATION -->
       <div class="rev-settings-section">
         <div class="rev-settings-title">
-          <span>Weights (Pesos Matemáticos do FSRS v5)</span>
-          <span class="pill pill-done" style="font-size:11.5px;font-weight:700;" id="fsrs-weights-badge">21 Coeficientes DSR</span>
+          <span>Pesos Matemáticos do FSRS v6 (DSR)</span>
+          <div class="flex items-center gap6">
+            <span class="pill pill-primary" style="font-size:11px;font-weight:700;">Motor FSRS v6 (ts-fsrs)</span>
+            <span class="pill pill-done" style="font-size:11px;font-weight:700;" id="fsrs-weights-badge">21 Coeficientes DSR</span>
+          </div>
         </div>
         <div class="rev-settings-desc">
-          Estes parâmetros controlam quanto tempo o FSRS aguarda antes de mostrar os assuntos novamente. Eles governam a curva de estabilidade inicial, o decaimento exponencial da memória, a resposta da dificuldade ($D$) e a recuperação após falhas. Eles não precisam ser editados manualmente.
-          <br><br>
-          Deixe no padrão para usar os coeficientes calibrados oficialmente para o FSRS.
+          Estes parâmetros controlam quanto tempo o FSRS aguarda antes de mostrar os assuntos novamente. Eles governam a curva de estabilidade inicial, o decaimento exponencial da memória, a resposta da dificuldade ($D$) e a recuperação após falhas. Eles podem ser otimizados periodicamente pelo motor Hórus com base no seu histórico pessoal de revisões.
         </div>
         <textarea id="fsrs-cfg-weights" class="rev-settings-mono-box" rows="3" spellcheck="false"
           oninput="window.__validateFSRSWeights(this.value)">${JSON.stringify(fsrsWeights)}</textarea>
         <div class="flex items-center justify-between mt12 gap10 flex-wrap">
-          <div id="fsrs-weights-status" class="fs12 fw600" style="color:#6ee7b7;">
-            ✅ Pesos FSRS Válidos (21 parâmetros)
+          <div id="fsrs-weights-status" class="fs12 fw600" style="color:var(--text-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="pill ${recalibrationStatus.badgeClass}" style="font-size:10.5px;font-weight:700;">${recalibrationStatus.badgeText}</span>
+            <span>${recalibrationStatus.label}</span>
           </div>
           <div class="flex items-center gap8 flex-wrap">
             <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetFSRSWeights()" style="border:1px solid var(--border);">
-              ↺ Restaurar Padrões FSRS
+              Restaurar Padrões FSRS
             </button>
             <button type="button" class="btn btn-xs btn-ghost" onclick="window.__downloadRevlogCSV()" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border:1px solid rgba(16,185,129,0.3);font-weight:600;">
-              📥 Download revlog.csv
+              Download revlog.csv
             </button>
-            <button type="button" class="btn btn-xs btn-ghost" style="opacity:0.6;cursor:not-allowed;" title="A arquitetura já exporta seus logs para calibração. A otimização nativa in-app será habilitada futuramente.">
-              ⚡ Otimizar Pesos (Em breve)
+            <button type="button" class="btn btn-xs btn-primary" onclick="window.__openHorusOptimizerModal()" style="font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+              ${icon('optimizer', { size: 14 })} Otimizar Pesos com Hórus
             </button>
           </div>
         </div>
@@ -2095,7 +2110,7 @@ function buildFSRSSettingsScreen() {
           <!-- w3: Urgência FSRS -->
           <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-lg);padding:16px 20px;">
             <div class="flex items-center justify-between mb6">
-              <span class="fs13 fw700 text-1">⚡ Urgência Temporal & FSRS (w3)</span>
+              <span class="fs13 fw700 text-1">Urgência Temporal e FSRS (w3)</span>
               <strong id="val-w3" class="fs14 font-mono text-primary">${w3Percent}%</strong>
             </div>
             <input type="range" class="form-range" id="cfg-w3" min="10" max="80" step="5" value="${w3Percent}"
@@ -2106,7 +2121,7 @@ function buildFSRSSettingsScreen() {
           <!-- w2: Dificuldade & Erro -->
           <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-lg);padding:16px 20px;">
             <div class="flex items-center justify-between mb6">
-              <span class="fs13 fw700 text-1">🎯 Dificuldade & Taxa de Erro (w2)</span>
+              <span class="fs13 fw700 text-1">Dificuldade e Taxa de Erro (w2)</span>
               <strong id="val-w2" class="fs14 font-mono text-primary">${w2Percent}%</strong>
             </div>
             <input type="range" class="form-range" id="cfg-w2" min="10" max="60" step="5" value="${w2Percent}"
@@ -2117,7 +2132,7 @@ function buildFSRSSettingsScreen() {
           <!-- w1: Relevância de Edital -->
           <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-lg);padding:16px 20px;">
             <div class="flex items-center justify-between mb6">
-              <span class="fs13 fw700 text-1">⚖️ Peso no Edital / Banca (w1)</span>
+              <span class="fs13 fw700 text-1">Peso no Edital / Banca (w1)</span>
               <strong id="val-w1" class="fs14 font-mono text-primary">${w1Percent}%</strong>
             </div>
             <input type="range" class="form-range" id="cfg-w1" min="5" max="60" step="5" value="${w1Percent}"
@@ -2151,7 +2166,7 @@ function buildFSRSSettingsScreen() {
           Restaurar o agendador redefine a retenção biológica para 90%, o intervalo máximo para 365 dias, restaura os 21 coeficientes matemáticos padrão do FSRS e os pesos balanceados do Osíris.
         </div>
         <button type="button" class="btn btn-sm btn-ghost" onclick="window.__resetFSRSSettings()" style="color:#fca5a5;border:1px solid rgba(239,68,68,0.4);font-weight:600;">
-          ↺ Restaurar Todos os Padrões
+          Restaurar Todos os Padrões
         </button>
       </div>
 
@@ -2162,7 +2177,7 @@ function buildFSRSSettingsScreen() {
         </button>
         <div class="flex items-center gap12">
           <button class="btn btn-primary" onclick="window.__saveFSRSSettings()" style="padding:10px 28px;font-size:14px;font-weight:700;box-shadow:0 4px 16px rgba(212,148,60,0.4);">
-            💾 Salvar Configurações
+            Salvar Configurações
           </button>
         </div>
       </div>
@@ -2346,6 +2361,165 @@ function updateModalTimerDisplay() {
 }
 
 // ══════════════════════════════════════════════
+// MODAL DO OTIMIZADOR HÓRUS (FSRS v6 OPTIMIZER)
+// ══════════════════════════════════════════════
+
+let horusOptimizerSession = null;
+
+function openHorusOptimizerModal() {
+  const dataset = extractTrainingDataset(S);
+  const cfg = S.revisaoConfig || {};
+  const currentW = Array.isArray(cfg.fsrsWeights) && cfg.fsrsWeights.length === 21
+    ? cfg.fsrsWeights
+    : DEFAULT_FSRS_WEIGHTS;
+
+  const currentLossInfo = computeLoss(currentW, dataset);
+  const confidence = dataset.confidence || getConfidenceLevel(dataset.totalReviews, dataset.predictionPairs);
+  const recalibrationStatus = getMonthlyRecalibrationStatus(
+    cfg.optimizedAt,
+    dataset.totalReviews,
+    cfg.optimizerStats?.reviewsAtCalibration || 0,
+  );
+
+  const confidenceBadgeClass = {
+    insufficient: "pill-alert",
+    moderate: "pill-pending",
+    high: "pill-primary",
+    maximum: "pill-done",
+  }[confidence.level] || "pill-pending";
+
+  const isReady = confidence.isReady;
+
+  horusOptimizerSession = {
+    dataset,
+    currentW,
+    optimizedW: null,
+    lossBefore: currentLossInfo.logLoss,
+    lossAfter: null,
+    improvementPercent: 0,
+    running: false,
+    optimizedAt: null,
+  };
+
+  const modalHTML = `
+    <div class="horus-modal-container">
+      <!-- Top Header (com espaçamento reservado à direita para o botão X) -->
+      <div class="horus-modal-header" style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid rgba(255,255,255,0.08);gap:14px;padding-right:42px;">
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:var(--text);margin-bottom:4px;">
+            Otimizador Hórus
+          </div>
+          <div style="font-size:12.5px;color:var(--text-2);line-height:1.45;">
+            Calibração personalizada dos 21 parâmetros DSR baseada no seu histórico real de revisões.
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">
+          <span class="pill ${confidenceBadgeClass} horus-header-pill" style="font-size:11px;font-weight:700;">
+            ${confidence.label}
+          </span>
+          <span class="pill ${recalibrationStatus.badgeClass} horus-header-pill" style="font-size:10.5px;font-weight:700;">
+            ${recalibrationStatus.badgeText}
+          </span>
+        </div>
+      </div>
+
+      <!-- Metrics Bento (4 Colunas) com aceleração e hover tátil fluido -->
+      <div class="horus-bento-grid">
+        <div class="horus-bento-card" title="Total de revisões acumuladas no seu histórico">
+          <div class="horus-bento-label">Revisões</div>
+          <div class="horus-bento-val">${dataset.totalReviews}${!isReady ? ' / 30' : ''}</div>
+        </div>
+        <div class="horus-bento-card highlight" title="Pares de revisões consecutivas do mesmo assunto para cálculo de retrievability">
+          <div class="horus-bento-label">Pares</div>
+          <div class="horus-bento-val" style="color:var(--primary);">${dataset.predictionPairs}</div>
+        </div>
+        <div class="horus-bento-card" title="Log-Loss (entropia cruzada): quanto menor o valor, mais calibrado é o agendamento">
+          <div class="horus-bento-label">Log-Loss</div>
+          <div class="horus-bento-val">${currentLossInfo.logLoss > 0 ? currentLossInfo.logLoss.toFixed(4) : '--'}</div>
+        </div>
+        <div class="horus-bento-card" title="Intervalo desde a última calibração matemática de pesos">
+          <div class="horus-bento-label">Ciclo</div>
+          <div class="horus-bento-val" style="font-size:14px;">${recalibrationStatus.daysSince !== null ? `${recalibrationStatus.daysSince}d atrás` : '1ª calibração'}</div>
+        </div>
+      </div>
+
+      <!-- Barra de Progresso para Amostra Mínima (se insuficiente) -->
+      ${!isReady ? `
+        <div class="horus-info-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12px;">
+            <span style="font-weight:600;color:var(--text);">Progresso da Amostra Mínima</span>
+            <span style="font-family:var(--mono);font-weight:700;color:var(--text-2);">${dataset.totalReviews} de 30 (${confidence.remaining} restantes)</span>
+          </div>
+          <div style="width:100%;height:6px;background:rgba(255,255,255,0.08);border-radius:99px;overflow:hidden;">
+            <div style="width:${Math.min(100, Math.round((dataset.totalReviews / 30) * 100))}%;height:100%;background:var(--primary);border-radius:99px;transition:width 0.25s cubic-bezier(0.16, 1, 0.3, 1);"></div>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Explanatory Notice -->
+      <div class="horus-notice-box">
+        ${isReady
+          ? `<strong>${confidence.label}:</strong> ${confidence.description} O algoritmo minimiza a entropia cruzada binária (Log-Loss) através do otimizador Adam, aplicando ancoragem bayesiana (λ=${confidence.lambda}) aos pesos padrão FSRS v6 para evitar overfitting em editais de concurso.`
+          : `<strong>Amostra Preliminar em Andamento:</strong> ${confidence.description} No formato do Papirei (fichas abrangentes por assunto), 30 revisões acumuladas garantem a significância estatística necessária para calcular o decaimento exponencial da memória sem risco de sobreajuste.`
+        }
+      </div>
+
+      <!-- Progress Container (initially hidden) -->
+      <div id="horus-opt-progress-box" class="horus-info-card" style="display:none;margin-bottom:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span id="horus-opt-progress-label" style="font-size:12px;font-weight:600;color:var(--text);">Calibrando parâmetros...</span>
+          <span id="horus-opt-progress-pct" style="font-size:12px;font-family:var(--mono);font-weight:700;color:var(--primary);">0%</span>
+        </div>
+        <div style="width:100%;height:6px;background:rgba(255,255,255,0.08);border-radius:99px;overflow:hidden;">
+          <div id="horus-opt-progress-bar" style="width:0%;height:100%;background:var(--primary);border-radius:99px;transition:width 0.15s cubic-bezier(0.16, 1, 0.3, 1);"></div>
+        </div>
+        <div id="horus-opt-progress-sub" style="font-size:11px;font-family:var(--mono);color:var(--text-3);margin-top:8px;">Iniciando épocas do Adam...</div>
+      </div>
+
+      <!-- Result Box (revealed when done) -->
+      <div id="horus-opt-result-box" class="horus-info-card" style="display:none;margin-bottom:18px;background:rgba(16,185,129,0.05);border-color:rgba(16,185,129,0.25);">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <span style="font-size:13px;font-weight:700;color:#6ee7b7;">Calibração Concluída com Sucesso</span>
+          <span id="horus-opt-result-badge" class="pill pill-done" style="font-size:11px;font-weight:700;">Melhoria: +0%</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+          <div style="font-size:12px;color:var(--text-2);">
+            Log-Loss Anterior: <strong id="horus-opt-loss-before" style="font-family:var(--mono);color:var(--text);">0.0000</strong>
+          </div>
+          <div style="font-size:12px;color:var(--text-2);">
+            Log-Loss Otimizado: <strong id="horus-opt-loss-after" style="font-family:var(--mono);color:#6ee7b7;">0.0000</strong>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-3);line-height:1.4;">
+          Os novos 21 coeficientes reduzem o erro de predição do modelo DSR para a sua curva individual de retenção.
+        </div>
+      </div>
+
+      <!-- Action Footer -->
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">
+        <button type="button" class="btn btn-sm btn-ghost" onclick="window.closeModal()" style="font-weight:600;">
+          Fechar
+        </button>
+        ${isReady ? `
+          <button type="button" id="btn-run-horus-opt" class="btn btn-sm btn-primary" onclick="window.__runHorusOptimization()" style="font-weight:700;padding:8px 20px;">
+            Iniciar Calibração
+          </button>
+          <button type="button" id="btn-apply-horus-opt" class="btn btn-sm btn-primary" onclick="window.__applyHorusOptimization()" style="display:none;font-weight:700;padding:8px 20px;background:#10b981;border-color:#10b981;">
+            Aplicar Novos Pesos
+          </button>
+        ` : `
+          <button type="button" class="btn btn-sm btn-ghost" disabled style="opacity:0.5;cursor:not-allowed;">
+            Amostra Insuficiente (${dataset.totalReviews}/30)
+          </button>
+        `}
+      </div>
+    </div>
+  `;
+
+  openModal(modalHTML, { className: "modal-md" });
+}
+
+// ══════════════════════════════════════════════
 // GLOBAL HANDLER REGISTRATIONS
 // ══════════════════════════════════════════════
 
@@ -2471,14 +2645,14 @@ function registerGlobalHandlers() {
         parsed.length === 21 &&
         parsed.every((n) => typeof n === "number" && !isNaN(n))
       ) {
-        statusEl.innerHTML = `<span style="color:#6ee7b7;">✅ Pesos FSRS Válidos (21 parâmetros)</span>`;
+        statusEl.innerHTML = `<span style="color:#6ee7b7;">Pesos FSRS válidos (21 parâmetros)</span>`;
         if (badgeEl) badgeEl.className = "pill pill-done";
       } else {
-        statusEl.innerHTML = `<span style="color:#fca5a5;">⚠️ Array deve conter exatamente 21 números</span>`;
+        statusEl.innerHTML = `<span style="color:#fca5a5;">Array deve conter exatamente 21 números</span>`;
         if (badgeEl) badgeEl.className = "pill pill-alert";
       }
     } catch (e) {
-      statusEl.innerHTML = `<span style="color:#fca5a5;">❌ Formato JSON inválido</span>`;
+      statusEl.innerHTML = `<span style="color:#fca5a5;">Formato JSON inválido</span>`;
       if (badgeEl) badgeEl.className = "pill pill-alert";
     }
   };
@@ -2490,6 +2664,115 @@ function registerGlobalHandlers() {
       window.__validateFSRSWeights(box.value);
       toast("Pesos FSRS restaurados para o padrão oficial.");
     }
+  };
+
+  window.__openHorusOptimizerModal = () => {
+    openHorusOptimizerModal();
+  };
+
+  window.__runHorusOptimization = async () => {
+    if (!horusOptimizerSession || horusOptimizerSession.running) return;
+    horusOptimizerSession.running = true;
+
+    const btnRun = document.getElementById("btn-run-horus-opt");
+    const progressBox = document.getElementById("horus-opt-progress-box");
+    const progressBar = document.getElementById("horus-opt-progress-bar");
+    const progressPct = document.getElementById("horus-opt-progress-pct");
+    const progressSub = document.getElementById("horus-opt-progress-sub");
+    const resultBox = document.getElementById("horus-opt-result-box");
+
+    if (btnRun) {
+      btnRun.disabled = true;
+      btnRun.innerText = "Calibrando...";
+    }
+    if (progressBox) progressBox.style.display = "block";
+    if (resultBox) resultBox.style.display = "none";
+
+    try {
+      const result = await optimizeParameters(horusOptimizerSession.dataset, {
+        epochs: 45,
+        lr: 0.04,
+        initialWeights: horusOptimizerSession.currentW,
+        onProgress: (p) => {
+          if (progressBar) progressBar.style.width = `${p.progressPercent}%`;
+          if (progressPct) progressPct.innerText = `${p.progressPercent}%`;
+          if (progressSub) {
+            progressSub.innerText = `Época ${p.epoch}/${p.totalEpochs} · Log-Loss: ${p.currentLogLoss.toFixed(4)}`;
+          }
+        },
+      });
+
+      if (!result.success) {
+        toast(result.message || "Não foi possível calibrar os parâmetros", "warning");
+        if (progressBox) progressBox.style.display = "none";
+        if (btnRun) {
+          btnRun.disabled = false;
+          btnRun.innerText = "Iniciar Calibração";
+        }
+        horusOptimizerSession.running = false;
+        return;
+      }
+
+      horusOptimizerSession.optimizedW = result.optimizedWeights;
+      horusOptimizerSession.lossBefore = result.lossBefore;
+      horusOptimizerSession.lossAfter = result.lossAfter;
+      horusOptimizerSession.improvementPercent = result.improvementPercent;
+      horusOptimizerSession.optimizedAt = result.optimizedAt;
+
+      if (progressBox) progressBox.style.display = "none";
+      if (resultBox) resultBox.style.display = "block";
+
+      const lossBeforeEl = document.getElementById("horus-opt-loss-before");
+      const lossAfterEl = document.getElementById("horus-opt-loss-after");
+      const resultBadge = document.getElementById("horus-opt-result-badge");
+      const btnApply = document.getElementById("btn-apply-horus-opt");
+
+      if (lossBeforeEl) lossBeforeEl.innerText = result.lossBefore.toFixed(4);
+      if (lossAfterEl) lossAfterEl.innerText = result.lossAfter.toFixed(4);
+      if (resultBadge) resultBadge.innerText = `Melhoria: +${result.improvementPercent}%`;
+
+      if (btnRun) btnRun.style.display = "none";
+      if (btnApply) btnApply.style.display = "inline-flex";
+    } catch (err) {
+      console.error("[Horus Optimizer] Erro na calibração:", err);
+      toast("Ocorreu um erro durante a calibração", "error");
+      if (progressBox) progressBox.style.display = "none";
+      if (btnRun) {
+        btnRun.disabled = false;
+        btnRun.innerText = "Iniciar Calibração";
+      }
+    } finally {
+      horusOptimizerSession.running = false;
+    }
+  };
+
+  window.__applyHorusOptimization = () => {
+    if (!horusOptimizerSession || !horusOptimizerSession.optimizedW) return;
+
+    if (!S.revisaoConfig) S.revisaoConfig = {};
+    S.revisaoConfig.fsrsWeights = [...horusOptimizerSession.optimizedW];
+    S.revisaoConfig.optimizedAt = horusOptimizerSession.optimizedAt;
+    S.revisaoConfig.optimizerStats = {
+      lossBefore: horusOptimizerSession.lossBefore,
+      lossAfter: horusOptimizerSession.lossAfter,
+      improvementPercent: horusOptimizerSession.improvementPercent,
+      totalReviews: horusOptimizerSession.dataset.totalReviews,
+      predictionPairs: horusOptimizerSession.dataset.predictionPairs,
+      reviewsAtCalibration: horusOptimizerSession.dataset.totalReviews,
+      confidenceLevel: horusOptimizerSession.dataset.confidence?.level || "moderate",
+    };
+
+    persist();
+
+    const weightsBox = document.getElementById("fsrs-cfg-weights");
+    if (weightsBox) {
+      weightsBox.value = JSON.stringify(horusOptimizerSession.optimizedW);
+      window.__validateFSRSWeights(weightsBox.value);
+    }
+
+    closeModal();
+    toast("Novos parâmetros FSRS calibrados e aplicados com sucesso!");
+    renderRevisao();
   };
 
   window.__downloadRevlogCSV = () => {
@@ -2573,7 +2856,7 @@ function registerGlobalHandlers() {
     S.revisaoConfig.weights = { urgency: w3, difficulty: w2, relevance: w1 };
 
     persist();
-    toast("Configurações do FSRS e Osíris salvas com sucesso!");
+    toast("Configurações do Hórus salvas com sucesso!");
     viewMode = "main";
     renderRevisao();
     window.scrollTo({ top: 0, behavior: "smooth" });

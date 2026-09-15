@@ -153,8 +153,16 @@
   font-family: var(--font);
   font-size: 14px;
   outline: none;
-  transition: all 0.15s var(--ease);
+  transition:
+    background 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.12s cubic-bezier(0.16, 1, 0.3, 1);
   line-height: 1.4;
+}
+
+.form-input:hover:not(:focus) {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .form-input:focus {

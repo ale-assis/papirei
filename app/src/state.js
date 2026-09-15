@@ -11,11 +11,31 @@ import {
   DEFAULT_FSRS_WEIGHTS,
   RATING,
   STATE,
+  setFSRSEngine,
+  getActiveFSRSEngine,
+  extractTrainingDataset,
+  computeLoss,
+  optimizeParameters,
+  getConfidenceLevel,
+  getMonthlyRecalibrationStatus,
 } from "./fsrs.js";
 import { getCurrentUser } from "./services/authService.js";
 import { debouncedSyncToCloud, syncStateToCloud, deleteStudySessionFromCloud, updateStudySessionInCloud } from "./services/cloudStorageService.js";
 
-export { RATING, STATE, previewIntervals, forgettingCurve, DEFAULT_FSRS_WEIGHTS };
+export {
+  RATING,
+  STATE,
+  previewIntervals,
+  forgettingCurve,
+  DEFAULT_FSRS_WEIGHTS,
+  setFSRSEngine,
+  getActiveFSRSEngine,
+  extractTrainingDataset,
+  computeLoss,
+  optimizeParameters,
+  getConfidenceLevel,
+  getMonthlyRecalibrationStatus,
+};
 
 const STORAGE_KEY = "papirei_v1";
 const OLD_STORAGE_KEY = "cronos_v1";
@@ -59,6 +79,7 @@ function createDefaultState() {
       requestRetention: 0.9, // Retenção biológica alvo FSRS (ex: 0.90)
       maxInterval: 365, // Teto máximo de espaçamento FSRS em dias (ex: 365)
       fsrsWeights: [...DEFAULT_FSRS_WEIGHTS], // 21 parâmetros matemáticos FSRS
+      fsrsEngine: "v6", // Motor FSRS ativo ('v6' | 'v5_legacy')
       selectedConcursoId: null, // Filtro de concurso para recomendação (null = automático/ativo)
       weights: {
         urgency: 0.5, // w3: Risco de esquecimento / FSRS
@@ -330,6 +351,10 @@ function normalizeState(state) {
     if (!Array.isArray(state.revisaoConfig.fsrsWeights) || state.revisaoConfig.fsrsWeights.length !== 21) {
       state.revisaoConfig.fsrsWeights = [...DEFAULT_FSRS_WEIGHTS];
     }
+    if (!state.revisaoConfig.fsrsEngine) {
+      state.revisaoConfig.fsrsEngine = "v6";
+    }
+    setFSRSEngine(state.revisaoConfig.fsrsEngine);
   }
 
   if (!Array.isArray(state.studySessions)) {
@@ -3122,10 +3147,13 @@ export function setSubjectTags(concId, discId, subId, tags = []) {
 export function exportRevlogCSV() {
   const headers = [
     "card_id",
-    "subject_name",
-    "discipline_name",
     "review_time",
     "review_rating",
+    "review_state",
+    "review_duration",
+    "review_date",
+    "subject_name",
+    "discipline_name",
     "session_type",
     "duration_minutes",
     "questions_total",
@@ -3137,7 +3165,7 @@ export function exportRevlogCSV() {
   (S.concursos || []).forEach((c) => {
     (c.disciplines || []).forEach((d) => {
       (d.subjects || []).forEach((s) => {
-        subjectsMap.set(s.id, { name: s.name, discName: d.name });
+        subjectsMap.set(s.id, { name: s.name, discName: d.name, fsrs: s.fsrs });
       });
     });
   });
@@ -3146,16 +3174,25 @@ export function exportRevlogCSV() {
   const sessions = Array.isArray(S.studySessions) ? S.studySessions : [];
 
   sessions.forEach((session) => {
-    const sub = subjectsMap.get(session.assuntoId) || {
+    const subInfo = subjectsMap.get(session.assuntoId) || {
       name: "Assunto",
       discName: "Disciplina",
+      fsrs: null,
     };
+    const reviewTimeMs = session.completedAt ? new Date(session.completedAt).getTime() : Date.now();
+    const durationMs = Math.round((Number(session.durationMinutes) || 0) * 60 * 1000);
+    const reviewRating = Number(session.rating) || 3;
+    const reviewState = subInfo.fsrs ? Number(subInfo.fsrs.state ?? 2) : 2;
+
     rows.push([
       session.assuntoId || "",
-      `"${String(sub.name || "").replace(/"/g, '""')}"`,
-      `"${String(sub.discName || "").replace(/"/g, '""')}"`,
+      reviewTimeMs,
+      reviewRating,
+      reviewState,
+      durationMs,
       session.completedAt || "",
-      session.rating || 3,
+      `"${String(subInfo.name || "").replace(/"/g, '""')}"`,
+      `"${String(subInfo.discName || "").replace(/"/g, '""')}"`,
       session.sessionType || "review",
       session.durationMinutes || 0,
       session.questionsTotal || 0,
