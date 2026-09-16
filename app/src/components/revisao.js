@@ -29,6 +29,19 @@ import {
   optimizeParameters,
   getConfidenceLevel,
   getMonthlyRecalibrationStatus,
+  getRevisaoTemplates,
+  getDefaultRevisaoTemplate,
+  getRevisaoTemplateById,
+  getActiveRevisaoTemplate,
+  setActiveRevisaoTemplate,
+  saveRevisaoTemplate,
+  cloneRevisaoTemplate,
+  deleteRevisaoTemplate,
+  applyTemplateToGrupoDisciplines,
+  applyTemplateToDisciplines,
+  getDisciplinesUsingTemplate,
+  getTemplateForDiscipline,
+  getTemplateForSubject,
 } from "../state.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 import { renderSidebar } from "./sidebar.js";
@@ -1570,8 +1583,11 @@ function openExecuteReviewModal(concursoId, disciplineId, subjectId, isHero = fa
     concursoId,
   };
 
-  const reqRet = S.revisaoConfig?.requestRetention || 0.9;
-  const intervals = previewIntervals(subject.fsrs, reqRet);
+  const discTemplate = getTemplateForDiscipline(disc);
+  const reqRet = discTemplate.requestRetention || 0.9;
+  const maxInterval = discTemplate.maxInterval || 365;
+  const fsrsWeights = discTemplate.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
+  const intervals = previewIntervals(subject.fsrs, reqRet, maxInterval, undefined, fsrsWeights);
 
   const againDays = intervals[RATING.AGAIN].interval;
   const hardDays = intervals[RATING.HARD].interval;
@@ -1763,7 +1779,7 @@ function openExecuteReviewModal(concursoId, disciplineId, subjectId, isHero = fa
 
   // Initialize timer and session for modal
   modalSavedQuestionStats = null;
-  initModalTimer(S.revisaoConfig?.slotMinutes || 40);
+  initModalTimer(discTemplate.slotMinutes || 40);
 }
 
 // ══════════════════════════════════════════════
@@ -1974,15 +1990,16 @@ function openPriorityPickerModal() {
 // ══════════════════════════════════════════════
 
 function buildFSRSSettingsScreen() {
-  const cfg = S.revisaoConfig || {};
-  const slotMinutes = Number(cfg.slotMinutes) || 40;
-  const requestRetention = Number(cfg.requestRetention) || 0.9;
-  const maxInterval = Number(cfg.maxInterval) || 365;
+  const templates = getRevisaoTemplates();
+  const activeTpl = getActiveRevisaoTemplate();
+  const slotMinutes = Number(activeTpl.slotMinutes) || 40;
+  const requestRetention = Number(activeTpl.requestRetention) || 0.9;
+  const maxInterval = Number(activeTpl.maxInterval) || 365;
   const fsrsWeights =
-    Array.isArray(cfg.fsrsWeights) && cfg.fsrsWeights.length === 21
-      ? cfg.fsrsWeights
+    Array.isArray(activeTpl.fsrsWeights) && activeTpl.fsrsWeights.length === 21
+      ? activeTpl.fsrsWeights
       : DEFAULT_FSRS_WEIGHTS;
-  const w = cfg.weights || { urgency: 0.5, difficulty: 0.3, relevance: 0.2 };
+  const w = activeTpl.weights || { urgency: 0.5, difficulty: 0.3, relevance: 0.2 };
 
   const retPercent = Math.round(requestRetention * 100);
   const w3Percent = Math.round((w.urgency ?? 0.5) * 100);
@@ -1990,11 +2007,22 @@ function buildFSRSSettingsScreen() {
   const w1Percent = Math.round((w.relevance ?? 0.2) * 100);
   const sumWeights = w1Percent + w2Percent + w3Percent;
 
-  const dataset = extractTrainingDataset(S);
+  // Obter assuntos vinculados ao template atual para calibração e métricas
+  const subjectIds = new Set();
+  (S.concursos || []).forEach((c) => {
+    (c.disciplines || []).forEach((d) => {
+      const dTemplateId = d.revisaoTemplateId || "default";
+      if (dTemplateId === activeTpl.id) {
+        (d.subjects || []).forEach((s) => subjectIds.add(s.id));
+      }
+    });
+  });
+
+  const dataset = extractTrainingDataset(S, subjectIds.size > 0 ? subjectIds : null);
   const recalibrationStatus = getMonthlyRecalibrationStatus(
-    cfg.optimizedAt,
+    activeTpl.optimizedAt,
     dataset.totalReviews,
-    cfg.optimizerStats?.reviewsAtCalibration || 0,
+    activeTpl.optimizerStats?.reviewsAtCalibration || 0,
   );
 
   return `
@@ -2007,16 +2035,80 @@ function buildFSRSSettingsScreen() {
           </button>
           <div class="page-title" style="margin-bottom:4px;font-size:24px;">Hórus — Sistema Integrado de Revisão</div>
           <div class="page-sub" style="font-size:13.5px;color:var(--text-2);">
-            Ajuste os parâmetros matemáticos do algoritmo FSRS, calibração multicritério do ranking de estudos e otimização periódica de pesos DSR.
+            Ajuste os parâmetros matemáticos do algoritmo FSRS, calibração multicritério do ranking de estudos e otimização de pesos por template.
           </div>
         </div>
         <div class="flex items-center gap10 flex-wrap">
-          <button class="btn btn-sm btn-ghost" onclick="window.__resetFSRSSettings()" title="Restaurar configurações recomendadas de fábrica" style="border:1px solid rgba(239, 68, 68, 0.35);color:#fca5a5;">
+          <button class="btn btn-sm btn-ghost" onclick="window.__resetFSRSSettings()" title="Restaurar configurações recomendadas de fábrica para este template" style="border:1px solid rgba(239, 68, 68, 0.35);color:#fca5a5;">
             Restaurar Padrões
           </button>
           <button class="btn btn-sm btn-primary" onclick="window.__saveFSRSSettings()" style="box-shadow:0 4px 14px rgba(212,148,60,0.35);font-weight:700;">
             Salvar Configurações
           </button>
+        </div>
+      </div>
+
+      <!-- BARRA DE GESTÃO DE TEMPLATES / PRESETS (ESTILO ANKI) -->
+      <div class="rev-template-bar">
+        <div class="rev-template-selector-wrap">
+          <span class="rev-template-label">
+            <span>⚙️ Template Ativo:</span>
+          </span>
+          <select id="rev-active-template-select" class="rev-template-select" onchange="window.__switchRevisaoTemplate(this.value)">
+            ${templates
+              .map((t) => {
+                const u = getDisciplinesUsingTemplate(t.id);
+                const uLabel = u.count === 1 ? "1 disciplina" : `${u.count} disciplinas`;
+                return `
+                <option value="${t.id}" ${t.id === activeTpl.id ? "selected" : ""}>
+                  ${escHtml(t.name)} (utilizado por ${uLabel})${t.isDefault ? " [Padrão]" : ""}
+                </option>
+              `;
+              })
+              .join("")}
+          </select>
+        </div>
+
+        <div class="rev-template-actions-group">
+          <button type="button" class="btn btn-sm btn-primary" onclick="window.__saveFSRSSettings()" style="font-weight:700;box-shadow:0 4px 14px rgba(212,148,60,0.35);">
+            💾 Salvar
+          </button>
+          <div style="position:relative;">
+            <button type="button" id="rev-template-menu-btn" class="btn btn-sm btn-ghost" onclick="window.__toggleTemplateMenu(event)" style="border:1px solid rgba(255,255,255,0.14);font-weight:700;display:inline-flex;align-items:center;gap:4px;" title="Opções e gerenciamento do template">
+              Opções ▾
+            </button>
+            <div id="rev-template-dropdown-menu" class="rev-template-dropdown-menu">
+              <button type="button" class="rev-template-menu-item" onclick="window.__openNewTemplateModal()">
+                <span>➕</span> <span>Adicionar Template</span>
+              </button>
+              <button type="button" class="rev-template-menu-item" onclick="window.__openCloneTemplateModal()">
+                <span>📋</span> <span>Clonar Template</span>
+              </button>
+              <button type="button" class="rev-template-menu-item" onclick="window.__openRenameTemplateModal()">
+                <span>✏️</span> <span>Renomear Template</span>
+              </button>
+              ${
+                !activeTpl.isDefault
+                  ? `
+                <button type="button" class="rev-template-menu-item danger" onclick="window.__deleteCurrentTemplate()">
+                  <span>🗑️</span> <span>Excluir Template</span>
+                </button>
+              `
+                  : `
+                <button type="button" class="rev-template-menu-item" style="opacity:0.4;cursor:not-allowed;" title="O Template Padrão é protegido contra exclusão" disabled>
+                  <span>🔒</span> <span>Excluir Template (Protegido)</span>
+                </button>
+              `
+              }
+              <div class="rev-template-menu-divider"></div>
+              <button type="button" class="rev-template-menu-item" onclick="window.__openApplyToGrupoModal()">
+                <span>📚</span> <span>Aplicar a todas do Grupo...</span>
+              </button>
+              <button type="button" class="rev-template-menu-item" onclick="window.__openApplyToDisciplinesModal()">
+                <span>🎯</span> <span>Aplicar a Disciplinas...</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2066,12 +2158,12 @@ function buildFSRSSettingsScreen() {
         <div class="rev-settings-title">
           <span>Pesos Matemáticos do FSRS v6 (DSR)</span>
           <div class="flex items-center gap6">
-            <span class="pill pill-primary" style="font-size:11px;font-weight:700;">Motor FSRS v6 (ts-fsrs)</span>
+            <span class="pill pill-primary" style="font-size:11px;font-weight:700;">Motor FSRS v6</span>
             <span class="pill pill-done" style="font-size:11px;font-weight:700;" id="fsrs-weights-badge">21 Coeficientes DSR</span>
           </div>
         </div>
         <div class="rev-settings-desc">
-          Estes parâmetros controlam quanto tempo o FSRS aguarda antes de mostrar os assuntos novamente. Eles governam a curva de estabilidade inicial, o decaimento exponencial da memória, a resposta da dificuldade ($D$) e a recuperação após falhas. Eles podem ser otimizados periodicamente pelo motor Hórus com base no seu histórico pessoal de revisões.
+          Estes parâmetros controlam quanto tempo o FSRS aguarda antes de mostrar os assuntos novamente neste template. Eles governam a curva de estabilidade inicial, o decaimento exponencial da memória, a resposta da dificuldade ($D$) e a recuperação após falhas. Podem ser otimizados pelo motor Hórus com base no histórico real dos assuntos que utilizam este template.
         </div>
         <textarea id="fsrs-cfg-weights" class="rev-settings-mono-box" rows="3" spellcheck="false"
           oninput="window.__validateFSRSWeights(this.value)">${JSON.stringify(fsrsWeights)}</textarea>
@@ -2098,12 +2190,12 @@ function buildFSRSSettingsScreen() {
       <div class="rev-settings-section">
         <div class="rev-settings-title">
           <span>Calibração de Pesos do Ranking Osíris</span>
-          <span class="pill ${sumWeights === 100 ? 'pill-primary' : 'pill-alert'}" id="val-weights-sum" style="font-size:11.5px;font-weight:700;">
-            Soma: ${sumWeights}% ${sumWeights === 100 ? '(Balanceado)' : '(Atenção: totalize 100%)'}
+          <span class="pill ${sumWeights === 100 ? "pill-primary" : "pill-alert"}" id="val-weights-sum" style="font-size:11.5px;font-weight:700;">
+            Soma: ${sumWeights}% ${sumWeights === 100 ? "(Balanceado)" : "(Atenção: totalize 100%)"}
           </span>
         </div>
         <div class="rev-settings-desc">
-          O Osíris pondera o risco biológico de esquecimento FSRS ($w_3$) com o seu ponto fraco em questões ($w_2$) e os pesos estratégicos de edital ($w_1$) para compor a prioridade final da fila diária.
+          O Osíris pondera o risco biológico de esquecimento FSRS ($w_3$) com o seu ponto fraco em questões ($w_2$) e os pesos estratégicos de edital ($w_1$) para compor a prioridade final da fila diária das disciplinas deste template.
         </div>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:20px;margin-top:16px;">
@@ -2148,7 +2240,7 @@ function buildFSRSSettingsScreen() {
           <span>Duração Padrão da Sessão Diária (Minutos)</span>
         </div>
         <div class="rev-settings-desc">
-          Tempo padrão pré-carregado no cronômetro da ficha de revisão ao iniciar uma sessão de estudo.
+          Tempo padrão pré-carregado no cronômetro da ficha de revisão ao iniciar uma sessão de estudo para disciplinas vinculadas a este template.
         </div>
         <div class="rev-settings-input-group">
           <input type="number" class="form-input" id="cfg-slot-minutes" min="10" max="180" step="5" value="${slotMinutes}"
@@ -2160,13 +2252,13 @@ function buildFSRSSettingsScreen() {
       <!-- CARD 6: RESET DEFAULTS -->
       <div class="rev-settings-section" style="border-color:rgba(239,68,68,0.25);background:rgba(239,68,68,0.03);">
         <div class="rev-settings-title" style="color:#fca5a5;">
-          <span>Scheduler Reset and Deletion (Restaurar Padrões)</span>
+          <span>Restaurar Padrões de "${escHtml(activeTpl.name)}"</span>
         </div>
         <div class="rev-settings-desc">
-          Restaurar o agendador redefine a retenção biológica para 90%, o intervalo máximo para 365 dias, restaura os 21 coeficientes matemáticos padrão do FSRS e os pesos balanceados do Osíris.
+          Restaura os parâmetros matemáticos deste template para os valores recomendados de fábrica (retenção de 90%, intervalo máximo de 365 dias, 40 min de cronômetro, 21 coeficientes padrão do FSRS e pesos equilibrados do Osíris).
         </div>
         <button type="button" class="btn btn-sm btn-ghost" onclick="window.__resetFSRSSettings()" style="color:#fca5a5;border:1px solid rgba(239,68,68,0.4);font-weight:600;">
-          Restaurar Todos os Padrões
+          Restaurar Padrões deste Template
         </button>
       </div>
 
@@ -2177,7 +2269,7 @@ function buildFSRSSettingsScreen() {
         </button>
         <div class="flex items-center gap12">
           <button class="btn btn-primary" onclick="window.__saveFSRSSettings()" style="padding:10px 28px;font-size:14px;font-weight:700;box-shadow:0 4px 16px rgba(212,148,60,0.4);">
-            Salvar Configurações
+            Salvar Configurações de "${escHtml(activeTpl.name)}"
           </button>
         </div>
       </div>
@@ -2367,18 +2459,39 @@ function updateModalTimerDisplay() {
 let horusOptimizerSession = null;
 
 function openHorusOptimizerModal() {
-  const dataset = extractTrainingDataset(S);
-  const cfg = S.revisaoConfig || {};
-  const currentW = Array.isArray(cfg.fsrsWeights) && cfg.fsrsWeights.length === 21
-    ? cfg.fsrsWeights
+  const activeTpl = getActiveRevisaoTemplate(S);
+  const { count: discCount, disciplines: discsUsing } = getDisciplinesUsingTemplate(activeTpl.id);
+
+  let allowedSubjectIds = null;
+  if (discsUsing.length > 0) {
+    allowedSubjectIds = new Set();
+    discsUsing.forEach((d) => {
+      // Find full discipline in state to get subject ids
+      let discObj = null;
+      for (const c of S.concursos || []) {
+        const found = (c.disciplines || []).find((disc) => disc.id === d.id);
+        if (found) {
+          discObj = found;
+          break;
+        }
+      }
+      if (discObj && discObj.subjects) {
+        discObj.subjects.forEach((sub) => allowedSubjectIds.add(sub.id));
+      }
+    });
+  }
+
+  const dataset = extractTrainingDataset(S, allowedSubjectIds);
+  const currentW = Array.isArray(activeTpl.fsrsWeights) && activeTpl.fsrsWeights.length === 21
+    ? activeTpl.fsrsWeights
     : DEFAULT_FSRS_WEIGHTS;
 
   const currentLossInfo = computeLoss(currentW, dataset);
   const confidence = dataset.confidence || getConfidenceLevel(dataset.totalReviews, dataset.predictionPairs);
   const recalibrationStatus = getMonthlyRecalibrationStatus(
-    cfg.optimizedAt,
+    activeTpl.optimizedAt,
     dataset.totalReviews,
-    cfg.optimizerStats?.reviewsAtCalibration || 0,
+    activeTpl.optimizerStats?.reviewsAtCalibration || 0,
   );
 
   const confidenceBadgeClass = {
@@ -2391,6 +2504,7 @@ function openHorusOptimizerModal() {
   const isReady = confidence.isReady;
 
   horusOptimizerSession = {
+    templateId: activeTpl.id,
     dataset,
     currentW,
     optimizedW: null,
@@ -2406,11 +2520,12 @@ function openHorusOptimizerModal() {
       <!-- Top Header (com espaçamento reservado à direita para o botão X) -->
       <div class="horus-modal-header" style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid rgba(255,255,255,0.08);gap:14px;padding-right:42px;">
         <div style="flex:1;min-width:0;">
-          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:var(--text);margin-bottom:4px;">
-            Otimizador Hórus
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:var(--text);margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>Otimizador Hórus</span>
+            <span class="pill pill-primary" style="font-size:11px;font-weight:600;padding:2px 8px;">${escHtml(activeTpl.name)}</span>
           </div>
           <div style="font-size:12.5px;color:var(--text-2);line-height:1.45;">
-            Calibração personalizada dos 21 parâmetros DSR baseada no seu histórico real de revisões.
+            Calibração dos 21 parâmetros DSR para o template <strong>"${escHtml(activeTpl.name)}"</strong> (${discCount} disciplina${discCount === 1 ? "" : "s"} associada${discCount === 1 ? "" : "s"}).
           </div>
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">
@@ -2749,19 +2864,23 @@ function registerGlobalHandlers() {
   window.__applyHorusOptimization = () => {
     if (!horusOptimizerSession || !horusOptimizerSession.optimizedW) return;
 
-    if (!S.revisaoConfig) S.revisaoConfig = {};
-    S.revisaoConfig.fsrsWeights = [...horusOptimizerSession.optimizedW];
-    S.revisaoConfig.optimizedAt = horusOptimizerSession.optimizedAt;
-    S.revisaoConfig.optimizerStats = {
-      lossBefore: horusOptimizerSession.lossBefore,
-      lossAfter: horusOptimizerSession.lossAfter,
-      improvementPercent: horusOptimizerSession.improvementPercent,
-      totalReviews: horusOptimizerSession.dataset.totalReviews,
-      predictionPairs: horusOptimizerSession.dataset.predictionPairs,
-      reviewsAtCalibration: horusOptimizerSession.dataset.totalReviews,
-      confidenceLevel: horusOptimizerSession.dataset.confidence?.level || "moderate",
+    const tpl = getRevisaoTemplateById(horusOptimizerSession.templateId) || getActiveRevisaoTemplate(S);
+    const updatedTpl = {
+      ...tpl,
+      fsrsWeights: [...horusOptimizerSession.optimizedW],
+      optimizedAt: horusOptimizerSession.optimizedAt,
+      optimizerStats: {
+        lossBefore: horusOptimizerSession.lossBefore,
+        lossAfter: horusOptimizerSession.lossAfter,
+        improvementPercent: horusOptimizerSession.improvementPercent,
+        totalReviews: horusOptimizerSession.dataset.totalReviews,
+        predictionPairs: horusOptimizerSession.dataset.predictionPairs,
+        reviewsAtCalibration: horusOptimizerSession.dataset.totalReviews,
+        confidenceLevel: horusOptimizerSession.dataset.confidence?.level || "moderate",
+      },
     };
 
+    saveRevisaoTemplate(updatedTpl);
     persist();
 
     const weightsBox = document.getElementById("fsrs-cfg-weights");
@@ -2771,7 +2890,7 @@ function registerGlobalHandlers() {
     }
 
     closeModal();
-    toast("Novos parâmetros FSRS calibrados e aplicados com sucesso!");
+    toast(`Novos parâmetros FSRS calibrados e salvos no template "${escHtml(updatedTpl.name)}"!`);
     renderRevisao();
   };
 
@@ -2803,6 +2922,7 @@ function registerGlobalHandlers() {
   };
 
   window.__saveFSRSSettings = () => {
+    const activeTpl = getActiveRevisaoTemplate(S);
     const slotMinutes =
       parseInt(document.getElementById("cfg-slot-minutes")?.value, 10) || 40;
     const retInput =
@@ -2815,7 +2935,9 @@ function registerGlobalHandlers() {
     const maxInterval = Math.max(1, Math.min(3650, maxIntervalInput));
 
     // Parse FSRS weights textarea
-    let fsrsWeights = [...DEFAULT_FSRS_WEIGHTS];
+    let fsrsWeights = Array.isArray(activeTpl.fsrsWeights) && activeTpl.fsrsWeights.length === 21
+      ? [...activeTpl.fsrsWeights]
+      : [...DEFAULT_FSRS_WEIGHTS];
     const weightsRaw = document.getElementById("fsrs-cfg-weights")?.value?.trim();
     if (weightsRaw) {
       try {
@@ -2848,41 +2970,438 @@ function registerGlobalHandlers() {
     const w1 =
       (parseInt(document.getElementById("cfg-w1")?.value, 10) || 20) / 100;
 
-    if (!S.revisaoConfig) S.revisaoConfig = {};
-    S.revisaoConfig.slotMinutes = slotMinutes;
-    S.revisaoConfig.requestRetention = requestRetention;
-    S.revisaoConfig.maxInterval = maxInterval;
-    S.revisaoConfig.fsrsWeights = fsrsWeights;
-    S.revisaoConfig.weights = { urgency: w3, difficulty: w2, relevance: w1 };
+    const updatedTpl = {
+      ...activeTpl,
+      slotMinutes,
+      requestRetention,
+      maxInterval,
+      fsrsWeights,
+      weights: { urgency: w3, difficulty: w2, relevance: w1 },
+    };
 
+    saveRevisaoTemplate(updatedTpl);
     persist();
-    toast("Configurações do Hórus salvas com sucesso!");
+    toast(`Configurações salvas no template "${escHtml(updatedTpl.name)}"!`);
     viewMode = "main";
     renderRevisao();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   window.__resetFSRSSettings = () => {
+    const activeTpl = getActiveRevisaoTemplate(S);
     confirmDialog(
-      "Restaurar Padrões Globais",
-      "Deseja restaurar todas as configurações de retenção (90%), intervalo máximo (365d), coeficientes FSRS e pesos do Osíris para os valores recomendados de fábrica?",
+      `Restaurar Padrões no Template "${escHtml(activeTpl.name)}"`,
+      `Deseja restaurar todas as configurações de retenção (90%), intervalo máximo (365d), coeficientes FSRS e pesos do Osíris no template "${escHtml(activeTpl.name)}" para os valores recomendados de fábrica?`,
       () => {
-        if (!S.revisaoConfig) S.revisaoConfig = {};
-        S.revisaoConfig.slotMinutes = 40;
-        S.revisaoConfig.requestRetention = 0.9;
-        S.revisaoConfig.maxInterval = 365;
-        S.revisaoConfig.fsrsWeights = [...DEFAULT_FSRS_WEIGHTS];
-        S.revisaoConfig.weights = {
-          urgency: 0.5,
-          difficulty: 0.3,
-          relevance: 0.2,
+        const updatedTpl = {
+          ...activeTpl,
+          slotMinutes: 40,
+          requestRetention: 0.9,
+          maxInterval: 365,
+          fsrsWeights: [...DEFAULT_FSRS_WEIGHTS],
+          weights: {
+            urgency: 0.5,
+            difficulty: 0.3,
+            relevance: 0.2,
+          },
         };
 
+        saveRevisaoTemplate(updatedTpl);
         persist();
-        toast("Configurações restauradas para os padrões recomendados!");
+        toast(`Template "${escHtml(activeTpl.name)}" restaurado para os padrões recomendados!`);
         renderRevisao();
       },
     );
+  };
+
+  // ══════════════════════════════════════════════
+  // TEMPLATE MANAGEMENT HANDLERS (ANKI-STYLE)
+  // ══════════════════════════════════════════════
+
+  window.__switchRevisaoTemplate = (tplId) => {
+    setActiveRevisaoTemplate(tplId);
+    renderRevisao();
+  };
+
+  window.__toggleTemplateMenu = (e) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    const menu = document.getElementById("rev-template-dropdown-menu");
+    if (menu) {
+      menu.classList.toggle("show");
+    }
+  };
+
+  window.__openNewTemplateModal = () => {
+    const menu = document.getElementById("rev-template-dropdown-menu");
+    if (menu) menu.classList.remove("show");
+
+    const modalHTML = `
+      <div style="padding:4px 0;">
+        <div style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">
+          Novo Template de Revisão
+        </div>
+        <div style="font-size:12.5px;color:var(--text-2);margin-bottom:18px;line-height:1.45;">
+          Crie um novo template com parâmetros de retenção, limites e pesos FSRS específicos para determinados grupos ou disciplinas.
+        </div>
+        <div class="form-group" style="margin-bottom:20px;">
+          <label class="form-label" for="new-tpl-name" style="font-weight:600;font-size:12px;margin-bottom:6px;display:block;">Nome do Template</label>
+          <input type="text" id="new-tpl-name" class="form-input" placeholder="Ex: Reta Final / Exatas / Alta Dificuldade" autofocus style="width:100%;" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-sm btn-ghost" onclick="window.closeModal()">Cancelar</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="window.__confirmCreateTemplate()" style="font-weight:700;">Criar Template</button>
+        </div>
+      </div>
+    `;
+    openModal(modalHTML, { className: "modal-sm" });
+    setTimeout(() => {
+      const inp = document.getElementById("new-tpl-name");
+      if (inp) inp.focus();
+    }, 100);
+  };
+
+  window.__confirmCreateTemplate = () => {
+    const inp = document.getElementById("new-tpl-name");
+    const name = inp?.value?.trim();
+    if (!name) {
+      toast("Informe um nome para o template.", "warning");
+      return;
+    }
+    const newTpl = {
+      id: "tpl_" + Date.now() + "_" + Math.random().toString(36).substring(2, 6),
+      name,
+      isDefault: false,
+      slotMinutes: 40,
+      requestRetention: 0.9,
+      maxInterval: 365,
+      fsrsWeights: [...DEFAULT_FSRS_WEIGHTS],
+      weights: { urgency: 0.5, difficulty: 0.3, relevance: 0.2 },
+    };
+    saveRevisaoTemplate(newTpl);
+    setActiveRevisaoTemplate(newTpl.id);
+    closeModal();
+    toast(`Template "${escHtml(name)}" criado com sucesso!`);
+    renderRevisao();
+  };
+
+  window.__openCloneTemplateModal = () => {
+    const menu = document.getElementById("rev-template-dropdown-menu");
+    if (menu) menu.classList.remove("show");
+
+    const activeTpl = getActiveRevisaoTemplate(S);
+    const suggestedName = `${activeTpl.name} (Cópia)`;
+
+    const modalHTML = `
+      <div style="padding:4px 0;">
+        <div style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">
+          Clonar Template
+        </div>
+        <div style="font-size:12.5px;color:var(--text-2);margin-bottom:18px;line-height:1.45;">
+          Criar uma cópia idêntica de <strong>"${escHtml(activeTpl.name)}"</strong> com todos os seus coeficientes FSRS e parâmetros calibrados.
+        </div>
+        <div class="form-group" style="margin-bottom:20px;">
+          <label class="form-label" for="clone-tpl-name" style="font-weight:600;font-size:12px;margin-bottom:6px;display:block;">Nome do Novo Template</label>
+          <input type="text" id="clone-tpl-name" class="form-input" value="${escHtml(suggestedName)}" autofocus style="width:100%;" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-sm btn-ghost" onclick="window.closeModal()">Cancelar</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="window.__confirmCloneTemplate('${activeTpl.id}')" style="font-weight:700;">Clonar</button>
+        </div>
+      </div>
+    `;
+    openModal(modalHTML, { className: "modal-sm" });
+    setTimeout(() => {
+      const inp = document.getElementById("clone-tpl-name");
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }, 100);
+  };
+
+  window.__confirmCloneTemplate = (sourceId) => {
+    const inp = document.getElementById("clone-tpl-name");
+    const name = inp?.value?.trim();
+    if (!name) {
+      toast("Informe um nome para o novo template.", "warning");
+      return;
+    }
+    const cloned = cloneRevisaoTemplate(sourceId, name);
+    if (cloned) {
+      setActiveRevisaoTemplate(cloned.id);
+      closeModal();
+      toast(`Template "${escHtml(name)}" clonado com sucesso!`);
+      renderRevisao();
+    } else {
+      toast("Erro ao clonar template.", "error");
+    }
+  };
+
+  window.__openRenameTemplateModal = () => {
+    const menu = document.getElementById("rev-template-dropdown-menu");
+    if (menu) menu.classList.remove("show");
+
+    const activeTpl = getActiveRevisaoTemplate(S);
+    if (activeTpl.isDefault) {
+      toast("O Template Padrão não pode ser renomeado.", "info");
+      return;
+    }
+
+    const modalHTML = `
+      <div style="padding:4px 0;">
+        <div style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">
+          Renomear Template
+        </div>
+        <div style="font-size:12.5px;color:var(--text-2);margin-bottom:18px;line-height:1.45;">
+          Altere o nome identificador do template.
+        </div>
+        <div class="form-group" style="margin-bottom:20px;">
+          <label class="form-label" for="rename-tpl-name" style="font-weight:600;font-size:12px;margin-bottom:6px;display:block;">Nome</label>
+          <input type="text" id="rename-tpl-name" class="form-input" value="${escHtml(activeTpl.name)}" autofocus style="width:100%;" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-sm btn-ghost" onclick="window.closeModal()">Cancelar</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="window.__confirmRenameTemplate('${activeTpl.id}')" style="font-weight:700;">Salvar</button>
+        </div>
+      </div>
+    `;
+    openModal(modalHTML, { className: "modal-sm" });
+    setTimeout(() => {
+      const inp = document.getElementById("rename-tpl-name");
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }, 100);
+  };
+
+  window.__confirmRenameTemplate = (tplId) => {
+    const inp = document.getElementById("rename-tpl-name");
+    const name = inp?.value?.trim();
+    if (!name) {
+      toast("Informe um nome válido.", "warning");
+      return;
+    }
+    const tpl = getRevisaoTemplateById(tplId);
+    if (tpl) {
+      saveRevisaoTemplate({ ...tpl, name });
+      closeModal();
+      toast(`Template renomeado para "${escHtml(name)}"!`);
+      renderRevisao();
+    }
+  };
+
+  window.__deleteCurrentTemplate = () => {
+    const menu = document.getElementById("rev-template-dropdown-menu");
+    if (menu) menu.classList.remove("show");
+
+    const activeTpl = getActiveRevisaoTemplate(S);
+    if (activeTpl.isDefault) {
+      toast("O Template Padrão não pode ser excluído.", "warning");
+      return;
+    }
+
+    const { count } = getDisciplinesUsingTemplate(activeTpl.id);
+    const warningDiscText = count > 0
+      ? ` As ${count} disciplina${count === 1 ? "" : "s"} associada${count === 1 ? "" : "s"} passarão automaticamente a utilizar o Template Padrão.`
+      : "";
+
+    confirmDialog(
+      `Excluir Template "${escHtml(activeTpl.name)}"`,
+      `Tem certeza que deseja excluir o template "${escHtml(activeTpl.name)}"?${warningDiscText}`,
+      () => {
+        deleteRevisaoTemplate(activeTpl.id);
+        toast(`Template "${escHtml(activeTpl.name)}" excluído.`);
+        renderRevisao();
+      },
+    );
+  };
+
+  window.__openApplyToGrupoModal = () => {
+    const menu = document.getElementById("rev-template-dropdown-menu");
+    if (menu) menu.classList.remove("show");
+
+    const activeTpl = getActiveRevisaoTemplate(S);
+    const concursos = S.concursos || [];
+
+    const rowsHTML = concursos.length === 0
+      ? `<div style="text-align:center;padding:24px;color:var(--text-3);font-size:13px;">Nenhum grupo (concurso) cadastrado.</div>`
+      : concursos.map((c) => {
+          const discCount = (c.disciplines || []).length;
+          const usingCount = (c.disciplines || []).filter((d) => (d.revisaoTemplateId || "default") === activeTpl.id).length;
+          return `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);border-radius:var(--radius);gap:12px;margin-bottom:8px;">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:600;font-size:13.5px;color:var(--text);">${escHtml(c.name || "Sem Nome")}</div>
+                <div style="font-size:11.5px;color:var(--text-2);margin-top:2px;">
+                  ${discCount} disciplina${discCount === 1 ? "" : "s"} · ${usingCount} já utiliza${usingCount === 1 ? "" : "m"} este template
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm btn-ghost" onclick="window.__confirmApplyToGrupo('${c.id}')" style="font-size:12px;font-weight:600;white-space:nowrap;padding:6px 14px;border:1px solid rgba(255,255,255,0.12);">
+                Aplicar a Todas
+              </button>
+            </div>
+          `;
+        }).join("");
+
+    const modalHTML = `
+      <div style="padding:4px 0;">
+        <div style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">
+          Aplicar Template a um Grupo
+        </div>
+        <div style="font-size:12.5px;color:var(--text-2);margin-bottom:18px;line-height:1.45;">
+          Escolha um grupo abaixo para aplicar o template <strong>"${escHtml(activeTpl.name)}"</strong> a <strong>todas</strong> as suas disciplinas de uma só vez.
+        </div>
+        <div style="max-height:360px;overflow-y:auto;padding-right:4px;">
+          ${rowsHTML}
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);">
+          <button type="button" class="btn btn-sm btn-ghost" onclick="window.closeModal()">Fechar</button>
+        </div>
+      </div>
+    `;
+    openModal(modalHTML, { className: "modal-md" });
+  };
+
+  window.__confirmApplyToGrupo = (grupoId) => {
+    const activeTpl = getActiveRevisaoTemplate(S);
+    const res = applyTemplateToGrupoDisciplines(activeTpl.id, grupoId);
+    closeModal();
+    if (res.success) {
+      toast(`Template "${escHtml(activeTpl.name)}" aplicado a ${res.count} disciplina${res.count === 1 ? "" : "s"} do grupo!`);
+    } else {
+      toast(res.message || "Erro ao aplicar template ao grupo.", "error");
+    }
+    renderRevisao();
+  };
+
+  window.__openApplyToDisciplinesModal = () => {
+    const menu = document.getElementById("rev-template-dropdown-menu");
+    if (menu) menu.classList.remove("show");
+
+    const activeTpl = getActiveRevisaoTemplate(S);
+    const concursos = S.concursos || [];
+    const allTemplates = getRevisaoTemplates();
+    const tplMap = Object.fromEntries(allTemplates.map((t) => [t.id, t.name]));
+
+    let totalChecked = 0;
+    const groupsHtml = concursos.map((c) => {
+      const discs = c.disciplines || [];
+      if (discs.length === 0) return "";
+
+      const discRows = discs.map((d) => {
+        const isChecked = (d.revisaoTemplateId || "default") === activeTpl.id;
+        if (isChecked) totalChecked++;
+        const currentTplName = tplMap[d.revisaoTemplateId || "default"] || "Padrão";
+
+        return `
+          <label class="rev-disc-item" data-disc-id="${d.id}" data-search="${escHtml((d.name + ' ' + (c.name || '')).toLowerCase())}" style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:var(--radius-sm);cursor:pointer;user-select:none;margin-bottom:2px;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+              <input type="checkbox" class="rev-disc-checkbox" data-grupo-id="${c.id}" value="${d.id}" ${isChecked ? "checked" : ""} onchange="window.__toggleSingleDiscSelection()" style="width:16px;height:16px;accent-color:var(--primary);cursor:pointer;" />
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:13px;font-weight:600;color:var(--text);">${escHtml(d.name)}</div>
+              </div>
+            </div>
+            <span class="pill ${isChecked ? "pill-primary" : "pill-pending"}" style="font-size:10px;font-weight:600;margin-left:8px;white-space:nowrap;">
+              ${isChecked ? "Ativo" : escHtml(currentTplName)}
+            </span>
+          </label>
+        `;
+      }).join("");
+
+      return `
+        <div class="rev-picker-group" data-grupo-id="${c.id}" style="margin-bottom:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;padding:4px 8px;background:rgba(255,255,255,0.02);border-radius:var(--radius-xs);">
+            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-3);">
+              ${escHtml(c.name || "Grupo")}
+            </div>
+            <button type="button" class="btn-text" onclick="window.__toggleGroupDiscSelection('${c.id}')" style="font-size:11px;color:var(--primary);cursor:pointer;background:none;border:none;padding:0;">
+              Alternar Grupo
+            </button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:1px;">
+            ${discRows}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const modalHTML = `
+      <div style="padding:4px 0;">
+        <div style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">
+          Atribuir Template a Disciplinas
+        </div>
+        <div style="font-size:12.5px;color:var(--text-2);margin-bottom:14px;line-height:1.45;">
+          Selecione as disciplinas que devem utilizar o template <strong>"${escHtml(activeTpl.name)}"</strong>. Todos os assuntos dessas disciplinas passarão a seguir estes parâmetros.
+        </div>
+
+        <!-- Barra de busca rápida de disciplinas -->
+        <div style="margin-bottom:12px;">
+          <input type="text" id="disc-picker-search" class="form-input" placeholder="🔍 Filtrar disciplina..." oninput="window.__filterDiscPicker(this.value)" style="width:100%;font-size:12.5px;padding:8px 12px;" />
+        </div>
+
+        <div id="disc-picker-list" style="max-height:340px;overflow-y:auto;padding-right:4px;border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius);padding:8px;">
+          ${groupsHtml || '<div style="text-align:center;padding:20px;color:var(--text-3);font-size:13px;">Nenhuma disciplina cadastrada.</div>'}
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);">
+          <span id="disc-picker-counter" style="font-size:12px;color:var(--text-2);font-weight:600;">
+            ${totalChecked} disciplina${totalChecked === 1 ? "" : "s"} selecionada${totalChecked === 1 ? "" : "s"}
+          </span>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn btn-sm btn-ghost" onclick="window.closeModal()">Cancelar</button>
+            <button type="button" id="btn-save-disc-picker" class="btn btn-sm btn-primary" onclick="window.__confirmApplyToDisciplines('${activeTpl.id}')" style="font-weight:700;">
+              Salvar Atribuições
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    openModal(modalHTML, { className: "modal-md" });
+  };
+
+  window.__filterDiscPicker = (query) => {
+    const q = (query || "").trim().toLowerCase();
+    const items = document.querySelectorAll(".rev-disc-item");
+    items.forEach((item) => {
+      const txt = item.getAttribute("data-search") || "";
+      if (!q || txt.includes(q)) {
+        item.style.display = "flex";
+      } else {
+        item.style.display = "none";
+      }
+    });
+  };
+
+  window.__toggleSingleDiscSelection = () => {
+    const checkboxes = document.querySelectorAll(".rev-disc-checkbox:checked");
+    const count = checkboxes.length;
+    const counterEl = document.getElementById("disc-picker-counter");
+    if (counterEl) {
+      counterEl.innerText = `${count} disciplina${count === 1 ? "" : "s"} selecionada${count === 1 ? "" : "s"}`;
+    }
+  };
+
+  window.__toggleGroupDiscSelection = (grupoId) => {
+    const cbs = Array.from(document.querySelectorAll(`.rev-disc-checkbox[data-grupo-id="${grupoId}"]`));
+    if (cbs.length === 0) return;
+    const allChecked = cbs.every((cb) => cb.checked);
+    cbs.forEach((cb) => (cb.checked = !allChecked));
+    window.__toggleSingleDiscSelection();
+  };
+
+  window.__confirmApplyToDisciplines = (tplId) => {
+    const cbs = document.querySelectorAll(".rev-disc-checkbox:checked");
+    const selectedDiscIds = Array.from(cbs).map((cb) => cb.value);
+    const activeTpl = getRevisaoTemplateById(tplId) || getActiveRevisaoTemplate(S);
+
+    applyTemplateToDisciplines(tplId, selectedDiscIds);
+    closeModal();
+    toast(`Template "${escHtml(activeTpl.name)}" atribuído a ${selectedDiscIds.length} disciplina${selectedDiscIds.length === 1 ? "" : "s"}!`);
+    renderRevisao();
   };
 
   window.__saveRevisaoConfig = () => {
@@ -3416,6 +3935,16 @@ function registerGlobalHandlers() {
     window.addEventListener("focus", () => {
       if (modalTimer && modalTimer.running) {
         updateModalTimerDisplay();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      const menu = document.getElementById("rev-template-dropdown-menu");
+      const btn = document.getElementById("rev-template-menu-btn");
+      if (menu && menu.classList.contains("show")) {
+        if (btn && btn.contains(e.target)) return;
+        if (!menu.contains(e.target)) {
+          menu.classList.remove("show");
+        }
       }
     });
   }

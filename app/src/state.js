@@ -73,12 +73,61 @@ function createDefaultState() {
 
     // ── Configurações do Sistema de Revisão e Algoritmo FSRS ──
     revisaoConfig: {
-      slotMinutes: 40, // Tempo padrão configurável da sessão de revisão (min)
+      templates: [
+        {
+          id: "default",
+          name: "Template Padrão",
+          isDefault: true,
+          slotMinutes: 40,
+          requestRetention: 0.9,
+          maxInterval: 365,
+          fsrsWeights: [...DEFAULT_FSRS_WEIGHTS],
+          weights: {
+            urgency: 0.5,
+            difficulty: 0.3,
+            relevance: 0.2,
+          },
+          filterTemperatures: {
+            hot: 0.0,
+            warm: 0.1,
+            cold: 1.0,
+          },
+          optimizedAt: null,
+          optimizerStats: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        {
+          id: "tpl_teste",
+          name: "Template Teste",
+          isDefault: false,
+          slotMinutes: 40,
+          requestRetention: 0.9,
+          maxInterval: 365,
+          fsrsWeights: [...DEFAULT_FSRS_WEIGHTS],
+          weights: {
+            urgency: 0.5,
+            difficulty: 0.3,
+            relevance: 0.2,
+          },
+          filterTemperatures: {
+            hot: 0.0,
+            warm: 0.1,
+            cold: 1.0,
+          },
+          optimizedAt: null,
+          optimizerStats: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      activeTemplateId: "tpl_teste",
+      slotMinutes: 40, // Legado / compatibilidade
       maxSubjectsPerDay: 1, // 1 ou 2 assuntos
       allowExtend: true, // Possibilidade de estender para um 2º assunto
-      requestRetention: 0.9, // Retenção biológica alvo FSRS (ex: 0.90)
-      maxInterval: 365, // Teto máximo de espaçamento FSRS em dias (ex: 365)
-      fsrsWeights: [...DEFAULT_FSRS_WEIGHTS], // 21 parâmetros matemáticos FSRS
+      requestRetention: 0.9, // Legado / compatibilidade
+      maxInterval: 365, // Legado / compatibilidade
+      fsrsWeights: [...DEFAULT_FSRS_WEIGHTS], // Legado / compatibilidade
       fsrsEngine: "v6", // Motor FSRS ativo ('v6' | 'v5_legacy')
       selectedConcursoId: null, // Filtro de concurso para recomendação (null = automático/ativo)
       weights: {
@@ -314,7 +363,7 @@ function migrateToNewFormat(state) {
   return state;
 }
 
-function normalizeState(state) {
+export function normalizeState(state) {
   // Ensure all IDs are valid UUIDs and cross-references are maintained
   ensureValidUUIDs(state);
 
@@ -331,7 +380,7 @@ function normalizeState(state) {
     }
   }
 
-  // Ensure revisaoConfig exists with all defaults
+  // Ensure revisaoConfig and templates exist with all defaults
   if (!state.revisaoConfig) {
     state.revisaoConfig = { ...def.revisaoConfig };
   } else {
@@ -339,23 +388,169 @@ function normalizeState(state) {
       { ...def.revisaoConfig },
       state.revisaoConfig,
     );
-    if (!state.revisaoConfig.weights)
-      state.revisaoConfig.weights = { ...def.revisaoConfig.weights };
-    if (!state.revisaoConfig.filterTemperatures)
-      state.revisaoConfig.filterTemperatures = {
-        ...def.revisaoConfig.filterTemperatures,
-      };
-    if (typeof state.revisaoConfig.maxInterval !== "number" || state.revisaoConfig.maxInterval <= 0) {
-      state.revisaoConfig.maxInterval = 365;
-    }
-    if (!Array.isArray(state.revisaoConfig.fsrsWeights) || state.revisaoConfig.fsrsWeights.length !== 21) {
-      state.revisaoConfig.fsrsWeights = [...DEFAULT_FSRS_WEIGHTS];
-    }
-    if (!state.revisaoConfig.fsrsEngine) {
-      state.revisaoConfig.fsrsEngine = "v6";
-    }
-    setFSRSEngine(state.revisaoConfig.fsrsEngine);
   }
+
+  // Ensure templates array exists and contains both default and test templates
+  if (!Array.isArray(state.revisaoConfig.templates) || state.revisaoConfig.templates.length === 0) {
+    const templateTeste = {
+      id: "tpl_teste",
+      name: "Template Teste",
+      isDefault: false,
+      slotMinutes: Number(state.revisaoConfig.slotMinutes) || 40,
+      requestRetention: Number(state.revisaoConfig.requestRetention) || 0.9,
+      maxInterval: Number(state.revisaoConfig.maxInterval) || 365,
+      fsrsWeights:
+        Array.isArray(state.revisaoConfig.fsrsWeights) && state.revisaoConfig.fsrsWeights.length === 21
+          ? [...state.revisaoConfig.fsrsWeights]
+          : [...DEFAULT_FSRS_WEIGHTS],
+      weights: state.revisaoConfig.weights || { urgency: 0.5, difficulty: 0.3, relevance: 0.2 },
+      filterTemperatures: state.revisaoConfig.filterTemperatures || { hot: 0.0, warm: 0.1, cold: 1.0 },
+      optimizedAt: state.revisaoConfig.optimizedAt || null,
+      optimizerStats: state.revisaoConfig.optimizerStats || null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const defaultTemplate = {
+      id: "default",
+      name: "Template Padrão",
+      isDefault: true,
+      slotMinutes: 40,
+      requestRetention: 0.9,
+      maxInterval: 365,
+      fsrsWeights: [...DEFAULT_FSRS_WEIGHTS],
+      weights: { urgency: 0.5, difficulty: 0.3, relevance: 0.2 },
+      filterTemperatures: { hot: 0.0, warm: 0.1, cold: 1.0 },
+      optimizedAt: null,
+      optimizerStats: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    state.revisaoConfig.templates = [defaultTemplate, templateTeste];
+    state.revisaoConfig.activeTemplateId = "tpl_teste";
+
+    // Set initial disciplines to use "tpl_teste" so their current study flow continues
+    (state.concursos || []).forEach((c) => {
+      (c.disciplines || []).forEach((d) => {
+        if (!d.revisaoTemplateId || d.revisaoTemplateId === "default") {
+          d.revisaoTemplateId = "tpl_teste";
+        }
+      });
+    });
+  } else {
+    // Check if "Template Teste" (tpl_teste) already exists. If not, separate current custom settings into "Template Teste" and reset "default" to factory standards
+    const hasTplTeste = state.revisaoConfig.templates.some((t) => t.id === "tpl_teste");
+    if (!hasTplTeste) {
+      const currentTpl = state.revisaoConfig.templates.find((t) => t.id === "default") || state.revisaoConfig.templates[0];
+      const templateTeste = {
+        id: "tpl_teste",
+        name: "Template Teste",
+        isDefault: false,
+        slotMinutes: Number(currentTpl?.slotMinutes ?? state.revisaoConfig?.slotMinutes) || 40,
+        requestRetention: Number(currentTpl?.requestRetention ?? state.revisaoConfig?.requestRetention) || 0.9,
+        maxInterval: Number(currentTpl?.maxInterval ?? state.revisaoConfig?.maxInterval) || 365,
+        fsrsWeights:
+          Array.isArray(currentTpl?.fsrsWeights) && currentTpl.fsrsWeights.length === 21
+            ? [...currentTpl.fsrsWeights]
+            : (Array.isArray(state.revisaoConfig?.fsrsWeights) && state.revisaoConfig.fsrsWeights.length === 21
+                ? [...state.revisaoConfig.fsrsWeights]
+                : [...DEFAULT_FSRS_WEIGHTS]),
+        weights: currentTpl?.weights || state.revisaoConfig?.weights || { urgency: 0.5, difficulty: 0.3, relevance: 0.2 },
+        filterTemperatures: currentTpl?.filterTemperatures || state.revisaoConfig?.filterTemperatures || { hot: 0.0, warm: 0.1, cold: 1.0 },
+        optimizedAt: currentTpl?.optimizedAt || state.revisaoConfig?.optimizedAt || null,
+        optimizerStats: currentTpl?.optimizerStats || state.revisaoConfig?.optimizerStats || null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      // Reset "default" to pure factory defaults
+      const defaultTemplate = {
+        id: "default",
+        name: "Template Padrão",
+        isDefault: true,
+        slotMinutes: 40,
+        requestRetention: 0.9,
+        maxInterval: 365,
+        fsrsWeights: [...DEFAULT_FSRS_WEIGHTS],
+        weights: { urgency: 0.5, difficulty: 0.3, relevance: 0.2 },
+        filterTemperatures: { hot: 0.0, warm: 0.1, cold: 1.0 },
+        optimizedAt: null,
+        optimizerStats: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const others = state.revisaoConfig.templates.filter((t) => t.id !== "default");
+      state.revisaoConfig.templates = [defaultTemplate, templateTeste, ...others];
+      state.revisaoConfig.activeTemplateId = "tpl_teste";
+
+      // Assign existing disciplines that were on "default" to "tpl_teste" so their customized study flow continues
+      (state.concursos || []).forEach((c) => {
+        (c.disciplines || []).forEach((d) => {
+          if (!d.revisaoTemplateId || d.revisaoTemplateId === "default") {
+            d.revisaoTemplateId = "tpl_teste";
+          }
+        });
+      });
+    }
+
+    // Normalize each template structure (only id === "default" is protected default)
+    state.revisaoConfig.templates = state.revisaoConfig.templates.map((tpl, idx) => {
+      const isDefault = tpl.id === "default";
+      return {
+        id: tpl.id || (isDefault ? "default" : genId()),
+        name: tpl.name || (isDefault ? "Template Padrão" : `Template ${idx + 1}`),
+        isDefault: Boolean(isDefault),
+        slotMinutes: Number(tpl.slotMinutes) || 40,
+        requestRetention: Number(tpl.requestRetention) || 0.9,
+        maxInterval: Number(tpl.maxInterval) || 365,
+        fsrsWeights:
+          Array.isArray(tpl.fsrsWeights) && tpl.fsrsWeights.length === 21
+            ? [...tpl.fsrsWeights]
+            : [...DEFAULT_FSRS_WEIGHTS],
+        weights: tpl.weights || { urgency: 0.5, difficulty: 0.3, relevance: 0.2 },
+        filterTemperatures: tpl.filterTemperatures || { hot: 0.0, warm: 0.1, cold: 1.0 },
+        optimizedAt: tpl.optimizedAt || null,
+        optimizerStats: tpl.optimizerStats || null,
+        createdAt: tpl.createdAt || new Date().toISOString(),
+        updatedAt: tpl.updatedAt || new Date().toISOString(),
+      };
+    });
+  }
+
+  // Ensure activeTemplateId points to a valid template
+  if (
+    !state.revisaoConfig.activeTemplateId ||
+    !state.revisaoConfig.templates.some((t) => t.id === state.revisaoConfig.activeTemplateId)
+  ) {
+    const defTpl = state.revisaoConfig.templates.find((t) => t.isDefault) || state.revisaoConfig.templates[0];
+    state.revisaoConfig.activeTemplateId = defTpl.id;
+  }
+
+  // Synchronize legacy top-level revisaoConfig fields with active template
+  const activeTpl =
+    state.revisaoConfig.templates.find((t) => t.id === state.revisaoConfig.activeTemplateId) ||
+    state.revisaoConfig.templates[0];
+  state.revisaoConfig.requestRetention = activeTpl.requestRetention;
+  state.revisaoConfig.maxInterval = activeTpl.maxInterval;
+  state.revisaoConfig.fsrsWeights = [...activeTpl.fsrsWeights];
+  state.revisaoConfig.weights = { ...activeTpl.weights };
+  state.revisaoConfig.slotMinutes = activeTpl.slotMinutes;
+
+  if (!state.revisaoConfig.fsrsEngine) {
+    state.revisaoConfig.fsrsEngine = "v6";
+  }
+  setFSRSEngine(state.revisaoConfig.fsrsEngine);
+
+  // Normalize discipline.revisaoTemplateId
+  (state.concursos || []).forEach((c) => {
+    (c.disciplines || []).forEach((d) => {
+      if (!d.revisaoTemplateId) {
+        d.revisaoTemplateId = "default";
+      }
+    });
+  });
 
   if (!Array.isArray(state.studySessions)) {
     state.studySessions = [];
@@ -654,9 +849,10 @@ export function reconcileFSRSState(state) {
             // Se a sessão mais recente for mais nova que sub.fsrs.lastReview e não estiver no histórico
             if (sessionDate && (!sub.fsrs.lastReview || sessionDate > String(sub.fsrs.lastReview).split("T")[0])) {
               const rating = Number(latestSession.rating) || 3;
-              const reqRet = state.revisaoConfig?.requestRetention || 0.9;
-              const maxInterval = state.revisaoConfig?.maxInterval || 365;
-              const fsrsWeights = state.revisaoConfig?.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
+              const discTemplate = getTemplateForDiscipline(d, state);
+              const reqRet = discTemplate.requestRetention || 0.9;
+              const maxInterval = discTemplate.maxInterval || 365;
+              const fsrsWeights = discTemplate.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
 
               sub.fsrs = scheduleReview(
                 sub.fsrs,
@@ -815,6 +1011,248 @@ export function persist() {
   if (user) {
     debouncedSyncToCloud(user, S);
   }
+}
+
+// ══════════════════════════════════════════════
+// TEMPLATES DE CONFIGURAÇÃO DE REVISÃO E FSRS (PRESETS)
+// ══════════════════════════════════════════════
+
+export function getRevisaoTemplates() {
+  if (!Array.isArray(S.revisaoConfig?.templates) || S.revisaoConfig.templates.length === 0) {
+    const defTpl = {
+      id: "default",
+      name: "Template Padrão",
+      isDefault: true,
+      slotMinutes: 40,
+      requestRetention: 0.9,
+      maxInterval: 365,
+      fsrsWeights: [...DEFAULT_FSRS_WEIGHTS],
+      weights: { urgency: 0.5, difficulty: 0.3, relevance: 0.2 },
+      filterTemperatures: { hot: 0.0, warm: 0.1, cold: 1.0 },
+      optimizedAt: null,
+      optimizerStats: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (!S.revisaoConfig) S.revisaoConfig = {};
+    S.revisaoConfig.templates = [defTpl];
+    S.revisaoConfig.activeTemplateId = "default";
+  }
+  return S.revisaoConfig.templates;
+}
+
+export function getDefaultRevisaoTemplate() {
+  const templates = getRevisaoTemplates();
+  return templates.find((t) => t.isDefault) || templates[0];
+}
+
+export function getRevisaoTemplateById(templateId) {
+  if (!templateId) return getDefaultRevisaoTemplate();
+  const templates = getRevisaoTemplates();
+  return templates.find((t) => t.id === templateId) || getDefaultRevisaoTemplate();
+}
+
+export function getActiveRevisaoTemplate() {
+  const templates = getRevisaoTemplates();
+  const activeId = S.revisaoConfig?.activeTemplateId;
+  return templates.find((t) => t.id === activeId) || getDefaultRevisaoTemplate();
+}
+
+export function setActiveRevisaoTemplate(templateId) {
+  const tpl = getRevisaoTemplateById(templateId);
+  if (!S.revisaoConfig) S.revisaoConfig = {};
+  S.revisaoConfig.activeTemplateId = tpl.id;
+  // Sincroniza campos de compatibilidade legado
+  S.revisaoConfig.requestRetention = tpl.requestRetention;
+  S.revisaoConfig.maxInterval = tpl.maxInterval;
+  S.revisaoConfig.fsrsWeights = [...tpl.fsrsWeights];
+  S.revisaoConfig.weights = { ...tpl.weights };
+  S.revisaoConfig.slotMinutes = tpl.slotMinutes;
+  persist();
+  return tpl;
+}
+
+export function getTemplateForDiscipline(discOrId, state = S) {
+  if (!discOrId) return getDefaultRevisaoTemplate();
+  let disc = discOrId;
+  if (typeof discOrId === "string") {
+    for (const c of state.concursos || []) {
+      const found = (c.disciplines || []).find((d) => d.id === discOrId);
+      if (found) {
+        disc = found;
+        break;
+      }
+    }
+  }
+  const templateId = disc?.revisaoTemplateId || "default";
+  const templates = state.revisaoConfig?.templates || getRevisaoTemplates();
+  return (
+    templates.find((t) => t.id === templateId) ||
+    templates.find((t) => t.isDefault) ||
+    templates[0]
+  );
+}
+
+export function getTemplateForSubject(subjectOrId, state = S) {
+  if (!subjectOrId) return getDefaultRevisaoTemplate();
+  const subId = typeof subjectOrId === "string" ? subjectOrId : subjectOrId.id;
+  for (const c of state.concursos || []) {
+    for (const d of c.disciplines || []) {
+      if ((d.subjects || []).some((s) => s.id === subId)) {
+        return getTemplateForDiscipline(d, state);
+      }
+    }
+  }
+  return getDefaultRevisaoTemplate();
+}
+
+export function saveRevisaoTemplate(tplData) {
+  const templates = getRevisaoTemplates();
+  const now = new Date().toISOString();
+  const existingIdx = templates.findIndex((t) => t.id === tplData.id);
+
+  if (existingIdx >= 0) {
+    templates[existingIdx] = {
+      ...templates[existingIdx],
+      ...tplData,
+      updatedAt: now,
+    };
+  } else {
+    templates.push({
+      ...tplData,
+      id: tplData.id || genId(),
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  // Se salvamos o template ativo, sincroniza legado
+  if (tplData.id === S.revisaoConfig.activeTemplateId) {
+    S.revisaoConfig.requestRetention = tplData.requestRetention;
+    S.revisaoConfig.maxInterval = tplData.maxInterval;
+    S.revisaoConfig.fsrsWeights = [...tplData.fsrsWeights];
+    S.revisaoConfig.weights = { ...tplData.weights };
+    S.revisaoConfig.slotMinutes = tplData.slotMinutes;
+  }
+
+  persist();
+  return tplData;
+}
+
+export function cloneRevisaoTemplate(sourceTemplateId, newName) {
+  const source = getRevisaoTemplateById(sourceTemplateId);
+  const newTpl = {
+    ...source,
+    id: genId(),
+    name: newName || `${source.name} (Cópia)`,
+    isDefault: false,
+    fsrsWeights: [...source.fsrsWeights],
+    weights: { ...source.weights },
+    filterTemperatures: { ...(source.filterTemperatures || { hot: 0.0, warm: 0.1, cold: 1.0 }) },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  S.revisaoConfig.templates.push(newTpl);
+  S.revisaoConfig.activeTemplateId = newTpl.id;
+  persist();
+  return newTpl;
+}
+
+export function deleteRevisaoTemplate(templateId) {
+  const defaultTpl = getDefaultRevisaoTemplate();
+  if (templateId === defaultTpl.id) {
+    return { success: false, message: "O Template Padrão não pode ser excluído." };
+  }
+
+  // Reatribui todas as disciplinas que usavam este template para o padrão
+  let reassignedCount = 0;
+  (S.concursos || []).forEach((c) => {
+    (c.disciplines || []).forEach((d) => {
+      if (d.revisaoTemplateId === templateId) {
+        d.revisaoTemplateId = defaultTpl.id;
+        reassignedCount++;
+      }
+    });
+  });
+
+  // Remove template da lista
+  S.revisaoConfig.templates = S.revisaoConfig.templates.filter((t) => t.id !== templateId);
+
+  // Se o template ativo foi excluído, reverte para o padrão
+  if (S.revisaoConfig.activeTemplateId === templateId) {
+    setActiveRevisaoTemplate(defaultTpl.id);
+  }
+
+  persist();
+  return { success: true, reassignedCount };
+}
+
+export function applyTemplateToGrupoDisciplines(templateId, concursoId) {
+  const tpl = getRevisaoTemplateById(templateId);
+  const conc = (S.concursos || []).find((c) => c.id === concursoId);
+  if (!conc) return { success: false, message: "Grupo não encontrado" };
+
+  let count = 0;
+  (conc.disciplines || []).forEach((d) => {
+    d.revisaoTemplateId = tpl.id;
+    count++;
+  });
+
+  persist();
+  return { success: true, count, grupoName: conc.name };
+}
+
+export function applyTemplateToDisciplines(templateId, disciplineIds) {
+  const tpl = getRevisaoTemplateById(templateId);
+  const targetIdSet = new Set(disciplineIds);
+  let updatedCount = 0;
+
+  (S.concursos || []).forEach((c) => {
+    (c.disciplines || []).forEach((d) => {
+      if (targetIdSet.has(d.id)) {
+        d.revisaoTemplateId = tpl.id;
+        updatedCount++;
+      }
+    });
+  });
+
+  persist();
+  return { success: true, updatedCount };
+}
+
+export function setDisciplineTemplate(concursoId, disciplineId, templateId) {
+  const tpl = getRevisaoTemplateById(templateId);
+  const conc = (S.concursos || []).find((c) => c.id === concursoId);
+  if (!conc) return { success: false, message: "Grupo não encontrado" };
+  const disc = (conc.disciplines || []).find((d) => d.id === disciplineId);
+  if (!disc) return { success: false, message: "Disciplina não encontrada" };
+
+  disc.revisaoTemplateId = tpl.id;
+  persist();
+  return { success: true, discipline: disc, template: tpl };
+}
+
+export function getDisciplinesUsingTemplate(templateId) {
+  const result = [];
+  (S.concursos || []).forEach((c) => {
+    (c.disciplines || []).forEach((d) => {
+      const dTemplateId = d.revisaoTemplateId || "default";
+      if (dTemplateId === templateId) {
+        result.push({
+          id: d.id,
+          name: d.name,
+          grupoId: c.id,
+          grupoName: c.name,
+          color: d.color,
+          subjectsCount: (d.subjects || []).length,
+        });
+      }
+    });
+  });
+  return {
+    count: result.length,
+    disciplines: result,
+  };
 }
 
 // ══════════════════════════════════════════════
@@ -1734,6 +2172,8 @@ export function computeConcursoTemperatures(concursoId = null) {
   const reqRet = S.revisaoConfig?.requestRetention || 0.9;
 
   function enrichDisc(disc, label) {
+    const discTemplate = getTemplateForDiscipline(disc);
+    const reqRet = discTemplate.requestRetention || 0.9;
     const subjects = disc.subjects || [];
     const parentIds = new Set(subjects.map((s) => s.parentId).filter(Boolean));
     // Considera apenas assuntos agendáveis que foram explicitamente finalizados para métricas de revisão
@@ -2036,19 +2476,6 @@ export function computePapireiScores(
     tempPriorityMap.set(d.id, 200 + idx);
   });
 
-  const revisaoCfg = S.revisaoConfig || {};
-  const weights = revisaoCfg.weights || {
-    urgency: 0.5,
-    difficulty: 0.3,
-    relevance: 0.2,
-  };
-  const tempFilters = revisaoCfg.filterTemperatures || {
-    hot: 0.0,
-    warm: 0.1,
-    cold: 1.0,
-  };
-  const reqRet = revisaoCfg.requestRetention || 0.9;
-
   // Calculate total questions across all disciplines in the concurso for proportional weight
   let totalQuestions = 0;
   targetConc.disciplines.forEach((d) => {
@@ -2059,6 +2486,20 @@ export function computePapireiScores(
   const candidates = [];
 
   targetConc.disciplines.forEach((disc) => {
+    const discTemplate = getTemplateForDiscipline(disc);
+    const weights = discTemplate.weights || {
+      urgency: 0.5,
+      difficulty: 0.3,
+      relevance: 0.2,
+    };
+    const tempFilters = discTemplate.filterTemperatures || {
+      hot: 0.0,
+      warm: 0.1,
+      cold: 1.0,
+    };
+    const reqRet = discTemplate.requestRetention || 0.9;
+    const maxInterval = discTemplate.maxInterval || 365;
+
     const temp = tempMap.get(disc.id) || "cold";
     const Fi =
       tempFilters[temp] ?? (temp === "hot" ? 0.0 : temp === "warm" ? 0.1 : 1.0);
@@ -2203,7 +2644,6 @@ export function computePapireiScores(
         if (sub.fsrs?.lastReview) {
           const lastClean = String(sub.fsrs.lastReview).split("T")[0];
           if (!sub.fsrs.nextReview || sub.fsrs.nextReview <= lastClean) {
-            const maxInterval = S.revisaoConfig?.maxInterval || 365;
             const daysToAdd = Math.min(
               maxInterval,
               Math.max(1, Math.round(sub.fsrs.scheduledDays || sub.fsrs.stability || 1)),
@@ -2539,9 +2979,10 @@ export function recordSubjectReview(
   const subject = (disc.subjects || []).find((s) => s.id === subjectId);
   if (!subject) return { success: false, message: "Assunto não encontrado" };
 
-  const reqRet = S.revisaoConfig?.requestRetention || 0.9;
-  const maxInterval = S.revisaoConfig?.maxInterval || 365;
-  const fsrsWeights = S.revisaoConfig?.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
+  const discTemplate = getTemplateForDiscipline(disc);
+  const reqRet = discTemplate.requestRetention || 0.9;
+  const maxInterval = discTemplate.maxInterval || 365;
+  const fsrsWeights = discTemplate.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
 
   // Run FSRS scheduling
   subject.fsrs = scheduleReview(
@@ -2710,9 +3151,10 @@ export function recordManualStudySession(
 
   // Se a sessão manual for do tipo revisão e possuir avaliação de retenção, agenda no FSRS
   if (sessionData.sessionType === "review" && sessionData.rating) {
-    const reqRet = S.revisaoConfig?.requestRetention || 0.9;
-    const maxInterval = S.revisaoConfig?.maxInterval || 365;
-    const fsrsWeights = S.revisaoConfig?.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
+    const discTemplate = getTemplateForDiscipline(disc);
+    const reqRet = discTemplate.requestRetention || 0.9;
+    const maxInterval = discTemplate.maxInterval || 365;
+    const fsrsWeights = discTemplate.fsrsWeights || DEFAULT_FSRS_WEIGHTS;
 
     subject.fsrs = scheduleReview(
       subject.fsrs,

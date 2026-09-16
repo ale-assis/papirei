@@ -5473,6 +5473,209 @@ body.modal-open {
   z-index: 50;
 }
 
+/* ══════════════════════════════════════════════
+   FSRS PRESETS & TEMPLATES MANAGEMENT BAR (ANKI STYLE)
+   ══════════════════════════════════════════════ */
+.rev-template-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--surface, #1e2029);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  border-radius: var(--radius-xl, 16px);
+  padding: 16px 22px;
+  margin-bottom: 24px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  flex-wrap: wrap;
+}
+
+.rev-template-selector-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 280px;
+}
+
+.rev-template-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2, #94a3b8);
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rev-template-select {
+  flex: 1;
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-md, 8px);
+  color: var(--text, #f8fafc);
+  font-size: 14.5px;
+  font-weight: 600;
+  padding: 9px 36px 9px 14px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23d4943c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.12s var(--ease-smooth), background-color 0.12s var(--ease-smooth);
+}
+
+.rev-template-select:hover {
+  border-color: rgba(212, 148, 60, 0.5);
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.rev-template-select:focus {
+  border-color: var(--primary, #d4943c);
+  box-shadow: 0 0 0 2px rgba(212, 148, 60, 0.25);
+}
+
+.rev-template-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  flex-wrap: wrap;
+}
+
+.rev-template-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 280px;
+  background: #181a24;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-lg, 14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  padding: 6px;
+  z-index: 100;
+  display: none;
+}
+
+.rev-template-dropdown-menu.show {
+  display: block;
+}
+
+.rev-template-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm, 8px);
+  border: none;
+  background: transparent;
+  color: var(--text, #f8fafc);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease-smooth), color 0.12s var(--ease-smooth);
+}
+
+.rev-template-menu-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--primary-text, #d4943c);
+}
+
+.rev-template-menu-item.danger {
+  color: #fca5a5;
+}
+
+.rev-template-menu-item.danger:hover {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.rev-template-menu-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 6px 0;
+}
+
+/* ══════════════════════════════════════════════
+   DISCIPLINE HERO CARD TEMPLATE SELECTOR ROW
+   ══════════════════════════════════════════════ */
+.detail-hero-template-row {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.detail-hero-template-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 280px;
+  flex-wrap: wrap;
+}
+
+.detail-hero-template-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2, #94a3b8);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.detail-hero-template-select {
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text, #f8fafc);
+  border-radius: var(--radius-sm, 8px);
+  padding: 8px 34px 8px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+  min-width: 200px;
+  max-width: 320px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23d4943c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  transition: border-color 0.12s var(--ease-smooth), background-color 0.12s var(--ease-smooth), box-shadow 0.12s var(--ease-smooth);
+}
+
+.detail-hero-template-select:hover {
+  background-color: rgba(0, 0, 0, 0.5);
+  border-color: rgba(212, 148, 60, 0.45);
+}
+
+.detail-hero-template-select:focus {
+  border-color: var(--primary, #d4943c);
+  background-color: rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 2px rgba(212, 148, 60, 0.2);
+}
+
+.detail-hero-template-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.detail-hero-template-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 /* Inputs embutidos nas tabelas de histórico do Assunto */
 .table-inline-input {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);

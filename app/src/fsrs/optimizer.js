@@ -133,13 +133,17 @@ export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, las
  * Extrai o conjunto de dados de revisões a partir do estado global ou passado
  * Retorna sequências ordenadas por assunto para reprodução temporal exata.
  */
-export function extractTrainingDataset(state) {
+export function extractTrainingDataset(state, allowedSubjectIds = null) {
+  const allowedSet = allowedSubjectIds
+    ? (allowedSubjectIds instanceof Set ? allowedSubjectIds : new Set(allowedSubjectIds))
+    : null;
   const cards = [];
   const processedSubjectIds = new Set();
 
   (state?.concursos || []).forEach((c) => {
     (c.disciplines || []).forEach((d) => {
       (d.subjects || []).forEach((s) => {
+        if (allowedSet && !allowedSet.has(s.id)) return;
         processedSubjectIds.add(s.id);
         const history = Array.isArray(s.fsrs?.history) ? s.fsrs.history : [];
         if (history.length > 0) {
@@ -180,6 +184,7 @@ export function extractTrainingDataset(state) {
   sessions.forEach((sess) => {
     const r = Number(sess.rating);
     if (sess.assuntoId && r >= 1 && r <= 4) {
+      if (allowedSet && !allowedSet.has(sess.assuntoId)) return;
       if (!sessionsBySubject.has(sess.assuntoId)) {
         sessionsBySubject.set(sess.assuntoId, []);
       }

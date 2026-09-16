@@ -3,7 +3,7 @@
    ═══════════════════════════════════════════════ */
 
 import { supabase } from '../lib/supabaseClient.js';
-import { ensureValidUUIDs, cleanupUnfinishedSubjectsFromReviewQueue, reconcileFSRSState } from '../state.js';
+import { ensureValidUUIDs, cleanupUnfinishedSubjectsFromReviewQueue, reconcileFSRSState, normalizeState } from '../state.js';
 
 export async function loadStateFromCloud(userId) {
   if (!userId) return null;
@@ -211,6 +211,7 @@ export async function loadStateFromCloud(userId) {
         weight: dMeta.weight !== undefined && dMeta.weight !== null ? Number(dMeta.weight) : null,
         questionCount: dMeta.questionCount !== undefined && dMeta.questionCount !== null ? Number(dMeta.questionCount) : null,
         isEliminatory: Boolean(dMeta.isEliminatory),
+        revisaoTemplateId: dMeta.revisaoTemplateId || 'default',
         tags: Array.isArray(dMeta.tags) && dMeta.tags.length > 0 ? dMeta.tags : (Array.isArray(d.tags) ? d.tags : []),
         createdAt: d.created_at,
         subjects,
@@ -371,6 +372,7 @@ export async function syncStateToCloud(user, state) {
           weight: d.weight !== undefined ? d.weight : null,
           questionCount: d.questionCount !== undefined ? d.questionCount : null,
           isEliminatory: Boolean(d.isEliminatory),
+          revisaoTemplateId: d.revisaoTemplateId || 'default',
         };
 
         disciplinas.push({
@@ -733,6 +735,9 @@ export function applyCloudDataToState(cloudData, state) {
 
   // 7. Auto-cura e sincronização integral do estado FSRS pós-carregamento da nuvem
   reconcileFSRSState(state);
+
+  // 8. Normalização integral do estado e migração de templates (Template Teste + Template Padrão)
+  normalizeState(state);
 }
 
 /**

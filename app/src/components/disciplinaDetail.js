@@ -8,6 +8,9 @@ import {
   genId,
   getConcursoById,
   getDisciplineById,
+  getRevisaoTemplates,
+  getTemplateForDiscipline,
+  setActiveRevisaoTemplate,
 } from "../state.js";
 import { computeRetrievabilityToday } from "../fsrs.js";
 import { renderSidebar } from "./sidebar.js";
@@ -45,6 +48,9 @@ export function renderDisciplineDetail(concId, discId) {
   if (disc.questionsTimeMin == null) disc.questionsTimeMin = 90;
   if (!disc.tags) disc.tags = [];
   if (!disc.subjects) disc.subjects = [];
+
+  const allTemplates = getRevisaoTemplates();
+  const discTemplate = getTemplateForDiscipline(disc);
 
   const subjects = disc.subjects;
   const totalSubjects = subjects.length;
@@ -168,6 +174,42 @@ export function renderDisciplineDetail(concId, discId) {
           <div class="detail-hero-actions">
             <button class="btn btn-primary" onclick="window.__saveDisciplineAllParams()" style="padding:14px 32px;font-size:14.5px;font-weight:700;border-radius:var(--radius-pill);white-space:nowrap;">
               💾 Salvar Alterações
+            </button>
+          </div>
+        </div>
+
+        <!-- Template de Revisão (Região destacada no Hero Card) -->
+        <div class="detail-hero-template-row">
+          <div class="detail-hero-template-controls">
+            <span class="detail-hero-template-label">
+              <span>⚡ Template de Revisão:</span>
+            </span>
+            <select class="detail-hero-template-select" id="disc-param-template" onchange="window.__updateDiscTemplatePreview(this.value); window.__saveDisciplineTemplateDirect(this.value)">
+              ${allTemplates
+                .map(
+                  (t) => `
+                <option value="${t.id}" ${t.id === (disc.revisaoTemplateId || "default") ? "selected" : ""}>
+                  ${escHtml(t.name)}${t.isDefault ? " [Padrão]" : ""}
+                </option>
+              `,
+                )
+                .join("")}
+            </select>
+            <div id="disc-template-preview-badge" class="detail-hero-template-pills">
+              <span class="pill pill-primary" style="font-size:11px;font-weight:700;">
+                🎯 ${Math.round((discTemplate.requestRetention || 0.9) * 100)}% Ret. Alvo
+              </span>
+              <span class="pill pill-pending" style="font-size:11px;font-weight:700;">
+                ⏳ Máx: ${discTemplate.maxInterval || 365} dias
+              </span>
+              <span class="pill pill-b1" style="font-size:11px;font-weight:700;">
+                ⏱️ ${discTemplate.slotMinutes || 40} min sessão
+              </span>
+            </div>
+          </div>
+          <div class="detail-hero-template-actions">
+            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__goToRevisaoTemplate(document.getElementById('disc-param-template')?.value || '${discTemplate.id}')" style="border:1px solid rgba(212,148,60,0.35);color:var(--primary-text);font-weight:700;padding:6px 14px;border-radius:var(--radius-pill);display:inline-flex;align-items:center;gap:6px;" title="Abrir configurações e calibração no Hórus">
+              <span>⚙️ Gerenciar Templates no Hórus →</span>
             </button>
           </div>
         </div>
@@ -563,10 +605,56 @@ function registerDisciplineDetailHandlers() {
       document.getElementById("disc-param-eliminatory")?.checked,
     );
 
+    const templateVal = document.getElementById("disc-param-template")?.value;
+    if (templateVal) {
+      disc.revisaoTemplateId = templateVal;
+    }
+
     persist();
     renderDisciplineDetail(currentContext.concId, currentContext.discId);
     renderSidebar();
     toast(`Configurações de "${disc.name}" salvas com sucesso!`);
+  };
+
+  window.__saveDisciplineTemplateDirect = (tplId) => {
+    const conc = getConcursoById(currentContext.concId);
+    if (!conc) return;
+    const disc = conc.disciplines?.find((d) => d.id === currentContext.discId);
+    if (!disc) return;
+    disc.revisaoTemplateId = tplId;
+    persist();
+    const tpl = getTemplateForDiscipline(disc);
+    toast(`Template "${tpl.name}" aplicado a "${disc.name}"!`);
+  };
+
+  window.__updateDiscTemplatePreview = (tplId) => {
+    const tpl = getTemplateForDiscipline({ revisaoTemplateId: tplId });
+    const badgeBox = document.getElementById("disc-template-preview-badge");
+    if (badgeBox && tpl) {
+      badgeBox.innerHTML = `
+        <span class="pill pill-primary" style="font-size:11px;font-weight:700;">
+          🎯 ${Math.round((tpl.requestRetention || 0.9) * 100)}% Retenção Alvo
+        </span>
+        <span class="pill pill-pending" style="font-size:11px;font-weight:700;">
+          ⏳ Máx: ${tpl.maxInterval || 365} dias
+        </span>
+        <span class="pill pill-b1" style="font-size:11px;font-weight:700;">
+          ⏱️ ${tpl.slotMinutes || 40} min sessão
+        </span>
+      `;
+    }
+  };
+
+  window.__goToRevisaoTemplate = (tplId) => {
+    if (tplId) {
+      setActiveRevisaoTemplate(tplId);
+    }
+    window.__nav("revisao");
+    setTimeout(() => {
+      if (typeof window.__openRevisaoConfig === "function") {
+        window.__openRevisaoConfig();
+      }
+    }, 50);
   };
 
   window.__discAddSubjectToCurrentDiscipline = () => {
