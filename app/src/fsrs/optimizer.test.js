@@ -37,6 +37,19 @@ async function runOptimizerTests() {
   assert.equal(c4.isReady, true);
   assert.equal(c4.lambda, 0.001);
 
+  // 1.5 Amostra no limiar exato (30 revisões, 4 pares de predição - caso real do usuário)
+  const cUser = getConfidenceLevel(30, 4);
+  assert.equal(cUser.level, "moderate");
+  assert.equal(cUser.isReady, true);
+  assert.equal(cUser.remaining, 0);
+  assert.equal(cUser.lambda, 0.05);
+
+  // 1.6 Amostra com 30 revisões mas 0 repetições de assunto
+  const cNoPairs = getConfidenceLevel(30, 0);
+  assert.equal(cNoPairs.level, "insufficient");
+  assert.equal(cNoPairs.isReady, false);
+  assert.equal(cNoPairs.label, "Aguardando 2ª Revisão");
+
   console.log("✓ Teste 1: Todos os níveis de confiança avaliados com precisão estatística.");
 
   // ───────────────────────────────────────────────

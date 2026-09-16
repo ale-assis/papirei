@@ -2018,11 +2018,12 @@ function buildFSRSSettingsScreen() {
     });
   });
 
-  const dataset = extractTrainingDataset(S, subjectIds.size > 0 ? subjectIds : null);
+  const dataset = extractTrainingDataset(S, subjectIds);
   const recalibrationStatus = getMonthlyRecalibrationStatus(
     activeTpl.optimizedAt,
     dataset.totalReviews,
     activeTpl.optimizerStats?.reviewsAtCalibration || 0,
+    dataset.predictionPairs,
   );
 
   return `
@@ -2462,9 +2463,8 @@ function openHorusOptimizerModal() {
   const activeTpl = getActiveRevisaoTemplate(S);
   const { count: discCount, disciplines: discsUsing } = getDisciplinesUsingTemplate(activeTpl.id);
 
-  let allowedSubjectIds = null;
+  let allowedSubjectIds = new Set();
   if (discsUsing.length > 0) {
-    allowedSubjectIds = new Set();
     discsUsing.forEach((d) => {
       // Find full discipline in state to get subject ids
       let discObj = null;
@@ -2492,6 +2492,7 @@ function openHorusOptimizerModal() {
     activeTpl.optimizedAt,
     dataset.totalReviews,
     activeTpl.optimizerStats?.reviewsAtCalibration || 0,
+    dataset.predictionPairs,
   );
 
   const confidenceBadgeClass = {
@@ -2624,7 +2625,7 @@ function openHorusOptimizerModal() {
           </button>
         ` : `
           <button type="button" class="btn btn-sm btn-ghost" disabled style="opacity:0.5;cursor:not-allowed;">
-            Amostra Insuficiente (${dataset.totalReviews}/30)
+            ${dataset.totalReviews < 30 ? `Amostra Insuficiente (${dataset.totalReviews}/30)` : 'Aguardando 2ª Revisão'}
           </button>
         `}
       </div>
@@ -2981,10 +2982,10 @@ function registerGlobalHandlers() {
 
     saveRevisaoTemplate(updatedTpl);
     persist();
-    toast(`Configurações salvas no template "${escHtml(updatedTpl.name)}"!`);
-    viewMode = "main";
+    toast(`Configurações do template "${escHtml(updatedTpl.name)}" salvas com sucesso!`);
+    const currentScrollY = window.scrollY;
     renderRevisao();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: currentScrollY, behavior: "instant" });
   };
 
   window.__resetFSRSSettings = () => {

@@ -13,20 +13,35 @@ import { DEFAULT_FSRS_WEIGHTS } from "./constants.js";
  * e determina o fator de regularização bayesiana (L2 lambda).
  */
 export function getConfidenceLevel(totalReviews = 0, predictionPairs = 0) {
-  if (totalReviews < 30 || predictionPairs < 15) {
+  if (totalReviews < 30) {
+    const remaining = Math.max(0, 30 - totalReviews);
     return {
       level: "insufficient",
       label: "Amostra Insuficiente",
       minRequired: 30,
       current: totalReviews,
-      remaining: Math.max(0, 30 - totalReviews),
+      remaining,
       isReady: false,
       lambda: 0.05,
-      description: "São necessárias ao menos 30 revisões para calibrar seus parâmetros com segurança estatística.",
+      description: `São necessárias ao menos 30 revisões para calibrar seus parâmetros com segurança estatística (faltam ${remaining}).`,
+    };
+  }
+
+  if (predictionPairs < 1) {
+    return {
+      level: "insufficient",
+      label: "Aguardando 2ª Revisão",
+      minRequired: 30,
+      current: totalReviews,
+      remaining: 0,
+      isReady: false,
+      lambda: 0.05,
+      description: "É necessário ao menos 1 par de revisões no mesmo assunto para que o modelo consiga avaliar o decaimento da memória com o tempo decorrido.",
     };
   }
 
   if (totalReviews < 100) {
+    const lambda = predictionPairs < 10 ? 0.05 : 0.02;
     return {
       level: "moderate",
       label: "Confiança Moderada",
@@ -34,8 +49,8 @@ export function getConfidenceLevel(totalReviews = 0, predictionPairs = 0) {
       current: totalReviews,
       remaining: 0,
       isReady: true,
-      lambda: 0.02,
-      description: "Amostra preliminar suficiente para ajustar o decaimento geral da memória e estabilidades iniciais com forte ancoragem de segurança.",
+      lambda,
+      description: "Amostra preliminar suficiente para ajustar o decaimento geral da memória e estabilidades iniciais com forte ancoragem de segurança bayesiana.",
     };
   }
 
@@ -67,7 +82,7 @@ export function getConfidenceLevel(totalReviews = 0, predictionPairs = 0) {
 /**
  * Avalia o estado do Ciclo Mensal de Recalibração do concurseiro.
  */
-export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, lastOptimizedReviewsCount = 0) {
+export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, lastOptimizedReviewsCount = 0, predictionPairs = null) {
   if (totalReviews < 30) {
     const remaining = Math.max(0, 30 - totalReviews);
     return {
@@ -75,6 +90,19 @@ export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, las
       badgeClass: "pill-pending",
       badgeText: `Base inicial (${totalReviews}/30)`,
       label: `Base inicial em construção (${totalReviews}/30 revisões · Faltam ${remaining})`,
+      isDue: false,
+      daysSince: null,
+      reviewsSince: 0,
+      daysRemaining: 0,
+    };
+  }
+
+  if (predictionPairs !== null && predictionPairs < 1) {
+    return {
+      status: "awaiting_pairs",
+      badgeClass: "pill-pending",
+      badgeText: "Aguardando 2ª revisão",
+      label: "Aguardando repetição de assunto para cálculo de retrievability",
       isDue: false,
       daysSince: null,
       reviewsSince: 0,
