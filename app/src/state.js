@@ -18,6 +18,7 @@ import {
   optimizeParameters,
   getConfidenceLevel,
   getMonthlyRecalibrationStatus,
+  formatCalibrationDate,
 } from "./fsrs.js";
 import { getCurrentUser } from "./services/authService.js";
 import { debouncedSyncToCloud, syncStateToCloud, deleteStudySessionFromCloud, updateStudySessionInCloud } from "./services/cloudStorageService.js";
@@ -35,6 +36,7 @@ export {
   optimizeParameters,
   getConfidenceLevel,
   getMonthlyRecalibrationStatus,
+  formatCalibrationDate,
 };
 
 const STORAGE_KEY = "papirei_v1";

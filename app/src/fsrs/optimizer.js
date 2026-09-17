@@ -80,9 +80,32 @@ export function getConfidenceLevel(totalReviews = 0, predictionPairs = 0) {
 }
 
 /**
- * Avalia o estado do Ciclo Mensal de Recalibração do concurseiro.
+ * Formata a data ISO de calibração para exibição amigável em pt-BR (DD/MM/AAAA às HH:mm).
+ */
+export function formatCalibrationDate(isoDateStr) {
+  if (!isoDateStr) return null;
+  try {
+    const d = new Date(isoDateStr);
+    if (isNaN(d.getTime())) return null;
+    const dia = String(d.getDate()).padStart(2, "0");
+    const mes = String(d.getMonth() + 1).padStart(2, "0");
+    const ano = d.getFullYear();
+    const horas = String(d.getHours()).padStart(2, "0");
+    const minutos = String(d.getMinutes()).padStart(2, "0");
+    return `${dia}/${mes}/${ano} às ${horas}:${minutos}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Avalia o estado do Ciclo Mensal e Volumétrico de Recalibração do concurseiro.
+ * Avalia o duplo gatilho inteligente: temporal (30 dias) e volumétrico (+20 revisões).
  */
 export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, lastOptimizedReviewsCount = 0, predictionPairs = null) {
+  const formattedOptimizedAt = formatCalibrationDate(optimizedAt);
+  const reviewsAtCalibration = Number(lastOptimizedReviewsCount) || 0;
+
   if (totalReviews < 30) {
     const remaining = Math.max(0, 30 - totalReviews);
     return {
@@ -92,8 +115,15 @@ export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, las
       label: `Base inicial em construção (${totalReviews}/30 revisões · Faltam ${remaining})`,
       isDue: false,
       daysSince: null,
-      reviewsSince: 0,
       daysRemaining: 0,
+      daysTarget: 30,
+      reviewsSince: 0,
+      reviewsRemaining: 20,
+      reviewsTarget: 20,
+      reviewsAtCalibration: 0,
+      optimizedAt: null,
+      formattedOptimizedAt: null,
+      triggerReason: null,
     };
   }
 
@@ -105,8 +135,15 @@ export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, las
       label: "Aguardando repetição de assunto para cálculo de retrievability",
       isDue: false,
       daysSince: null,
-      reviewsSince: 0,
       daysRemaining: 0,
+      daysTarget: 30,
+      reviewsSince: 0,
+      reviewsRemaining: 20,
+      reviewsTarget: 20,
+      reviewsAtCalibration: 0,
+      optimizedAt: null,
+      formattedOptimizedAt: null,
+      triggerReason: null,
     };
   }
 
@@ -118,8 +155,15 @@ export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, las
       label: `Pronto para a 1ª calibração pessoal (${totalReviews} revisões concluídas)`,
       isDue: true,
       daysSince: null,
-      reviewsSince: totalReviews,
       daysRemaining: 0,
+      daysTarget: 30,
+      reviewsSince: totalReviews,
+      reviewsRemaining: 0,
+      reviewsTarget: 20,
+      reviewsAtCalibration: 0,
+      optimizedAt: null,
+      formattedOptimizedAt: null,
+      triggerReason: null,
     };
   }
 
@@ -127,21 +171,50 @@ export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, las
   const now = new Date();
   const diffMs = Math.max(0, now.getTime() - optDate.getTime());
   const daysSince = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  const reviewsSince = Math.max(0, totalReviews - (Number(lastOptimizedReviewsCount) || 0));
+  const reviewsSince = Math.max(0, totalReviews - reviewsAtCalibration);
 
   const daysRemaining = Math.max(0, 30 - daysSince);
-  const isDue = daysSince >= 30 || reviewsSince >= 20;
+  const reviewsRemaining = Math.max(0, 20 - reviewsSince);
+
+  const isTemporalDue = daysSince >= 30;
+  const isVolumetricDue = reviewsSince >= 20;
+  const isDue = isTemporalDue || isVolumetricDue;
+
+  let triggerReason = null;
+  if (isTemporalDue && isVolumetricDue) {
+    triggerReason = "both";
+  } else if (isTemporalDue) {
+    triggerReason = "temporal";
+  } else if (isVolumetricDue) {
+    triggerReason = "volumetric";
+  }
 
   if (isDue) {
+    let reasonText = "";
+    if (triggerReason === "both") {
+      reasonText = `gatilhos temporal e volumétrico atingidos: ${daysSince} dias e +${reviewsSince} revisões`;
+    } else if (triggerReason === "temporal") {
+      reasonText = `gatilho temporal de 30 dias atingido (${daysSince} dias decorridos · +${reviewsSince} revisões)`;
+    } else {
+      reasonText = `gatilho volumétrico atingido (+${reviewsSince} revisões em ${daysSince} dias)`;
+    }
+
     return {
       status: "recommended",
       badgeClass: "pill-primary",
       badgeText: "Recalibração recomendada",
-      label: `Recalibração mensal recomendada (último ajuste há ${daysSince} dias · +${reviewsSince} novas revisões)`,
+      label: `Recalibração recomendada (${reasonText})`,
       isDue: true,
       daysSince,
-      reviewsSince,
       daysRemaining: 0,
+      daysTarget: 30,
+      reviewsSince,
+      reviewsRemaining: 0,
+      reviewsTarget: 20,
+      reviewsAtCalibration,
+      optimizedAt,
+      formattedOptimizedAt,
+      triggerReason,
     };
   }
 
@@ -149,11 +222,18 @@ export function getMonthlyRecalibrationStatus(optimizedAt, totalReviews = 0, las
     status: "up_to_date",
     badgeClass: "pill-done",
     badgeText: "Agendador em dia",
-    label: `Agendador calibrado e estável (ajustado há ${daysSince} dias · próxima calibração em ~${daysRemaining} dias)`,
+    label: `Agendador calibrado e estável (ajustado há ${daysSince} dias · faltam ~${daysRemaining} dias ou +${reviewsRemaining} revisões)`,
     isDue: false,
     daysSince,
-    reviewsSince,
     daysRemaining,
+    daysTarget: 30,
+    reviewsSince,
+    reviewsRemaining,
+    reviewsTarget: 20,
+    reviewsAtCalibration,
+    optimizedAt,
+    formattedOptimizedAt,
+    triggerReason: null,
   };
 }
 

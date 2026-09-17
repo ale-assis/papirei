@@ -29,6 +29,7 @@ import {
   optimizeParameters,
   getConfidenceLevel,
   getMonthlyRecalibrationStatus,
+  formatCalibrationDate,
   getRevisaoTemplates,
   getDefaultRevisaoTemplate,
   getRevisaoTemplateById,
@@ -2168,21 +2169,80 @@ function buildFSRSSettingsScreen() {
         </div>
         <textarea id="fsrs-cfg-weights" class="rev-settings-mono-box" rows="3" spellcheck="false"
           oninput="window.__validateFSRSWeights(this.value)">${JSON.stringify(fsrsWeights)}</textarea>
-        <div class="flex items-center justify-between mt12 gap10 flex-wrap">
-          <div id="fsrs-weights-status" class="fs12 fw600" style="color:var(--text-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="pill ${recalibrationStatus.badgeClass}" style="font-size:10.5px;font-weight:700;">${recalibrationStatus.badgeText}</span>
-            <span>${recalibrationStatus.label}</span>
+
+        <!-- PAINEL DE TELEMETRIA: ÚLTIMA CALIBRAÇÃO & DUPLO GATILHO -->
+        <div class="rev-calibration-meta-panel" style="margin-top:14px;padding:14px 16px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.07);border-radius:var(--radius-lg);">
+          <!-- Topo do Painel: Data do Último Ajuste e Status -->
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,0.05);">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="fs12 text-3">Última Calibração:</span>
+              <strong class="fs12 font-mono text-1">${recalibrationStatus.formattedOptimizedAt ? recalibrationStatus.formattedOptimizedAt : 'Nunca realizada'}</strong>
+              ${recalibrationStatus.daysSince !== null ? `<span class="fs11 text-3">(há ${recalibrationStatus.daysSince} dia${recalibrationStatus.daysSince === 1 ? '' : 's'} · base de ${recalibrationStatus.reviewsAtCalibration} revisões)</span>` : `<span class="fs11 text-3">(utilizando coeficientes padrão)</span>`}
+            </div>
+            <span class="pill ${recalibrationStatus.badgeClass}" style="font-size:11px;font-weight:700;">
+              ${recalibrationStatus.badgeText}
+            </span>
           </div>
-          <div class="flex items-center gap8 flex-wrap">
-            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetFSRSWeights()" style="border:1px solid var(--border);">
-              Restaurar Padrões FSRS
-            </button>
-            <button type="button" class="btn btn-xs btn-ghost" onclick="window.__downloadRevlogCSV()" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border:1px solid rgba(16,185,129,0.3);font-weight:600;">
-              Download revlog.csv
-            </button>
-            <button type="button" class="btn btn-xs btn-primary" onclick="window.__openHorusOptimizerModal()" style="font-weight:700;display:inline-flex;align-items:center;gap:6px;">
-              ${icon('optimizer', { size: 14 })} Otimizar Pesos com Hórus
-            </button>
+
+          <!-- Duplo Gatilho de Recalibração (Temporal vs Volumétrico) -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:12px;">
+            <!-- Gatilho Temporal -->
+            <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.05);border-radius:var(--radius-sm);padding:10px 12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+                <span class="fs11 fw700 text-2">Gatilho Temporal (Sazonal)</span>
+                <span class="fs11 font-mono fw700 ${recalibrationStatus.daysSince !== null && recalibrationStatus.daysSince >= 30 ? 'text-primary' : 'text-1'}">
+                  ${recalibrationStatus.daysSince !== null ? `${recalibrationStatus.daysSince}/30 dias` : '--/30 dias'}
+                </span>
+              </div>
+              <div style="width:100%;height:4px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;margin-bottom:6px;">
+                <div style="width:${Math.min(100, Math.round(((recalibrationStatus.daysSince || 0) / 30) * 100))}%;height:100%;background:var(--primary);border-radius:99px;"></div>
+              </div>
+              <div class="fs11 text-3" style="line-height:1.35;">
+                ${recalibrationStatus.daysSince !== null
+                  ? (recalibrationStatus.daysSince >= 30
+                      ? 'Ciclo mensal de 30 dias atingido. Recalibração recomendada para ritmo contínuo.'
+                      : `Restam ~${recalibrationStatus.daysRemaining} dias para o ciclo de 30 dias (ritmo regular de estudo).`)
+                  : 'Aguardando a 1ª calibração do template.'}
+              </div>
+            </div>
+
+            <!-- Gatilho Volumétrico -->
+            <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.05);border-radius:var(--radius-sm);padding:10px 12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+                <span class="fs11 fw700 text-2">Gatilho Volumétrico (Ritmo)</span>
+                <span class="fs11 font-mono fw700 ${recalibrationStatus.reviewsSince >= 20 ? 'text-primary' : 'text-1'}">
+                  ${recalibrationStatus.daysSince !== null ? `+${recalibrationStatus.reviewsSince}/20 revisões` : `${dataset.totalReviews}/30 mín.`}
+                </span>
+              </div>
+              <div style="width:100%;height:4px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;margin-bottom:6px;">
+                <div style="width:${Math.min(100, Math.round(((recalibrationStatus.reviewsSince || 0) / 20) * 100))}%;height:100%;background:#10b981;border-radius:99px;"></div>
+              </div>
+              <div class="fs11 text-3" style="line-height:1.35;">
+                ${recalibrationStatus.daysSince !== null
+                  ? (recalibrationStatus.reviewsSince >= 20
+                      ? '+20 revisões acumuladas em curto período. Pronto para recalibrar sem esperar 30 dias!'
+                      : `Mais +${recalibrationStatus.reviewsRemaining} revisões sugerem recalibração antecipada (estudo intensivo).`)
+                  : 'Necessárias 30 revisões para a 1ª calibração pessoal.'}
+              </div>
+            </div>
+          </div>
+
+          <!-- Rodapé com explicação e ações -->
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.04);">
+            <div class="fs11 text-3" style="flex:1;min-width:240px;line-height:1.4;">
+              O Hórus sugere recalibrar quando qualquer um dos gatilhos for atingido (a cada 30 dias ou +20 revisões). Você também tem total autonomia para recalibrar a qualquer momento.
+            </div>
+            <div class="flex items-center gap8 flex-wrap">
+              <button type="button" class="btn btn-xs btn-ghost" onclick="window.__resetFSRSWeights()" style="border:1px solid var(--border);">
+                Restaurar Padrões FSRS
+              </button>
+              <button type="button" class="btn btn-xs btn-ghost" onclick="window.__downloadRevlogCSV()" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border:1px solid rgba(16,185,129,0.3);font-weight:600;">
+                Download revlog.csv
+              </button>
+              <button type="button" class="btn btn-xs btn-primary" onclick="window.__openHorusOptimizerModal()" style="font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+                ${icon('optimizer', { size: 14 })} Otimizar Pesos com Hórus
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -2559,6 +2619,57 @@ function openHorusOptimizerModal() {
         </div>
       </div>
 
+      <!-- Telemetria de Recalibração: Registro Anterior & Duplo Gatilho -->
+      <div class="horus-info-card" style="margin-bottom:14px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:var(--radius-lg);padding:12px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.05);">
+          <div style="font-size:12px;color:var(--text-2);">
+            Última Calibração: <strong style="color:var(--text);font-family:var(--mono);">${recalibrationStatus.formattedOptimizedAt || 'Nunca realizada'}</strong>
+            ${recalibrationStatus.daysSince !== null ? `<span style="color:var(--text-3);font-size:11px;">(há ${recalibrationStatus.daysSince} dia${recalibrationStatus.daysSince === 1 ? '' : 's'} · base de ${recalibrationStatus.reviewsAtCalibration} revisões)</span>` : '<span style="color:var(--text-3);font-size:11px;">(utilizando coeficientes padrão)</span>'}
+          </div>
+          <span class="pill ${recalibrationStatus.badgeClass}" style="font-size:10.5px;font-weight:700;">
+            ${recalibrationStatus.badgeText}
+          </span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:10px;">
+          <!-- Gatilho Temporal -->
+          <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.04);border-radius:var(--radius-sm);padding:8px 10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:4px;">
+              <span style="font-weight:700;color:var(--text-2);">Gatilho Temporal (Sazonal)</span>
+              <span style="font-family:var(--mono);font-weight:700;color:${recalibrationStatus.daysSince !== null && recalibrationStatus.daysSince >= 30 ? 'var(--primary)' : 'var(--text)'};">
+                ${recalibrationStatus.daysSince !== null ? `${recalibrationStatus.daysSince}/30 dias` : '--/30 dias'}
+              </span>
+            </div>
+            <div style="width:100%;height:4px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;margin-bottom:4px;">
+              <div style="width:${Math.min(100, Math.round(((recalibrationStatus.daysSince || 0) / 30) * 100))}%;height:100%;background:var(--primary);border-radius:99px;"></div>
+            </div>
+            <div style="font-size:10.5px;color:var(--text-3);line-height:1.3;">
+              ${recalibrationStatus.daysSince !== null
+                ? (recalibrationStatus.daysSince >= 30 ? 'Ciclo mensal de 30 dias alcançado (ritmo regular).' : `Restam ~${recalibrationStatus.daysRemaining} dias para o ciclo sazonal.`)
+                : 'Aguardando 1ª calibração do template.'}
+            </div>
+          </div>
+
+          <!-- Gatilho Volumétrico -->
+          <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.04);border-radius:var(--radius-sm);padding:8px 10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:4px;">
+              <span style="font-weight:700;color:var(--text-2);">Gatilho Volumétrico (Ritmo)</span>
+              <span style="font-family:var(--mono);font-weight:700;color:${recalibrationStatus.reviewsSince >= 20 ? '#10b981' : 'var(--text)'};">
+                ${recalibrationStatus.daysSince !== null ? `+${recalibrationStatus.reviewsSince}/20 revs` : `${dataset.totalReviews}/30 mín.`}
+              </span>
+            </div>
+            <div style="width:100%;height:4px;background:rgba(255,255,255,0.06);border-radius:99px;overflow:hidden;margin-bottom:4px;">
+              <div style="width:${Math.min(100, Math.round(((recalibrationStatus.reviewsSince || 0) / 20) * 100))}%;height:100%;background:#10b981;border-radius:99px;"></div>
+            </div>
+            <div style="font-size:10.5px;color:var(--text-3);line-height:1.3;">
+              ${recalibrationStatus.daysSince !== null
+                ? (recalibrationStatus.reviewsSince >= 20 ? '+20 novas revisões! Recalibração antecipada liberada.' : `Mais +${recalibrationStatus.reviewsRemaining} revisões antecipam o ciclo (estudo intensivo).`)
+                : 'Requer base mínima de 30 revisões.'}
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Barra de Progresso para Amostra Mínima (se insuficiente) -->
       ${!isReady ? `
         <div class="horus-info-card">
@@ -2575,8 +2686,8 @@ function openHorusOptimizerModal() {
       <!-- Explanatory Notice -->
       <div class="horus-notice-box">
         ${isReady
-          ? `<strong>${confidence.label}:</strong> ${confidence.description} O algoritmo minimiza a entropia cruzada binária (Log-Loss) através do otimizador Adam, aplicando ancoragem bayesiana (λ=${confidence.lambda}) aos pesos padrão FSRS v6 para evitar overfitting em editais de concurso.`
-          : `<strong>Amostra Preliminar em Andamento:</strong> ${confidence.description} No formato do Papirei (fichas abrangentes por assunto), 30 revisões acumuladas garantem a significância estatística necessária para calcular o decaimento exponencial da memória sem risco de sobreajuste.`
+          ? `<strong>${confidence.label}:</strong> ${confidence.description} O Hórus monitora dois caminhos inteligentes de recalibração: o ciclo sazonal a cada 30 dias (recomendado para ritmo contínuo) ou o acúmulo de +20 revisões em curto período (ideal para ritmo acelerado). O algoritmo minimiza a entropia cruzada binária (Log-Loss) via Adam com ancoragem bayesiana (λ=${confidence.lambda}), e você tem total liberdade para calibrar quando desejar.`
+          : `<strong>Amostra Preliminar em Andamento:</strong> ${confidence.description} No formato do Papirei (fichas abrangentes por assunto com resolução de questões), 30 revisões acumuladas garantem a significância estatística necessária para calcular o decaimento exponencial da memória sem risco de sobreajuste.`
         }
       </div>
 

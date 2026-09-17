@@ -123,4 +123,6 @@ export {
   optimizeParameters,
   getConfidenceLevel,
   getMonthlyRecalibrationStatus,
+  formatCalibrationDate,
 } from "./fsrs/optimizer.js";
+

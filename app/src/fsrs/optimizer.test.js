@@ -53,41 +53,58 @@ async function runOptimizerTests() {
   console.log("✓ Teste 1: Todos os níveis de confiança avaliados com precisão estatística.");
 
   // ───────────────────────────────────────────────
-  // TESTE 2: CICLO MENSAL DE RECALIBRAÇÃO
+  // TESTE 2: CICLO MENSAL E VOLUMÉTRICO DE RECALIBRAÇÃO (DUPLO GATILHO)
   // ───────────────────────────────────────────────
-  console.log("\n--- TESTE 2: Ciclo Mensal de Recalibração ---");
+  console.log("\n--- TESTE 2: Ciclo Mensal e Volumétrico de Recalibração (Duplo Gatilho) ---");
   // 2.1 Menos de 30 revisões -> aguardando base inicial
   const m1 = getMonthlyRecalibrationStatus(null, 15, 0);
   assert.equal(m1.status, "awaiting_baseline");
   assert.equal(m1.isDue, false);
+  assert.equal(m1.daysTarget, 30);
+  assert.equal(m1.reviewsTarget, 20);
 
   // 2.2 Mais de 30 revisões mas nunca calibrado -> pronto para 1ª calibração
   const m2 = getMonthlyRecalibrationStatus(null, 35, 0);
   assert.equal(m2.status, "never_optimized");
   assert.equal(m2.isDue, true);
 
-  // 2.3 Calibrado há 10 dias com +5 revisões -> em dia
+  // 2.3 Calibrado há 10 dias com +5 revisões -> em dia (nenhum gatilho atingido)
   const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
   const m3 = getMonthlyRecalibrationStatus(tenDaysAgo, 40, 35);
   assert.equal(m3.status, "up_to_date");
   assert.equal(m3.isDue, false);
   assert.equal(m3.daysSince, 10);
+  assert.equal(m3.daysRemaining, 20);
   assert.equal(m3.reviewsSince, 5);
+  assert.equal(m3.reviewsRemaining, 15);
+  assert.equal(m3.triggerReason, null);
+  assert.ok(m3.formattedOptimizedAt !== null);
 
-  // 2.4 Calibrado há 35 dias -> recomendado por tempo decorrido
+  // 2.4 Calibrado há 35 dias com +5 revisões -> recomendado por gatilho temporal (30 dias)
   const thirtyFiveDaysAgo = new Date(Date.now() - 35 * 24 * 60 * 60 * 1000).toISOString();
   const m4 = getMonthlyRecalibrationStatus(thirtyFiveDaysAgo, 45, 40);
   assert.equal(m4.status, "recommended");
   assert.equal(m4.isDue, true);
+  assert.equal(m4.triggerReason, "temporal");
+  assert.equal(m4.daysRemaining, 0);
+  assert.equal(m4.reviewsSince, 5);
 
-  // 2.5 Calibrado há 12 dias mas com +25 novas revisões -> recomendado por acúmulo de dados
+  // 2.5 Calibrado há 12 dias mas com +25 novas revisões -> recomendado por gatilho volumétrico
   const twelveDaysAgo = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000).toISOString();
   const m5 = getMonthlyRecalibrationStatus(twelveDaysAgo, 70, 45);
   assert.equal(m5.status, "recommended");
   assert.equal(m5.isDue, true);
+  assert.equal(m5.triggerReason, "volumetric");
   assert.equal(m5.reviewsSince, 25);
+  assert.equal(m5.daysSince, 12);
 
-  console.log("✓ Teste 2: Todos os estados do ciclo mensal de recalibração aprovados.");
+  // 2.6 Calibrado há 35 dias e com +25 revisões -> ambos os gatilhos atingidos
+  const m6 = getMonthlyRecalibrationStatus(thirtyFiveDaysAgo, 70, 45);
+  assert.equal(m6.status, "recommended");
+  assert.equal(m6.isDue, true);
+  assert.equal(m6.triggerReason, "both");
+
+  console.log("✓ Teste 2: Todos os estados do ciclo de recalibração (duplo gatilho) aprovados.");
 
   // ───────────────────────────────────────────────
   // TESTE 3: EXTRAÇÃO E PROTEÇÃO DE AMOSTRA MÍNIMA (<30 REVISÕES)
