@@ -25,8 +25,13 @@ import { renderCiclo } from './components/ciclo.js';
 import { renderConfig } from './components/config.js';
 import { initModal } from './components/modal.js';
 import { initAuth, getCurrentUser, isGuestMode, onAuthChange } from './services/authService.js';
-import { showAuthModal } from './components/authModal.js';
-import { loadStateFromCloud, applyCloudDataToState } from './services/cloudStorageService.js';
+import {
+  loadStateFromCloud,
+  applyCloudDataToState,
+  isValidCloudPayload,
+  flushPendingSync,
+  syncStateToCloud,
+} from './services/cloudStorageService.js';
 
 // Global navigation contexts
 window.__currentGroupContext = { concId: null };
@@ -201,11 +206,24 @@ async function init() {
     if (user) {
       console.log('[Papirei] Usuário logado na nuvem:', user.email);
       const cloudData = await loadStateFromCloud(user.id);
-      if (cloudData) {
-        applyCloudDataToState(cloudData, S, { replaceAll: true });
-        saveState(S);
+      if (isValidCloudPayload(cloudData)) {
+        const localModTime = S._lastLocalModifiedAt ? new Date(S._lastLocalModifiedAt).getTime() : 0;
+        const serverModTime = cloudData.lastServerUpdatedAt ? new Date(cloudData.lastServerUpdatedAt).getTime() : 0;
+
+        // Timestamp Guard: Se o estado local foi modificado offline mais recentemente que o servidor
+        // (localModTime só é > 0 quando o usuário efetivamente registrou um estudo ou alteração local nesta máquina)
+        if (localModTime > 0 && serverModTime > 0 && localModTime > serverModTime && ((S.studySessions && S.studySessions.length > 0) || (S.concursos && S.concursos.length > 0))) {
+          console.log('[Papirei] Estado local possui modificações offline mais recentes que a nuvem. Enviando progresso local...');
+          await syncStateToCloud(user, S);
+        } else {
+          // A nuvem é mais recente ou igual (ou local é cache inicial sem alterações): aplica os dados atualizados da nuvem
+          applyCloudDataToState(cloudData, S, { replaceAll: true });
+          saveState(S);
+        }
         initPages();
         navigate(getCurrentPage() || 'dashboard');
+      } else {
+        console.warn('[Papirei] Dados da nuvem ausentes ou inválidos. Cache local preservado.');
       }
     } else if (!isGuest) {
       // First visit or not logged in: show the Auth / Guest Modal
@@ -223,6 +241,29 @@ async function init() {
     const currentPage = activeNav?.getAttribute('data-page');
     if (currentPage === 'config') {
       renderConfig();
+    }
+  });
+
+  // Flush imediato no fechamento ou perda de visibilidade da aba (visibilitychange / pagehide)
+  const handleUnloadOrHide = () => {
+    const user = getCurrentUser();
+    if (user) {
+      flushPendingSync(user, S);
+    }
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      handleUnloadOrHide();
+    }
+  });
+  window.addEventListener('pagehide', handleUnloadOrHide);
+
+  // Auto-retry e reconciliação automática ao restabelecer sinal de internet
+  window.addEventListener('online', () => {
+    const user = getCurrentUser();
+    if (user) {
+      console.log('[Papirei] Conexão restabelecida. Sincronizando com a nuvem...');
+      syncStateToCloud(user, S);
     }
   });
 }

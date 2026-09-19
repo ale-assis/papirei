@@ -3,7 +3,14 @@
    ═══════════════════════════════════════════════ */
 
 import { supabase } from '../lib/supabaseClient.js';
-import { ensureValidUUIDs, cleanupUnfinishedSubjectsFromReviewQueue, reconcileFSRSState, normalizeState } from '../state.js';
+import {
+  ensureValidUUIDs,
+  cleanupUnfinishedSubjectsFromReviewQueue,
+  reconcileFSRSState,
+  normalizeState,
+  getDirtyFSRSSubjects,
+  clearDirtyFSRSSubjects,
+} from '../state.js';
 
 export async function loadStateFromCloud(userId) {
   if (!userId) return null;
@@ -292,6 +299,21 @@ export async function loadStateFromCloud(userId) {
       completedAt: s.completed_at || s.created_at,
     }));
 
+    // Timestamp Guard: calcula o carimbo mais recente de atualização no servidor
+    let maxServerTime = 0;
+    const checkDate = (d) => {
+      if (!d) return;
+      const t = new Date(d).getTime();
+      if (!isNaN(t) && t > maxServerTime) maxServerTime = t;
+    };
+    (gruposData || []).forEach((g) => checkDate(g.updated_at || g.created_at));
+    (allDisciplinasData || []).forEach((d) => checkDate(d.created_at));
+    (studySessionsData || []).slice(0, 10).forEach((s) => checkDate(s.completed_at || s.created_at));
+    checkDate(cicloData?.updated_at);
+    checkDate(settingsData?.updated_at);
+
+    const lastServerUpdatedAt = maxServerTime > 0 ? new Date(maxServerTime).toISOString() : null;
+
     return {
       concursos,
       redacaoSessions,
@@ -299,6 +321,7 @@ export async function loadStateFromCloud(userId) {
       ciclosConfig: cicloData,
       userSettings: settingsData,
       userBackups: backupData,
+      lastServerUpdatedAt,
     };
   } catch (err) {
     console.error('[CloudStorage] Erro ao carregar dados do Supabase:', err);
@@ -306,7 +329,28 @@ export async function loadStateFromCloud(userId) {
   }
 }
 
+/**
+ * Sanity Check Leve: valida se o payload retornado da nuvem é estruturalmente válido
+ */
+export function isValidCloudPayload(cloudData) {
+  if (!cloudData || typeof cloudData !== 'object') return false;
+  if (!Array.isArray(cloudData.concursos)) return false;
+  return true;
+}
+
 let syncTimeout = null;
+let _isSyncing = false;
+let _hasPendingSync = false;
+
+export function flushPendingSync(user, state) {
+  if (syncTimeout) {
+    clearTimeout(syncTimeout);
+    syncTimeout = null;
+  }
+  if (!user || !user.id) return Promise.resolve({ success: false });
+  console.log('[CloudStorage] Flush imediato acionado (fechamento de aba/saída).');
+  return syncStateToCloud(user, state);
+}
 
 export function debouncedSyncToCloud(user, state, delayMs = 1500) {
   if (!user || !user.id) return;
@@ -322,6 +366,11 @@ export function debouncedSyncToCloud(user, state, delayMs = 1500) {
 
 export async function syncStateToCloud(user, state) {
   if (!user || !user.id) return { success: false, error: 'Usuário não autenticado' };
+  if (_isSyncing) {
+    _hasPendingSync = true;
+    return { success: false, pending: true };
+  }
+  _isSyncing = true;
   const userId = user.id;
 
   try {
@@ -347,7 +396,7 @@ export async function syncStateToCloud(user, state) {
       const currentGroupIds = grupos.map((g) => g.id);
       await supabase.from('grupos').delete().eq('user_id', userId).not('id', 'in', `(${currentGroupIds.join(',')})`);
     } else {
-      await supabase.from('grupos').delete().eq('user_id', userId);
+      console.warn('[Anti-Wipe] Sincronização de 0 grupos bloqueada para evitar exclusão em massa no Supabase.');
     }
 
     // 2. Disciplinas & Assuntos (apenas colunas existentes no schema)
@@ -443,7 +492,7 @@ export async function syncStateToCloud(user, state) {
       const currentDiscIds = disciplinas.map((d) => d.id);
       await supabase.from('disciplinas').delete().eq('user_id', userId).not('id', 'in', `(${currentDiscIds.join(',')})`);
     } else {
-      await supabase.from('disciplinas').delete().eq('user_id', userId);
+      console.warn('[Anti-Wipe] Sincronização de 0 disciplinas bloqueada para evitar exclusão em massa no Supabase.');
     }
 
     if (assuntos.length > 0) {
@@ -462,15 +511,28 @@ export async function syncStateToCloud(user, state) {
       const currentSubIds = assuntos.map((s) => s.id);
       await supabase.from('assuntos').delete().eq('user_id', userId).not('id', 'in', `(${currentSubIds.join(',')})`);
     } else {
-      await supabase.from('assuntos').delete().eq('user_id', userId);
+      console.warn('[Anti-Wipe] Sincronização de 0 assuntos bloqueada para evitar exclusão em massa no Supabase.');
     }
 
     if (fsrsStates.length > 0) {
-      const uniqueFsrsMap = new Map();
-      fsrsStates.forEach((st) => uniqueFsrsMap.set(st.assunto_id, st));
-      const uniqueFsrsList = Array.from(uniqueFsrsMap.values());
-      const { error: fErr } = await supabase.from('fsrs_states').upsert(uniqueFsrsList, { onConflict: 'assunto_id' });
-      if (fErr) console.warn('[CloudStorage] Aviso ao salvar fsrs_states:', fErr.message);
+      // Delta Tracking: se houver assuntos modificados na sessão, envia apenas os modificados
+      const dirtySet = getDirtyFSRSSubjects();
+      let statesToUpsert = fsrsStates;
+      if (dirtySet && dirtySet.size > 0) {
+        statesToUpsert = fsrsStates.filter((st) => dirtySet.has(st.assunto_id));
+      }
+
+      if (statesToUpsert.length > 0) {
+        const uniqueFsrsMap = new Map();
+        statesToUpsert.forEach((st) => uniqueFsrsMap.set(st.assunto_id, st));
+        const uniqueFsrsList = Array.from(uniqueFsrsMap.values());
+        const { error: fErr } = await supabase.from('fsrs_states').upsert(uniqueFsrsList, { onConflict: 'assunto_id' });
+        if (fErr) {
+          console.warn('[CloudStorage] Aviso ao salvar fsrs_states:', fErr.message);
+        } else {
+          clearDirtyFSRSSubjects();
+        }
+      }
     }
 
     // Limpa registros de fsrs_states no Supabase pertencentes a assuntos que NÃO estão finalizados
@@ -592,6 +654,7 @@ export async function syncStateToCloud(user, state) {
       if (sessErr) console.warn('[CloudStorage] Aviso ao salvar study_sessions:', sessErr.message);
     }
 
+    _hasPendingSync = false;
     console.log('[CloudStorage] Sincronização com Supabase concluída!');
     return {
       success: true,
@@ -605,8 +668,20 @@ export async function syncStateToCloud(user, state) {
       },
     };
   } catch (err) {
+    _hasPendingSync = true;
     console.error('[CloudStorage] Erro ao sincronizar estado com Supabase:', err);
+
+    // Auto-retry suave após 5 segundos se a internet cair
+    setTimeout(() => {
+      if (_hasPendingSync && typeof navigator !== 'undefined' && navigator.onLine) {
+        console.log('[CloudStorage] Tentativa automática de reconexão de sincronização...');
+        syncStateToCloud(user, state);
+      }
+    }, 5000);
+
     return { success: false, error: err.message };
+  } finally {
+    _isSyncing = false;
   }
 }
 
@@ -762,6 +837,11 @@ export function applyCloudDataToState(cloudData, state, options = {}) {
 
   // 8. Normalização integral do estado e migração de templates (Template Teste + Template Padrão)
   normalizeState(state);
+
+  // 9. Atualiza o carimbo local com a data oficial da nuvem
+  if (cloudData.lastServerUpdatedAt) {
+    state._lastLocalModifiedAt = cloudData.lastServerUpdatedAt;
+  }
 }
 
 /**

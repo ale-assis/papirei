@@ -42,6 +42,23 @@ export {
 const STORAGE_KEY = "papirei_v1";
 const OLD_STORAGE_KEY = "cronos_v1";
 
+export const STATE_VERSION = 1;
+
+// Dirty tracking para sincronização delta do FSRS
+const _dirtyFSRSSubjects = new Set();
+
+export function markSubjectFSRSDirty(subjectId) {
+  if (subjectId) _dirtyFSRSSubjects.add(subjectId);
+}
+
+export function getDirtyFSRSSubjects() {
+  return _dirtyFSRSSubjects;
+}
+
+export function clearDirtyFSRSSubjects() {
+  _dirtyFSRSSubjects.clear();
+}
+
 // Backup integration (lazy-loaded to avoid circular imports)
 let _notifyBackupChange = null;
 
@@ -51,6 +68,8 @@ export function setBackupNotifier(fn) {
 
 function createDefaultState() {
   return {
+    _stateVersion: STATE_VERSION,
+    _lastLocalModifiedAt: null,
     activeBlock: 0, // index into blocks[]
     weekMode: "2por1", // '2por1' | '1por1' | 'continuo' | 'personalizado'
     cfgTeoria: 90,
@@ -366,6 +385,16 @@ function migrateToNewFormat(state) {
 }
 
 export function normalizeState(state) {
+  if (!state) state = createDefaultState();
+
+  // Versionamento e integridade estrutural básica
+  if (!state._stateVersion) state._stateVersion = STATE_VERSION;
+  if (state._lastLocalModifiedAt === undefined) state._lastLocalModifiedAt = null;
+  if (!Array.isArray(state.concursos)) state.concursos = [];
+  if (!Array.isArray(state.blocks)) state.blocks = [];
+  if (!Array.isArray(state.studySessions)) state.studySessions = [];
+  if (!Array.isArray(state.redacaoSessions)) state.redacaoSessions = [];
+
   // Ensure all IDs are valid UUIDs and cross-references are maintained
   ensureValidUUIDs(state);
 
@@ -1004,10 +1033,14 @@ export let S = loadState();
 export function replaceState(newState) {
   Object.keys(S).forEach((k) => delete S[k]);
   Object.assign(S, newState);
+  if (!S._lastLocalModifiedAt) {
+    S._lastLocalModifiedAt = new Date().toISOString();
+  }
   saveState(S);
 }
 
 export function persist() {
+  S._lastLocalModifiedAt = new Date().toISOString();
   saveState(S);
   // Notify backup system of change (debounced)
   if (_notifyBackupChange) _notifyBackupChange();
@@ -3000,6 +3033,7 @@ export function recordSubjectReview(
     fsrsWeights,
   );
   subject.tipo = "revisao";
+  markSubjectFSRSDirty(subject.id);
 
   // Update question metrics if provided
   const total = Number(questionStats?.total) || 0;
@@ -3171,6 +3205,7 @@ export function recordManualStudySession(
       fsrsWeights,
     );
     subject.tipo = "revisao";
+    markSubjectFSRSDirty(subject.id);
   }
 
   persist();
