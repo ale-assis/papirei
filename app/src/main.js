@@ -26,7 +26,7 @@ import { renderConfig } from './components/config.js';
 import { initModal } from './components/modal.js';
 import { initAuth, getCurrentUser, isGuestMode, onAuthChange } from './services/authService.js';
 import { showAuthModal } from './components/authModal.js';
-import { loadStateFromCloud, applyCloudDataToState, syncStateToCloud } from './services/cloudStorageService.js';
+import { loadStateFromCloud, applyCloudDataToState } from './services/cloudStorageService.js';
 
 // Global navigation contexts
 window.__currentGroupContext = { concId: null };
@@ -202,18 +202,8 @@ async function init() {
       console.log('[Papirei] Usuário logado na nuvem:', user.email);
       const cloudData = await loadStateFromCloud(user.id);
       if (cloudData) {
-        const cloudHasDisciplines = (cloudData.concursos || []).some((c) => (c.disciplines || []).length > 0);
-        const localHasDisciplines = (S.concursos || []).some((c) => (c.disciplines || []).length > 0);
-
-        if (cloudHasDisciplines) {
-          applyCloudDataToState(cloudData, S);
-        } else if (localHasDisciplines) {
-          console.log('[Papirei] Supabase sem disciplinas salvas, preservando e sincronizando dados locais...');
-          await syncStateToCloud(user, S);
-        } else if (cloudData.concursos && cloudData.concursos.length > 0) {
-          applyCloudDataToState(cloudData, S);
-        }
-        persist();
+        applyCloudDataToState(cloudData, S, { replaceAll: true });
+        saveState(S);
         initPages();
         navigate(getCurrentPage() || 'dashboard');
       }

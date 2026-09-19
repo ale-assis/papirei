@@ -992,13 +992,17 @@ export function saveState(state) {
 export function resetState() {
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(OLD_STORAGE_KEY);
-  return createDefaultState();
+  const def = normalizeState(createDefaultState());
+  Object.keys(S).forEach((k) => delete S[k]);
+  Object.assign(S, def);
+  return S;
 }
 
 // ── State singleton ──
 export let S = loadState();
 
 export function replaceState(newState) {
+  Object.keys(S).forEach((k) => delete S[k]);
   Object.assign(S, newState);
   saveState(S);
 }

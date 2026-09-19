@@ -632,77 +632,101 @@ export async function forceFullCloudSync(user, state) {
   }
 }
 
-export function applyCloudDataToState(cloudData, state) {
+export function applyCloudDataToState(cloudData, state, options = {}) {
   if (!cloudData || !state) return;
+  const replaceAll = Boolean(options.replaceAll);
 
   // 1. Concursos / Grupos + Disciplinas + Assuntos + FSRS
-  if (cloudData.concursos && cloudData.concursos.length > 0) {
+  if (Array.isArray(cloudData.concursos)) {
     state.concursos = cloudData.concursos.map((c) => ({
       ...c,
       status: (c.status === 'inactive' || c.active === false) ? 'inactive' : 'active',
       active: c.status !== 'inactive' && c.active !== false,
     }));
+  } else if (replaceAll) {
+    state.concursos = [];
   }
 
   // 2. Redações
-  if (cloudData.redacaoSessions) {
+  if (Array.isArray(cloudData.redacaoSessions)) {
     state.redacaoSessions = cloudData.redacaoSessions;
+  } else if (replaceAll) {
+    state.redacaoSessions = [];
   }
 
   // 2.1. Sessões Individuais de Estudo (study_sessions)
   if (Array.isArray(cloudData.studySessions)) {
     state.studySessions = cloudData.studySessions;
+  } else if (replaceAll) {
+    state.studySessions = [];
   }
 
   // 3. Ciclos Config & Calendário & Erros
   if (cloudData.ciclosConfig) {
     const ccData = cloudData.ciclosConfig;
     if (typeof ccData.active_block === 'number') state.activeBlock = ccData.active_block;
+    else if (replaceAll) state.activeBlock = 0;
+
     if (ccData.week_mode) state.weekMode = ccData.week_mode;
-    if (ccData.rotation_state) {
-      state.rotation = { ...(state.rotation || {}), ...ccData.rotation_state };
-      if (Array.isArray(ccData.rotation_state.blocks) && ccData.rotation_state.blocks.length > 0) {
-        state.blocks = ccData.rotation_state.blocks;
-      }
-      if (Array.isArray(ccData.rotation_state.erros)) {
-        state.erros = ccData.rotation_state.erros;
-      }
-      if (ccData.rotation_state.weekSessions) {
-        state.weekSessions = { ...(state.weekSessions || {}), ...ccData.rotation_state.weekSessions };
-      }
-      if (ccData.rotation_state.interleaving) {
-        state.interleaving = { ...(state.interleaving || {}), ...ccData.rotation_state.interleaving };
-      }
-      if (Array.isArray(ccData.rotation_state.customMicroblock)) {
-        state.customMicroblock = ccData.rotation_state.customMicroblock;
-      }
-      if (ccData.rotation_state.sidebarProgressMode) {
-        state.sidebarProgressMode = ccData.rotation_state.sidebarProgressMode;
-      }
-      if (ccData.rotation_state.customCycleDetails) {
-        if (!state.customCycle) state.customCycle = {};
-        const ccd = ccData.rotation_state.customCycleDetails;
-        if (ccd.name) state.customCycle.name = ccd.name;
-        if (Array.isArray(ccd.disciplines)) state.customCycle.disciplines = ccd.disciplines;
-        if (ccd.startDate !== undefined) state.customCycle.startDate = ccd.startDate;
-        if (typeof ccd.active === 'boolean') state.customCycle.active = ccd.active;
-        if (typeof ccd.includeSundays === 'boolean') state.customCycle.includeSundays = ccd.includeSundays;
-        if (typeof ccd.autoRepeat === 'boolean') state.customCycle.autoRepeat = ccd.autoRepeat;
-        if (typeof ccd.startFromIndex === 'number') state.customCycle.startFromIndex = ccd.startFromIndex;
-      }
+    else if (replaceAll) state.weekMode = '2por1';
+
+    const rot = ccData.rotation_state || {};
+    state.rotation = replaceAll ? { ...rot } : { ...(state.rotation || {}), ...rot };
+    state.blocks = Array.isArray(rot.blocks) ? rot.blocks : (replaceAll ? [] : state.blocks);
+    state.erros = Array.isArray(rot.erros) ? rot.erros : (replaceAll ? [] : state.erros);
+    state.weekSessions = rot.weekSessions ? (replaceAll ? { ...rot.weekSessions } : { ...(state.weekSessions || {}), ...rot.weekSessions }) : (replaceAll ? {} : state.weekSessions);
+    state.interleaving = rot.interleaving ? (replaceAll ? { ...rot.interleaving } : { ...(state.interleaving || {}), ...rot.interleaving }) : (replaceAll ? { activeTheoryIndices: [] } : state.interleaving);
+    state.customMicroblock = Array.isArray(rot.customMicroblock) ? rot.customMicroblock : (replaceAll ? [] : state.customMicroblock);
+    state.sidebarProgressMode = rot.sidebarProgressMode || (replaceAll ? 'cycle' : state.sidebarProgressMode);
+
+    if (rot.customCycleDetails) {
+      const ccd = rot.customCycleDetails;
+      state.customCycle = {
+        name: ccd.name || "Ciclo de Estudo Personalizado",
+        disciplines: Array.isArray(ccd.disciplines) ? ccd.disciplines : [],
+        startDate: ccd.startDate !== undefined ? ccd.startDate : null,
+        active: Boolean(ccd.active),
+        includeSundays: ccd.includeSundays ?? true,
+        autoRepeat: Boolean(ccd.autoRepeat),
+        startFromIndex: typeof ccd.startFromIndex === 'number' ? ccd.startFromIndex : 0,
+        leiSeca: false,
+        leiSecaStartDate: null,
+        leiSecaStartsWithStudy: true,
+        leiSecaSegments: [],
+        log: ccData.custom_cycle_log ? { ...ccData.custom_cycle_log } : {},
+      };
+    } else if (replaceAll) {
+      state.customCycle = {
+        disciplines: [],
+        log: {},
+        startDate: null,
+        active: false,
+        includeSundays: true,
+        autoRepeat: false,
+        startFromIndex: 0,
+        leiSeca: false,
+        leiSecaStartDate: null,
+        leiSecaStartsWithStudy: true,
+        leiSecaSegments: [],
+      };
     }
-    if (ccData.custom_cycle_log) {
-      if (!state.customCycle) state.customCycle = {};
-      state.customCycle.log = { ...(state.customCycle.log || {}), ...ccData.custom_cycle_log };
-    }
-    if (ccData.lei_seca_config) {
-      if (!state.customCycle) state.customCycle = {};
+
+    if (ccData.lei_seca_config && state.customCycle) {
       const ls = ccData.lei_seca_config;
-      if (typeof ls.leiSeca === 'boolean') state.customCycle.leiSeca = ls.leiSeca;
-      if (ls.leiSecaStartDate !== undefined) state.customCycle.leiSecaStartDate = ls.leiSecaStartDate;
-      if (typeof ls.leiSecaStartsWithStudy === 'boolean') state.customCycle.leiSecaStartsWithStudy = ls.leiSecaStartsWithStudy;
-      if (Array.isArray(ls.leiSecaSegments)) state.customCycle.leiSecaSegments = ls.leiSecaSegments;
+      state.customCycle.leiSeca = Boolean(ls.leiSeca);
+      state.customCycle.leiSecaStartDate = ls.leiSecaStartDate || null;
+      state.customCycle.leiSecaStartsWithStudy = ls.leiSecaStartsWithStudy !== false;
+      state.customCycle.leiSecaSegments = Array.isArray(ls.leiSecaSegments) ? ls.leiSecaSegments : [];
     }
+  } else if (replaceAll) {
+    state.activeBlock = 0;
+    state.weekMode = '2por1';
+    state.blocks = [];
+    state.erros = [];
+    state.weekSessions = {};
+    state.interleaving = { activeTheoryIndices: [] };
+    state.customMicroblock = [];
+    state.sidebarProgressMode = 'cycle';
   }
 
   // 4. User Settings & FSRS Weights
@@ -711,7 +735,7 @@ export function applyCloudDataToState(cloudData, state) {
     if (typeof us.cfg_teoria === 'number') state.cfgTeoria = us.cfg_teoria;
     if (typeof us.cfg_questoes === 'number') state.cfgQuestoes = us.cfg_questoes;
     if (us.revisao_config) {
-      state.revisaoConfig = { ...(state.revisaoConfig || {}), ...us.revisao_config };
+      state.revisaoConfig = replaceAll ? { ...us.revisao_config } : { ...(state.revisaoConfig || {}), ...us.revisao_config };
     }
   }
 
@@ -721,7 +745,7 @@ export function applyCloudDataToState(cloudData, state) {
     if (cloudData.userBackups.last_backup_time) {
       const cloudTime = new Date(cloudData.userBackups.last_backup_time).getTime();
       const localTime = state.backupSettings.lastBackupTime ? new Date(state.backupSettings.lastBackupTime).getTime() : 0;
-      if (cloudTime >= localTime) {
+      if (cloudTime >= localTime || replaceAll) {
         state.backupSettings.lastBackupTime = cloudData.userBackups.last_backup_time;
       }
     }

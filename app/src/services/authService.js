@@ -3,10 +3,38 @@
    ═══════════════════════════════════════════════ */
 
 import { supabase } from '../lib/supabaseClient.js';
+import { resetState } from '../state.js';
 
 const GUEST_KEY = 'papirei_guest_mode';
+const CACHED_USER_KEY = 'papirei_cached_user';
 
-let currentUser = null;
+function getInitialUser() {
+  try {
+    const cached = localStorage.getItem(CACHED_USER_KEY);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed && parsed.id) return parsed;
+    }
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('sb-') && key.endsWith('-auth-token')) {
+        const item = localStorage.getItem(key);
+        if (item) {
+          const parsed = JSON.parse(item);
+          if (parsed && parsed.user && parsed.user.id) {
+            localStorage.setItem(CACHED_USER_KEY, JSON.stringify(parsed.user));
+            return parsed.user;
+          }
+        }
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return null;
+}
+
+let currentUser = getInitialUser();
 let authListeners = [];
 
 export function isGuestMode() {
@@ -50,28 +78,38 @@ export async function initAuth() {
       console.warn('[AuthService] Erro ao recuperar sessão:', error.message);
     }
     
+    const prevUserId = currentUser?.id;
     if (session?.user) {
       currentUser = session.user;
       localStorage.removeItem(GUEST_KEY);
+      localStorage.setItem(CACHED_USER_KEY, JSON.stringify(currentUser));
     } else {
       currentUser = null;
+      localStorage.removeItem(CACHED_USER_KEY);
     }
 
     supabase.auth.onAuthStateChange((event, session) => {
+      const currentId = currentUser?.id;
       if (session?.user) {
         currentUser = session.user;
         localStorage.removeItem(GUEST_KEY);
+        localStorage.setItem(CACHED_USER_KEY, JSON.stringify(currentUser));
       } else {
         currentUser = null;
+        localStorage.removeItem(CACHED_USER_KEY);
       }
-      notifyAuthChange();
+      if (currentId !== currentUser?.id) {
+        notifyAuthChange();
+      }
     });
 
-    notifyAuthChange();
+    if (prevUserId !== currentUser?.id) {
+      notifyAuthChange();
+    }
     return { user: currentUser, isGuest: isGuestMode() };
   } catch (err) {
     console.error('[AuthService] Falha na inicialização da autenticação:', err);
-    return { user: null, isGuest: isGuestMode() };
+    return { user: currentUser, isGuest: isGuestMode() };
   }
 }
 
@@ -84,6 +122,9 @@ export async function signIn(email, password) {
   if (error) throw error;
   currentUser = data.user;
   localStorage.removeItem(GUEST_KEY);
+  if (currentUser) {
+    localStorage.setItem(CACHED_USER_KEY, JSON.stringify(currentUser));
+  }
   notifyAuthChange();
   return { user: data.user, session: data.session };
 }
@@ -116,6 +157,7 @@ export async function signUp(email, password, displayName = '') {
   if (data.session) {
     currentUser = data.user;
     localStorage.removeItem(GUEST_KEY);
+    localStorage.setItem(CACHED_USER_KEY, JSON.stringify(currentUser));
     notifyAuthChange();
   }
 
@@ -126,23 +168,25 @@ export async function signOut() {
   const { error } = await supabase.auth.signOut();
   currentUser = null;
   localStorage.removeItem(GUEST_KEY);
+  localStorage.removeItem('papirei_display_name');
+  localStorage.removeItem(CACHED_USER_KEY);
+  resetState();
   notifyAuthChange();
   if (error) throw error;
 }
 
 export function getUserDisplayName(user = currentUser) {
-  const localName = localStorage.getItem('papirei_display_name');
   if (user) {
     return (
       user.user_metadata?.display_name ||
       user.user_metadata?.name ||
       user.user_metadata?.username ||
-      localName ||
+      localStorage.getItem('papirei_display_name') ||
       user.email?.split('@')[0] ||
       'Estudante'
     );
   }
-  return localName || (isGuestMode() ? 'Convidado' : 'Convidado');
+  return isGuestMode() ? 'Convidado' : 'Convidado';
 }
 
 export async function updateProfile(displayName) {

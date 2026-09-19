@@ -108,15 +108,19 @@ export function navigate(page, params = null, options = {}) {
 }
 
 function renderActiveRoute(page, params) {
-  // Hide all pages
-  document
-    .querySelectorAll(".page")
-    .forEach((p) => p.classList.remove("active"));
-
-  // Show target page
   const target = document.getElementById("page-" + page);
-  if (target) {
-    target.classList.add("active");
+  const wasActive = target?.classList.contains("active");
+
+  if (!wasActive) {
+    // Hide all pages only when actually switching page
+    document
+      .querySelectorAll(".page")
+      .forEach((p) => p.classList.remove("active"));
+
+    // Show target page
+    if (target) {
+      target.classList.add("active");
+    }
   }
 
   // Update nav active states

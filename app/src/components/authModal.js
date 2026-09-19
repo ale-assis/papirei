@@ -5,10 +5,11 @@
 import { signIn, signUp, signOut, setGuestMode, getCurrentUser, isGuestMode, getUserDisplayName, updateProfile } from '../services/authService.js';
 import { hasLocalDataToMigrate, migrateLocalStorageToSupabase } from '../services/migrationService.js';
 import { loadStateFromCloud, syncStateToCloud, applyCloudDataToState, forceFullCloudSync } from '../services/cloudStorageService.js';
-import { S, persist } from '../state.js';
+import { S, persist, saveState, resetState } from '../state.js';
 import { openModal, closeModal, toast } from './modal.js';
 import { renderSidebar } from './sidebar.js';
 import { navigate } from '../router.js';
+import { initPages } from '../main.js';
 
 let activeTab = 'login'; // 'login' | 'signup'
 let isSubmitting = false;
@@ -31,38 +32,8 @@ export function showAuthModal(initialTab = 'login') {
   renderAuthModalContent();
 }
 
-function renderAuthModalContent(step = 'form', extraData = {}) {
+function renderAuthModalContent() {
   let html = '';
-
-  if (step === 'migrating') {
-    html = `
-      <div class="auth-migration-box">
-        <div class="auth-spinner"></div>
-        <h3 class="auth-title">Sincronizando seus dados...</h3>
-      </div>
-    `;
-    openModal(html, { className: 'modal-auth', hideCloseX: true });
-    return;
-  }
-
-  if (step === 'success') {
-    html = `
-      <div class="auth-migration-box">
-        <div style="font-size: 2.5rem; margin-bottom: 8px;">🎉</div>
-        <h3 class="auth-title">Tudo Pronto e Sincronizado!</h3>
-        <button class="auth-submit-btn" id="btn-auth-done" style="margin-top: 16px;">
-          Entrar no Papirei
-        </button>
-      </div>
-    `;
-    openModal(html, { className: 'modal-auth', hideCloseX: true });
-    document.getElementById('btn-auth-done')?.addEventListener('click', () => {
-      closeModal();
-      renderSidebar();
-      navigate('dashboard');
-    });
-    return;
-  }
 
   html = `
     <div class="auth-header">
@@ -201,46 +172,68 @@ function renderAuthModalContent(step = 'form', extraData = {}) {
         const res = await signIn(email, password);
         resultUser = res.user;
         session = res.session;
-      } else {
-        const res = await signUp(email, password, username);
-        resultUser = res.user;
-        session = res.session;
+
+        if (!resultUser) {
+          throw new Error('Não foi possível autenticar o usuário.');
+        }
+
+        // Ao logar, a Nuvem (Supabase) é a Fonte Única da Verdade.
+        // NUNCA migra dados residuais locais e carrega os dados frescos da nuvem.
+        const cloudData = await loadStateFromCloud(resultUser.id);
+        if (cloudData) {
+          applyCloudDataToState(cloudData, S, { replaceAll: true });
+          saveState(S);
+        } else {
+          resetState();
+        }
+
+        closeModal();
+        initPages();
+        renderSidebar();
+        navigate('dashboard');
+        toast('Login realizado com sucesso! Bem-vindo de volta. ✨');
+        return;
       }
 
+      // activeTab === 'signup'
+      const res = await signUp(email, password, username);
+      resultUser = res.user;
+      session = res.session;
+
       if (!resultUser) {
-        throw new Error('Não foi possível autenticar o usuário.');
+        throw new Error('Não foi possível cadastrar o usuário.');
       }
 
       // Se a conta foi criada mas precisa de confirmação de e-mail (session === null)
-      if (!session && activeTab === 'signup') {
+      if (!session) {
         isSubmitting = false;
         errorMessage = 'Conta criada! No painel do Supabase (Authentication > Providers > Email), desative a opção "Confirm email" para entrar diretamente, ou verifique sua caixa de entrada.';
         renderAuthModalContent();
         return;
       }
 
-      // Check if we have local data to migrate
-      const hasLocal = await hasLocalDataToMigrate();
-      if (hasLocal) {
-        renderAuthModalContent('migrating');
+      // Migração apenas permitida se o usuário estava ativamente no modo Convidado gerando dados nesta máquina
+      const hadGuestData = isGuestMode() && (await hasLocalDataToMigrate());
+      if (hadGuestData) {
         try {
           await migrateLocalStorageToSupabase(resultUser);
-          renderAuthModalContent('success');
         } catch (migErr) {
-          console.error('[AuthModal] Falha na migração:', migErr);
-          renderAuthModalContent('success'); // allow entering even if partial
+          console.warn('[AuthModal] Falha parcial na migração de dados de convidado:', migErr);
         }
-      } else {
-        // Load cloud state
-        const cloudData = await loadStateFromCloud(resultUser.id);
-        if (cloudData) {
-          applyCloudDataToState(cloudData, S);
-          persist();
-        }
-        closeModal();
-        renderSidebar();
-        navigate('dashboard');
       }
+
+      const cloudData = await loadStateFromCloud(resultUser.id);
+      if (cloudData) {
+        applyCloudDataToState(cloudData, S, { replaceAll: true });
+        saveState(S);
+      }
+
+      closeModal();
+      initPages();
+      renderSidebar();
+      navigate('dashboard');
+      toast('Conta criada com sucesso! Seus dados estão salvos na nuvem. ✨');
+      return;
     } catch (err) {
       console.error('[AuthModal] Erro de autenticação:', err);
       isSubmitting = false;
@@ -335,8 +328,8 @@ export function showLogoutConfirmModal() {
 
       await signOut();
       closeModal();
-      renderSidebar();
-      toast('Você saiu da sua conta com sucesso.', 'info');
+      // Recarrega a página em modo vanilla puro, sem resquícios do usuário
+      window.location.reload();
     } catch (err) {
       console.error('[Logout] Erro ao sair da conta:', err);
       toast('Erro ao sair da conta. Tente novamente.', 'error');
