@@ -210,6 +210,16 @@ function createDefaultState() {
     // ── Layout e customização do Dashboard (Drag & Drop, tamanhos e visibilidade) ──
     dashboardLayout: JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_LAYOUT)),
 
+    // ── Mensagens customizáveis do Dashboard ──
+    dashboardFocusMessage: "Constância vence talento.",
+    dashboardMotivationalQuote: {
+      text: "Pequenos passos diários produzem grandes resultados.",
+      author: "Papirei",
+    },
+
+    // ── Cor da Consistência de Estudo (Heatmap) ──
+    dashboardHeatmapColor: "#f59e0b",
+
     // Migration flag
     _migrated: false,
   };
@@ -633,6 +643,31 @@ export function normalizeState(state) {
         w.rowSpan = def ? def.rowSpan : 2;
       }
     });
+  }
+
+  // Ensure dashboardFocusMessage is valid
+  if (!state.dashboardFocusMessage || typeof state.dashboardFocusMessage !== "string") {
+    state.dashboardFocusMessage = state.dashboardLayout?.focusMessage || "Constância vence talento.";
+  }
+
+  // Ensure dashboardMotivationalQuote is valid
+  if (!state.dashboardMotivationalQuote || typeof state.dashboardMotivationalQuote !== "object") {
+    state.dashboardMotivationalQuote = state.dashboardLayout?.motivationalQuote || {
+      text: "Pequenos passos diários produzem grandes resultados.",
+      author: "Papirei",
+    };
+  } else {
+    if (!state.dashboardMotivationalQuote.text || typeof state.dashboardMotivationalQuote.text !== "string") {
+      state.dashboardMotivationalQuote.text = "Pequenos passos diários produzem grandes resultados.";
+    }
+    if (state.dashboardMotivationalQuote.author === undefined || state.dashboardMotivationalQuote.author === null) {
+      state.dashboardMotivationalQuote.author = "Papirei";
+    }
+  }
+
+  // Ensure dashboardHeatmapColor is valid
+  if (!state.dashboardHeatmapColor || typeof state.dashboardHeatmapColor !== "string") {
+    state.dashboardHeatmapColor = state.dashboardLayout?.heatmapColor || "#f59e0b";
   }
 
   // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags

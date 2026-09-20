@@ -590,6 +590,10 @@ export async function syncStateToCloud(user, state) {
         customMicroblock: state.customMicroblock || [],
         sidebarProgressMode: state.sidebarProgressMode || 'cycle',
         dashboardLayout: state.dashboardLayout || null,
+        dashboardFocusMessage: state.dashboardFocusMessage || null,
+        dashboardMotivationalQuote: state.dashboardMotivationalQuote || null,
+        dashboardHeatmapColor: state.dashboardHeatmapColor || "#f59e0b",
+        targetExamDate: state.targetExamDate || null,
         customCycleDetails: {
           name: state.customCycle?.name || "Ciclo de Estudo Personalizado",
           disciplines: state.customCycle?.disciplines || [],
@@ -833,10 +837,29 @@ export function applyCloudDataToState(cloudData, state, options = {}) {
     }
   }
 
-  // 4.1. Dashboard Layout
+  // 4.1. Dashboard Layout & Personalizações
   const cloudLayout = cloudData.dashboardLayout || cloudData.userSettings?.dashboard_layout || cloudData.ciclosConfig?.rotation_state?.dashboardLayout;
   if (cloudLayout && Array.isArray(cloudLayout.widgets)) {
     state.dashboardLayout = cloudLayout;
+  }
+  const cloudRot = cloudData.ciclosConfig?.rotation_state;
+  if (cloudRot?.dashboardFocusMessage) {
+    state.dashboardFocusMessage = cloudRot.dashboardFocusMessage;
+  } else if (cloudLayout?.focusMessage) {
+    state.dashboardFocusMessage = cloudLayout.focusMessage;
+  }
+  if (cloudRot?.dashboardMotivationalQuote) {
+    state.dashboardMotivationalQuote = cloudRot.dashboardMotivationalQuote;
+  } else if (cloudLayout?.motivationalQuote) {
+    state.dashboardMotivationalQuote = cloudLayout.motivationalQuote;
+  }
+  if (cloudRot?.targetExamDate) {
+    state.targetExamDate = cloudRot.targetExamDate;
+  }
+  if (cloudRot?.dashboardHeatmapColor) {
+    state.dashboardHeatmapColor = cloudRot.dashboardHeatmapColor;
+  } else if (cloudLayout?.heatmapColor) {
+    state.dashboardHeatmapColor = cloudLayout.heatmapColor;
   }
 
   // 5. User Backups

@@ -25,6 +25,30 @@ function escHtml(str) {
     .replace(/'/g, "&#039;");
 }
 
+function hexToRgba(hex, alpha = 1) {
+  if (!hex || typeof hex !== "string") return `rgba(245, 158, 11, ${alpha})`;
+  let clean = hex.replace("#", "").trim();
+  if (clean.length === 3) {
+    clean = clean.split("").map((c) => c + c).join("");
+  }
+  if (clean.length !== 6) return `rgba(245, 158, 11, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+const HEATMAP_PRESET_COLORS = [
+  { name: "Dourado", color: "#f59e0b" },
+  { name: "Esmeralda", color: "#10b981" },
+  { name: "Ciano", color: "#06b6d4" },
+  { name: "Safira", color: "#3b82f6" },
+  { name: "Violeta", color: "#8b5cf6" },
+  { name: "Carmim", color: "#ec4899" },
+  { name: "Coral", color: "#f97316" },
+  { name: "Lima", color: "#84cc16" },
+];
+
 let isDashboardEditing = false;
 
 export function renderDashboard() {
@@ -142,6 +166,8 @@ export function renderDashboard() {
 
   const hiddenWidgetsCount = S.dashboardLayout.widgets.filter((w) => w.visible === false).length;
 
+  const focusMessage = S.dashboardFocusMessage || "Constância vence talento.";
+
   container.innerHTML = `
     <div class="dashboard-wrapper">
       <!-- Top Header & Quick Widgets -->
@@ -170,18 +196,18 @@ export function renderDashboard() {
 
         <div class="dashboard-header-widgets">
           <!-- Widget: Foco de hoje -->
-          <div class="dashboard-pill-card">
+          <div class="dashboard-pill-card dashboard-pill-clickable" onclick="window.__editDashboardFocusMessage()" title="Clique para alterar a frase de foco de hoje">
             <div class="dashboard-pill-icon">
               ${icon("target", { size: 16 })}
             </div>
             <div class="dashboard-pill-text">
               <span class="dashboard-pill-label">Foco de hoje:</span>
-              <span class="dashboard-pill-val">Constância vence talento.</span>
+              <span class="dashboard-pill-val">${escHtml(focusMessage)}</span>
             </div>
           </div>
 
           <!-- Widget: Faltam X dias para a prova -->
-          <div class="dashboard-pill-card" style="cursor:pointer;" onclick="window.__setDashboardExamDate()" title="Clique para configurar a data da prova">
+          <div class="dashboard-pill-card calendar-card dashboard-pill-clickable" onclick="window.__setDashboardExamDate()" title="Clique para configurar a data da prova">
             <div class="dashboard-pill-icon calendar">
               ${icon("calendar", { size: 16 })}
             </div>
@@ -230,6 +256,19 @@ export function renderDashboard() {
 
   // Register interactive modal and handlers
   registerDashboardHandlers();
+
+  // Auto-scroll para focar a semana atual no heatmap caso o card tenha rolagem horizontal disponível
+  setTimeout(() => {
+    const leftEl = document.querySelector(".dashboard-heatmap-left");
+    const todayCell = document.querySelector(".dashboard-heatmap-cell.is-today");
+    if (leftEl && todayCell && leftEl.scrollWidth > leftEl.clientWidth) {
+      const containerRect = leftEl.getBoundingClientRect();
+      const cellRect = todayCell.getBoundingClientRect();
+      const offsetLeft = cellRect.left - containerRect.left + leftEl.scrollLeft;
+      const targetScroll = Math.max(0, offsetLeft - leftEl.clientWidth / 2 + cellRect.width / 2);
+      leftEl.scrollTo({ left: targetScroll, behavior: "smooth" });
+    }
+  }, 100);
 }
 
 // ══════════════════════════════════════════════
@@ -697,32 +736,70 @@ function renderWidgetContent(id, ctx) {
         </div>
       `;
     case "card-quote":
-    case "quote":
+    case "quote": {
+      const quoteObj = S.dashboardMotivationalQuote || {
+        text: "Pequenos passos diários produzem grandes resultados.",
+        author: "Papirei",
+      };
+      const quoteText = quoteObj.text || "Pequenos passos diários produzem grandes resultados.";
+      const quoteAuthor = quoteObj.author || "Papirei";
       return `
-        <div class="dashboard-quote-card" style="height:100%;">
+        <div class="dashboard-quote-card dashboard-quote-clickable" onclick="window.__editDashboardMotivationalQuote()" title="Clique para personalizar a frase motivacional" style="height:100%;">
           <div class="dashboard-quote-mark">&ldquo;</div>
-          <div class="dashboard-quote-text">Pequenos passos diários produzem grandes resultados.</div>
-          <div class="dashboard-quote-author">&mdash; Papirei</div>
+          <div class="dashboard-quote-text">${escHtml(quoteText)}</div>
+          <div class="dashboard-quote-author">&mdash; ${escHtml(quoteAuthor)}</div>
+          <div class="dashboard-quote-edit-hint">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            Editar frase
+          </div>
         </div>
       `;
+    }
     case "card-heatmap":
-    case "heatmap":
+    case "heatmap": {
+      const activeColor = S.dashboardHeatmapColor || "#f59e0b";
+      const c1 = hexToRgba(activeColor, 0.22);
+      const c2 = hexToRgba(activeColor, 0.50);
+      const c3 = hexToRgba(activeColor, 0.78);
+      const c4 = activeColor;
+      const glow = hexToRgba(activeColor, 0.45);
+
       return `
         <div class="dashboard-card" style="height:100%;">
           <div class="dashboard-card-header" style="margin-bottom:12px;">
-            <span class="dashboard-card-title">Consistência de estudo</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="dashboard-card-title">Consistência de estudo</span>
+            </div>
+            <div class="dashboard-heatmap-header-actions">
+              <div class="dashboard-heatmap-nav-arrows">
+                <button class="dashboard-heatmap-nav-btn" onclick="window.__scrollHeatmap(-1)" title="Rolar para meses anteriores">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+                <button class="dashboard-heatmap-nav-btn" onclick="window.__scrollHeatmap(1)" title="Rolar para próximos meses">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </div>
+              <button class="dashboard-heatmap-palette-btn" onclick="window.__openHeatmapPaletteModal()" title="Escolher cor de preenchimento dos quadradinhos">
+                <span class="dashboard-heatmap-palette-preview" style="background:${activeColor};"></span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                <span>Cor</span>
+              </button>
+            </div>
           </div>
-          <div class="dashboard-heatmap-body">
+          <div class="dashboard-heatmap-body" style="--heatmap-c1:${c1};--heatmap-c2:${c2};--heatmap-c3:${c3};--heatmap-c4:${c4};--heatmap-glow:${glow};--hm-total-weeks:${heatmapData.totalWeeks || 53};--hm-cell-size:15px;--hm-cell-gap:4px;">
             <div class="dashboard-heatmap-left">
               <div class="dashboard-heatmap-months">
-                ${heatmapData.months.map((m) => `<span style="flex:${m.span};">${m.name}</span>`).join("")}
+                ${heatmapData.months.map((m) => `<span style="grid-column: span ${m.span}; text-align: left;">${m.name}</span>`).join("")}
               </div>
               <div class="dashboard-heatmap-grid-wrap">
                 <div class="dashboard-heatmap-day-labels">
-                  <span>Seg</span><span>Qua</span><span>Sex</span>
+                  <span style="grid-row:1;">Seg</span>
+                  <span style="grid-row:3;">Qua</span>
+                  <span style="grid-row:5;">Sex</span>
+                  <span style="grid-row:7;">Dom</span>
                 </div>
                 <div class="dashboard-heatmap-cells">
-                  ${heatmapData.cells.map((cell) => `<div class="dashboard-heatmap-cell level-${cell.level}" title="${cell.title}"></div>`).join("")}
+                  ${heatmapData.cells.map((cell) => `<div class="dashboard-heatmap-cell level-${cell.level}${cell.isToday ? ' is-today' : ''}" title="${cell.title}"></div>`).join("")}
                 </div>
               </div>
             </div>
@@ -739,6 +816,7 @@ function renderWidgetContent(id, ctx) {
           </div>
         </div>
       `;
+    }
     default:
       return "";
   }
@@ -1283,59 +1361,127 @@ function getCycleGoalsData(discDone, discTotal) {
 }
 
 function getHeatmapData(streakDays) {
-  // 12 weeks of 7 days = 84 cells
-  const totalWeeks = 12;
-  const totalCells = totalWeeks * 7;
-  const cells = [];
-
   const now = new Date();
-  const sessionDates = new Set();
-  if (Array.isArray(S.studySessions)) {
-    S.studySessions.forEach((s) => {
-      if (s.completedAt) sessionDates.add(s.completedAt.slice(0, 10));
+  const currentYear = now.getFullYear();
+
+  // Início no ano completo (1º de Janeiro) até o encerramento do ano (31 de Dezembro)
+  const yearStart = new Date(currentYear, 0, 1);
+  const startDayOfWeek = yearStart.getDay(); // 0 = Domingo, 1 = Segunda...
+  const daysToMonday = (startDayOfWeek + 6) % 7;
+  const startDate = new Date(yearStart);
+  startDate.setDate(startDate.getDate() - daysToMonday);
+  startDate.setHours(0, 0, 0, 0);
+
+  // Encontra o domingo que encerra a última semana do ano (31 de Dezembro)
+  const yearEnd = new Date(currentYear, 11, 31);
+  const endDayOfWeek = yearEnd.getDay();
+  const daysToSunday = (7 - ((endDayOfWeek + 6) % 7) - 1);
+  const endDate = new Date(yearEnd);
+  endDate.setDate(endDate.getDate() + daysToSunday);
+  endDate.setHours(23, 59, 59, 999);
+
+  // Sessões reais do usuário agrupadas por dia (revisão, pomodoro, manual, tracking)
+  const sessions = Array.isArray(S.studySessions) ? S.studySessions : [];
+  const studiedDayMap = new Map();
+  sessions.forEach((s) => {
+    const sec = getSessionDurationSeconds(s);
+    if (sec > 0) {
+      const ts = s.completedAt || s.date || s.created_at;
+      if (ts) {
+        const dStr = ts.slice(0, 10);
+        studiedDayMap.set(dStr, (studiedDayMap.get(dStr) || 0) + sec);
+      }
+    }
+  });
+  if (S.customCycle && S.customCycle.log) {
+    Object.entries(S.customCycle.log).forEach(([dStr, item]) => {
+      if (item && item.status === "studied") {
+        studiedDayMap.set(dStr, Math.max(studiedDayMap.get(dStr) || 0, 3600));
+      }
     });
   }
 
-  // Pre-seed pseudo-active days if empty so the mockup matches the photo's rich density
-  const hasRealData = sessionDates.size > 0;
+  const hasRealData = studiedDayMap.size > 0;
+  const nowMidnight = new Date(now);
+  nowMidnight.setHours(0, 0, 0, 0);
 
-  for (let i = totalCells - 1; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(now.getDate() - i);
-    const dateStr = d.toISOString().slice(0, 10);
+  // Agrupa semanas para os rótulos de meses no topo
+  const totalDays = Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+  const totalWeeks = Math.round(totalDays / 7);
+
+  const months = [];
+  for (let w = 0; w < totalWeeks; w++) {
+    const midWeekDate = new Date(startDate);
+    // Quinta-feira (padrão ISO 8601: dia 3 a partir da segunda-feira que determina o mês majoritário)
+    midWeekDate.setDate(midWeekDate.getDate() + w * 7 + 3);
+    let mName = midWeekDate.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "").trim();
+    mName = mName.charAt(0).toUpperCase() + mName.slice(1);
+    if (months.length > 0 && months[months.length - 1].name === mName) {
+      months[months.length - 1].span++;
+    } else {
+      months.push({ name: mName, span: 1 });
+    }
+  }
+
+  // Gera todas as células ordenadas cronologicamente (Segunda a Domingo)
+  const cells = [];
+  let studiedDaysCount = 0;
+  let pastDaysCount = 0;
+
+  const curr = new Date(startDate);
+  while (curr <= endDate) {
+    const dateStr = getLocalDateISO(curr);
+    const dayBR = curr.toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
+    const isFuture = curr.getTime() > nowMidnight.getTime();
 
     let level = 0;
-    if (hasRealData) {
-      if (sessionDates.has(dateStr)) {
-        level = 3;
-      }
+    let title = "";
+
+    if (isFuture) {
+      level = 0;
+      title = `${dayBR}: Dia futuro`;
     } else {
-      // Mock visual distribution matching reference photo
-      // Consecutive streak in the latest days
-      if (i < streakDays) {
-        level = (i % 3 === 0) ? 4 : (i % 2 === 0 ? 3 : 2);
+      pastDaysCount++;
+      const sec = studiedDayMap.get(dateStr) || 0;
+      if (sec > 0) {
+        studiedDaysCount++;
+        if (sec < 1800) level = 1;
+        else if (sec < 5400) level = 2;
+        else if (sec < 10800) level = 3;
+        else level = 4;
+        title = `${dayBR}: ${formatDurationLabel(sec)} de estudo`;
+      } else if (!hasRealData) {
+        // Mock visual estético para novas contas demonstrando densidade de estudo
+        const dayDiff = Math.round((nowMidnight.getTime() - curr.getTime()) / (1000 * 60 * 60 * 24));
+        if (dayDiff >= 0 && dayDiff < streakDays) {
+          level = (dayDiff % 3 === 0) ? 4 : (dayDiff % 2 === 0 ? 3 : 2);
+          studiedDaysCount++;
+          title = `${dayBR}: Sessão de estudo realizada`;
+        } else if (dayDiff >= 0) {
+          const pseudoRand = (dayDiff * 19 + 7) % 10;
+          if (pseudoRand > 7) { level = 3; studiedDaysCount++; title = `${dayBR}: Sessão de estudo realizada`; }
+          else if (pseudoRand > 5) { level = 2; studiedDaysCount++; title = `${dayBR}: Sessão de estudo realizada`; }
+          else if (pseudoRand > 3) { level = 1; studiedDaysCount++; title = `${dayBR}: Sessão de estudo realizada`; }
+          else { level = 0; title = `${dayBR}: Sem registro`; }
+        }
       } else {
-        const rand = (i * 17 + 23) % 10;
-        if (rand > 7) level = 3;
-        else if (rand > 5) level = 2;
-        else if (rand > 3) level = 1;
+        level = 0;
+        title = `${dayBR}: Sem registro`;
       }
     }
 
-    const dayStr = d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
-    const title = `${dayStr}: ${level > 0 ? "Sessão de estudo realizada" : "Sem registro"}`;
-
-    cells.push({ level, title });
+    const isToday = curr.getTime() === nowMidnight.getTime();
+    cells.push({ level, title, dateStr, isFuture, isToday });
+    curr.setDate(curr.getDate() + 1);
   }
 
+  const consistencyPct = pastDaysCount > 0 ? Math.min(100, Math.round((studiedDaysCount / pastDaysCount) * 100)) : 82;
+
   return {
-    months: [
-      { name: "Jul", span: 4 },
-      { name: "Ago", span: 4 },
-      { name: "Set", span: 4 },
-    ],
+    months,
     cells,
-    consistencyPct: 82,
+    consistencyPct,
+    totalWeeks,
   };
 }
 
@@ -1373,6 +1519,351 @@ function registerDashboardHandlers() {
     closeModal();
     renderDashboard();
     toast("Data da prova atualizada!");
+  };
+
+  window.__editDashboardFocusMessage = () => {
+    const currentFocus = S.dashboardFocusMessage || "Constância vence talento.";
+    const maxLen = 45;
+
+    openModal(`
+      <div class="modal-title">Definir Foco de Hoje</div>
+      <div class="modal-sub">Defina uma frase curta e impactante para inspirar sua sessão diária de estudos.</div>
+
+      <div class="form-group mb20">
+        <label class="form-label" style="font-weight:700;margin-bottom:8px;display:block;">Frase de Foco</label>
+        <input 
+          type="text" 
+          id="dashboard-focus-input" 
+          class="form-input" 
+          maxlength="${maxLen}" 
+          value="${escHtml(currentFocus)}" 
+          placeholder="Ex: Constância vence talento." 
+          autocomplete="off"
+        >
+        <div class="dashboard-modal-char-counter" id="dashboard-focus-counter">
+          ${currentFocus.length}/${maxLen} caracteres
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="window.__resetDashboardFocusMessage()">Restaurar Padrão</button>
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="window.__saveDashboardFocusMessage()">Salvar Foco</button>
+      </div>
+    `);
+
+    setTimeout(() => {
+      const input = document.getElementById("dashboard-focus-input");
+      const counter = document.getElementById("dashboard-focus-counter");
+      if (input && counter) {
+        input.focus();
+        input.select();
+        input.addEventListener("input", () => {
+          const len = input.value.length;
+          counter.textContent = `${len}/${maxLen} caracteres`;
+          if (len >= maxLen) {
+            counter.className = "dashboard-modal-char-counter limit";
+          } else if (len >= maxLen - 8) {
+            counter.className = "dashboard-modal-char-counter warning";
+          } else {
+            counter.className = "dashboard-modal-char-counter";
+          }
+        });
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            window.__saveDashboardFocusMessage();
+          }
+        });
+      }
+    }, 50);
+  };
+
+  window.__resetDashboardFocusMessage = () => {
+    S.dashboardFocusMessage = "Constância vence talento.";
+    if (S.dashboardLayout) {
+      S.dashboardLayout.focusMessage = S.dashboardFocusMessage;
+    }
+    persist();
+    closeModal();
+    renderDashboard();
+    toast("Foco diário restaurado para o padrão!");
+  };
+
+  window.__saveDashboardFocusMessage = () => {
+    const input = document.getElementById("dashboard-focus-input");
+    const val = input ? input.value.trim() : "";
+    const finalVal = val || "Constância vence talento.";
+    S.dashboardFocusMessage = finalVal;
+    if (S.dashboardLayout) {
+      S.dashboardLayout.focusMessage = finalVal;
+    }
+    persist();
+    closeModal();
+    renderDashboard();
+    toast("Foco do dia atualizado com sucesso!");
+  };
+
+  window.__editDashboardMotivationalQuote = () => {
+    const quoteObj = S.dashboardMotivationalQuote || {
+      text: "Pequenos passos diários produzem grandes resultados.",
+      author: "Papirei",
+    };
+    const currentText = quoteObj.text || "Pequenos passos diários produzem grandes resultados.";
+    const currentAuthor = quoteObj.author || "Papirei";
+    const maxLen = 280;
+
+    openModal(`
+      <div class="modal-title">Personalizar Frase Motivacional</div>
+      <div class="modal-sub">Escreva uma mensagem marcante para fortalecer sua disciplina e foco no Dashboard.</div>
+
+      <div class="form-group mb16">
+        <label class="form-label" style="font-weight:700;margin-bottom:8px;display:block;">Frase Inspiradora</label>
+        <textarea 
+          id="dashboard-quote-text-input" 
+          class="form-input" 
+          rows="4" 
+          maxlength="${maxLen}" 
+          style="resize:vertical;line-height:1.45;font-size:13.5px;"
+          placeholder="Digite sua frase motivacional..."
+        >${escHtml(currentText)}</textarea>
+        <div class="dashboard-modal-char-counter" id="dashboard-quote-counter">
+          ${currentText.length}/${maxLen} caracteres
+        </div>
+      </div>
+
+      <div class="form-group mb20">
+        <label class="form-label" style="font-weight:700;margin-bottom:8px;display:block;">Autor ou Fonte</label>
+        <input 
+          type="text" 
+          id="dashboard-quote-author-input" 
+          class="form-input" 
+          maxlength="40" 
+          value="${escHtml(currentAuthor)}" 
+          placeholder="Ex: Papirei, Albert Einstein, Marco Aurélio..."
+          autocomplete="off"
+        >
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="window.__resetDashboardMotivationalQuote()">Restaurar Padrão</button>
+        <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="window.__saveDashboardMotivationalQuote()">Salvar Frase</button>
+      </div>
+    `);
+
+    setTimeout(() => {
+      const textarea = document.getElementById("dashboard-quote-text-input");
+      const counter = document.getElementById("dashboard-quote-counter");
+      if (textarea && counter) {
+        textarea.focus();
+        textarea.addEventListener("input", () => {
+          const len = textarea.value.length;
+          counter.textContent = `${len}/${maxLen} caracteres`;
+          if (len >= maxLen) {
+            counter.className = "dashboard-modal-char-counter limit";
+          } else if (len >= maxLen - 20) {
+            counter.className = "dashboard-modal-char-counter warning";
+          } else {
+            counter.className = "dashboard-modal-char-counter";
+          }
+        });
+      }
+    }, 50);
+  };
+
+  window.__resetDashboardMotivationalQuote = () => {
+    S.dashboardMotivationalQuote = {
+      text: "Pequenos passos diários produzem grandes resultados.",
+      author: "Papirei",
+    };
+    if (S.dashboardLayout) {
+      S.dashboardLayout.motivationalQuote = S.dashboardMotivationalQuote;
+    }
+    persist();
+    closeModal();
+    renderDashboard();
+    toast("Frase motivacional restaurada para o padrão!");
+  };
+
+  window.__saveDashboardMotivationalQuote = () => {
+    const textInput = document.getElementById("dashboard-quote-text-input");
+    const authorInput = document.getElementById("dashboard-quote-author-input");
+    const text = textInput ? textInput.value.trim() : "";
+    const author = authorInput ? authorInput.value.trim() : "";
+
+    const finalText = text || "Pequenos passos diários produzem grandes resultados.";
+    const finalAuthor = author || "Papirei";
+
+    S.dashboardMotivationalQuote = {
+      text: finalText,
+      author: finalAuthor,
+    };
+    if (S.dashboardLayout) {
+      S.dashboardLayout.motivationalQuote = S.dashboardMotivationalQuote;
+    }
+    persist();
+    closeModal();
+    renderDashboard();
+    toast("Frase motivacional atualizada com sucesso!");
+  };
+
+  window.__openHeatmapPaletteModal = () => {
+    const currentColor = S.dashboardHeatmapColor || "#f59e0b";
+    let selectedColor = currentColor;
+
+    function renderPaletteModalContent() {
+      const swatchesHtml = HEATMAP_PRESET_COLORS.map((p) => {
+        const isActive = p.color.toLowerCase() === selectedColor.toLowerCase();
+        return `
+          <div 
+            class="heatmap-palette-option ${isActive ? 'active' : ''}" 
+            onclick="window.__selectHeatmapPreset('${p.color}')"
+            title="${p.name}"
+          >
+            <div class="heatmap-palette-dot" style="background:${p.color};"></div>
+            <span class="heatmap-palette-name">${p.name}</span>
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <div class="modal-title">Paleta de Cores do Heatmap</div>
+        <div class="modal-sub">Escolha uma cor para os quadradinhos do mapa de consistência de estudos.</div>
+
+        <div class="heatmap-preview-strip" id="heatmap-palette-preview-strip">
+          <span class="heatmap-preview-label">Pré-visualização:</span>
+          <div class="heatmap-preview-cell" style="background:#191924;" title="Sem estudo"></div>
+          <div class="heatmap-preview-cell" style="background:${hexToRgba(selectedColor, 0.22)};" title="Nível 1"></div>
+          <div class="heatmap-preview-cell" style="background:${hexToRgba(selectedColor, 0.50)};" title="Nível 2"></div>
+          <div class="heatmap-preview-cell" style="background:${hexToRgba(selectedColor, 0.78)};" title="Nível 3"></div>
+          <div class="heatmap-preview-cell" style="background:${selectedColor};box-shadow:0 0 7px ${hexToRgba(selectedColor, 0.45)};" title="Nível 4"></div>
+        </div>
+
+        <div style="font-size:12px;font-weight:700;margin-bottom:8px;color:var(--text-2);">Cores Recomendadas</div>
+        <div class="heatmap-palette-grid">
+          ${swatchesHtml}
+        </div>
+
+        <div class="heatmap-custom-color-row">
+          <div class="heatmap-custom-color-left">
+            <input 
+              type="color" 
+              id="heatmap-native-color-picker" 
+              class="heatmap-color-picker-native" 
+              value="${selectedColor}"
+            >
+            <div>
+              <div style="font-size:12.5px;font-weight:700;color:var(--text);">Cor Livre Personalizada</div>
+              <div style="font-size:11px;color:var(--text-3);">Clique no círculo para abrir o seletor completo</div>
+            </div>
+          </div>
+          <input 
+            type="text" 
+            id="heatmap-hex-input" 
+            class="form-input" 
+            style="width:95px;font-family:var(--mono);text-align:center;font-weight:700;" 
+            value="${selectedColor.toUpperCase()}" 
+            maxlength="7"
+          >
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-ghost" onclick="window.__resetHeatmapColor()">Restaurar Padrão</button>
+          <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
+          <button class="btn btn-primary" onclick="window.__saveHeatmapColor()">Salvar Cor</button>
+        </div>
+      `;
+    }
+
+    openModal(renderPaletteModalContent());
+
+    window.__selectHeatmapPreset = (hex) => {
+      selectedColor = hex;
+      updateModalColorUI(hex);
+    };
+
+    function updateModalColorUI(hex) {
+      const hexInput = document.getElementById("heatmap-hex-input");
+      const nativePicker = document.getElementById("heatmap-native-color-picker");
+      const previewStrip = document.getElementById("heatmap-palette-preview-strip");
+
+      if (hexInput) hexInput.value = hex.toUpperCase();
+      if (nativePicker) nativePicker.value = hex;
+
+      if (previewStrip) {
+        previewStrip.innerHTML = `
+          <span class="heatmap-preview-label">Pré-visualização:</span>
+          <div class="heatmap-preview-cell" style="background:#191924;" title="Sem estudo"></div>
+          <div class="heatmap-preview-cell" style="background:${hexToRgba(hex, 0.22)};" title="Nível 1"></div>
+          <div class="heatmap-preview-cell" style="background:${hexToRgba(hex, 0.50)};" title="Nível 2"></div>
+          <div class="heatmap-preview-cell" style="background:${hexToRgba(hex, 0.78)};" title="Nível 3"></div>
+          <div class="heatmap-preview-cell" style="background:${hex};box-shadow:0 0 7px ${hexToRgba(hex, 0.45)};" title="Nível 4"></div>
+        `;
+      }
+
+      const options = document.querySelectorAll(".heatmap-palette-option");
+      options.forEach((opt) => {
+        const dot = opt.querySelector(".heatmap-palette-dot");
+        if (dot && dot.style.background.toLowerCase() === hex.toLowerCase()) {
+          opt.classList.add("active");
+        } else {
+          opt.classList.remove("active");
+        }
+      });
+    }
+
+    setTimeout(() => {
+      const nativePicker = document.getElementById("heatmap-native-color-picker");
+      const hexInput = document.getElementById("heatmap-hex-input");
+
+      if (nativePicker) {
+        nativePicker.addEventListener("input", (e) => {
+          selectedColor = e.target.value;
+          updateModalColorUI(selectedColor);
+        });
+      }
+
+      if (hexInput) {
+        hexInput.addEventListener("input", (e) => {
+          let val = e.target.value.trim();
+          if (!val.startsWith("#")) val = "#" + val;
+          if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+            selectedColor = val;
+            updateModalColorUI(selectedColor);
+          }
+        });
+      }
+    }, 50);
+
+    window.__saveHeatmapColor = () => {
+      S.dashboardHeatmapColor = selectedColor;
+      if (S.dashboardLayout) {
+        S.dashboardLayout.heatmapColor = selectedColor;
+      }
+      persist();
+      closeModal();
+      renderDashboard();
+      toast("Cor do heatmap atualizada com sucesso!");
+    };
+
+    window.__resetHeatmapColor = () => {
+      selectedColor = "#f59e0b";
+      S.dashboardHeatmapColor = "#f59e0b";
+      if (S.dashboardLayout) {
+        S.dashboardLayout.heatmapColor = "#f59e0b";
+      }
+      persist();
+      closeModal();
+      renderDashboard();
+      toast("Cor padrão do heatmap restaurada!");
+    };
+  };
+
+  window.__scrollHeatmap = (dir) => {
+    const leftEl = document.querySelector(".dashboard-heatmap-left");
+    if (!leftEl) return;
+    leftEl.scrollBy({ left: dir * 190, behavior: "smooth" });
   };
 
   window.__toggleDashboardEditMode = () => {
