@@ -66,6 +66,23 @@ export function setBackupNotifier(fn) {
   _notifyBackupChange = fn;
 }
 
+export const DEFAULT_DASHBOARD_LAYOUT = {
+  widgets: [
+    { id: "metric-cycle", visible: true, colSpan: 3, rowSpan: 1 },
+    { id: "metric-disciplines", visible: true, colSpan: 3, rowSpan: 1 },
+    { id: "metric-time", visible: true, colSpan: 3, rowSpan: 1 },
+    { id: "metric-streak", visible: true, colSpan: 3, rowSpan: 1 },
+    { id: "chart-weekly-hours", visible: true, colSpan: 7, rowSpan: 2 },
+    { id: "chart-discipline-dist", visible: true, colSpan: 5, rowSpan: 2 },
+    { id: "card-performance", visible: true, colSpan: 4, rowSpan: 2 },
+    { id: "card-discipline-status", visible: true, colSpan: 4, rowSpan: 2 },
+    { id: "card-upcoming-activities", visible: true, colSpan: 4, rowSpan: 2 },
+    { id: "card-cycle-goals", visible: true, colSpan: 4, rowSpan: 2 },
+    { id: "card-quote", visible: true, colSpan: 3, rowSpan: 2 },
+    { id: "card-heatmap", visible: true, colSpan: 5, rowSpan: 2 },
+  ],
+};
+
 function createDefaultState() {
   return {
     _stateVersion: STATE_VERSION,
@@ -189,6 +206,9 @@ function createDefaultState() {
 
     // ── Preferência de exibição da barra de progresso da sidebar ('cycle' | 'block') ──
     sidebarProgressMode: "cycle",
+
+    // ── Layout e customização do Dashboard (Drag & Drop, tamanhos e visibilidade) ──
+    dashboardLayout: JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_LAYOUT)),
 
     // Migration flag
     _migrated: false,
@@ -590,6 +610,29 @@ export function normalizeState(state) {
   // Ensure sidebarProgressMode is valid
   if (state.sidebarProgressMode !== "block" && state.sidebarProgressMode !== "cycle") {
     state.sidebarProgressMode = "cycle";
+  }
+
+  // Ensure dashboardLayout is valid and complete
+  if (!state.dashboardLayout || !Array.isArray(state.dashboardLayout.widgets)) {
+    state.dashboardLayout = JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_LAYOUT));
+  } else {
+    const existingIds = new Set(state.dashboardLayout.widgets.map((w) => w.id));
+    DEFAULT_DASHBOARD_LAYOUT.widgets.forEach((defW) => {
+      if (!existingIds.has(defW.id)) {
+        state.dashboardLayout.widgets.push({ ...defW });
+      }
+    });
+    // Ensure all widgets have valid colSpan and rowSpan
+    state.dashboardLayout.widgets.forEach((w) => {
+      if (!w.colSpan || typeof w.colSpan !== "number") {
+        const def = DEFAULT_DASHBOARD_LAYOUT.widgets.find((dw) => dw.id === w.id);
+        w.colSpan = def ? def.colSpan : 4;
+      }
+      if (!w.rowSpan || typeof w.rowSpan !== "number") {
+        const def = DEFAULT_DASHBOARD_LAYOUT.widgets.find((dw) => dw.id === w.id);
+        w.rowSpan = def ? def.rowSpan : 2;
+      }
+    });
   }
 
   // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags

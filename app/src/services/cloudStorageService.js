@@ -314,6 +314,8 @@ export async function loadStateFromCloud(userId) {
 
     const lastServerUpdatedAt = maxServerTime > 0 ? new Date(maxServerTime).toISOString() : null;
 
+    const dashboardLayout = settingsData?.dashboard_layout || rotationState?.dashboardLayout || null;
+
     return {
       concursos,
       redacaoSessions,
@@ -321,6 +323,7 @@ export async function loadStateFromCloud(userId) {
       ciclosConfig: cicloData,
       userSettings: settingsData,
       userBackups: backupData,
+      dashboardLayout,
       lastServerUpdatedAt,
     };
   } catch (err) {
@@ -586,6 +589,7 @@ export async function syncStateToCloud(user, state) {
         interleaving: state.interleaving || {},
         customMicroblock: state.customMicroblock || [],
         sidebarProgressMode: state.sidebarProgressMode || 'cycle',
+        dashboardLayout: state.dashboardLayout || null,
         customCycleDetails: {
           name: state.customCycle?.name || "Ciclo de Estudo Personalizado",
           disciplines: state.customCycle?.disciplines || [],
@@ -608,14 +612,26 @@ export async function syncStateToCloud(user, state) {
     if (cErr) console.warn('[CloudStorage] Aviso ao salvar ciclos_config:', cErr.message);
 
     // 5. User Settings
-    const { error: sErr } = await supabase.from('user_settings').upsert({
+    const userSettingsPayload = {
       user_id: userId,
       cfg_teoria: state.cfgTeoria || 90,
       cfg_questoes: state.cfgQuestoes || 90,
       revisao_config: state.revisaoConfig || {},
       updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id' });
-    if (sErr) console.warn('[CloudStorage] Aviso ao salvar user_settings:', sErr.message);
+    };
+    if (state.dashboardLayout) {
+      userSettingsPayload.dashboard_layout = state.dashboardLayout;
+    }
+    const { error: sErr } = await supabase.from('user_settings').upsert(userSettingsPayload, { onConflict: 'user_id' });
+    if (sErr) {
+      if (sErr.message && sErr.message.includes('dashboard_layout')) {
+        delete userSettingsPayload.dashboard_layout;
+        const { error: retryErr } = await supabase.from('user_settings').upsert(userSettingsPayload, { onConflict: 'user_id' });
+        if (retryErr) console.warn('[CloudStorage] Aviso ao salvar user_settings:', retryErr.message);
+      } else {
+        console.warn('[CloudStorage] Aviso ao salvar user_settings:', sErr.message);
+      }
+    }
 
     // 6. User Backups
     if (state.backupSettings) {
@@ -753,6 +769,9 @@ export function applyCloudDataToState(cloudData, state, options = {}) {
     state.interleaving = rot.interleaving ? (replaceAll ? { ...rot.interleaving } : { ...(state.interleaving || {}), ...rot.interleaving }) : (replaceAll ? { activeTheoryIndices: [] } : state.interleaving);
     state.customMicroblock = Array.isArray(rot.customMicroblock) ? rot.customMicroblock : (replaceAll ? [] : state.customMicroblock);
     state.sidebarProgressMode = rot.sidebarProgressMode || (replaceAll ? 'cycle' : state.sidebarProgressMode);
+    if (cloudData.dashboardLayout && Array.isArray(cloudData.dashboardLayout.widgets)) {
+      state.dashboardLayout = cloudData.dashboardLayout;
+    }
 
     if (rot.customCycleDetails) {
       const ccd = rot.customCycleDetails;
@@ -812,6 +831,12 @@ export function applyCloudDataToState(cloudData, state, options = {}) {
     if (us.revisao_config) {
       state.revisaoConfig = replaceAll ? { ...us.revisao_config } : { ...(state.revisaoConfig || {}), ...us.revisao_config };
     }
+  }
+
+  // 4.1. Dashboard Layout
+  const cloudLayout = cloudData.dashboardLayout || cloudData.userSettings?.dashboard_layout || cloudData.ciclosConfig?.rotation_state?.dashboardLayout;
+  if (cloudLayout && Array.isArray(cloudLayout.widgets)) {
+    state.dashboardLayout = cloudLayout;
   }
 
   // 5. User Backups
