@@ -167,6 +167,7 @@ export function renderDashboard() {
   const hiddenWidgetsCount = S.dashboardLayout.widgets.filter((w) => w.visible === false).length;
 
   const focusMessage = S.dashboardFocusMessage || "Constância vence talento.";
+  const isPreEdital = S.targetExamPhase === "pre_edital";
 
   container.innerHTML = `
     <div class="dashboard-wrapper">
@@ -196,27 +197,31 @@ export function renderDashboard() {
 
         <div class="dashboard-header-widgets">
           <!-- Widget: Foco de hoje -->
-          <div class="dashboard-pill-card dashboard-pill-clickable" onclick="window.__editDashboardFocusMessage()" title="Clique para alterar a frase de foco de hoje">
+          <div class="dashboard-pill-card dashboard-pill-clickable" onclick="window.__editDashboardFocusMessage()" title="Clique para alterar a frase de foco">
             <div class="dashboard-pill-icon">
               ${icon("target", { size: 16 })}
             </div>
             <div class="dashboard-pill-text">
-              <span class="dashboard-pill-label">Foco de hoje:</span>
               <span class="dashboard-pill-val">${escHtml(focusMessage)}</span>
             </div>
           </div>
 
-          <!-- Widget: Faltam X dias para a prova -->
-          <div class="dashboard-pill-card calendar-card dashboard-pill-clickable" onclick="window.__setDashboardExamDate()" title="Clique para configurar a data da prova">
+          <!-- Widget: Faltam X dias para a prova / Fase Pré-Edital -->
+          <div class="dashboard-pill-card calendar-card dashboard-pill-clickable" onclick="window.__setDashboardExamDate()" title="Clique para configurar a fase e data da prova">
             <div class="dashboard-pill-icon calendar">
               ${icon("calendar", { size: 16 })}
             </div>
             <div class="dashboard-pill-text">
-              <span class="dashboard-pill-label">Faltam</span>
-              <div class="dashboard-pill-countdown">
-                <span class="dashboard-pill-countdown-num">${countdownDays} dias</span>
-                <span class="dashboard-pill-countdown-sub">para a prova</span>
-              </div>
+              ${isPreEdital ? `
+                <div class="dashboard-pill-countdown">
+                  <span class="dashboard-pill-countdown-num">Pré-Edital</span>
+                </div>
+              ` : `
+                <div class="dashboard-pill-countdown">
+                  <span class="dashboard-pill-countdown-num">${countdownDays} dias</span>
+                  <span class="dashboard-pill-countdown-sub">para a prova</span>
+                </div>
+              `}
             </div>
           </div>
         </div>
@@ -1492,33 +1497,114 @@ function getHeatmapData(streakDays) {
 function registerDashboardHandlers() {
   window.__setDashboardExamDate = () => {
     const currentDate = S.targetExamDate || "";
-    openModal(`
-      <div class="modal-title">Definir Data da Prova</div>
-      <div class="modal-sub">Defina o dia da realização do exame para acompanhar a contagem regressiva diretamente no Dashboard.</div>
+    let selectedPhase = S.targetExamPhase || (S.targetExamDate ? "pos_edital" : "pos_edital");
 
-      <div class="form-group mb20">
+    openModal(`
+      <div class="modal-title">Fase do Concurso e Data da Prova</div>
+      <div class="modal-sub">Selecione o momento da sua preparação e configure a data do exame para acompanhar no Dashboard.</div>
+
+      <div class="exam-phase-grid">
+        <div 
+          class="exam-phase-card ${selectedPhase === 'pre_edital' ? 'active' : ''}" 
+          data-phase="pre_edital" 
+          onclick="window.__selectExamPhaseOption('pre_edital')"
+        >
+          <div class="exam-phase-header">
+            <span class="exam-phase-title">Fase de Pré-Edital</span>
+            <div class="exam-phase-radio">
+              <div class="exam-phase-radio-dot"></div>
+            </div>
+          </div>
+          <span class="exam-phase-desc">Edital ainda não publicado. O painel exibirá "Pré-Edital".</span>
+        </div>
+
+        <div 
+          class="exam-phase-card ${selectedPhase === 'pos_edital' ? 'active' : ''}" 
+          data-phase="pos_edital" 
+          onclick="window.__selectExamPhaseOption('pos_edital')"
+        >
+          <div class="exam-phase-header">
+            <span class="exam-phase-title">Fase de Pós-Edital</span>
+            <div class="exam-phase-radio">
+              <div class="exam-phase-radio-dot"></div>
+            </div>
+          </div>
+          <span class="exam-phase-desc">Edital publicado com data da prova definida.</span>
+        </div>
+      </div>
+
+      <!-- Info box for Pre-Edital -->
+      <div class="exam-phase-info-box" id="dashboard-exam-pre-info" style="${selectedPhase === 'pre_edital' ? 'display:flex;' : 'display:none;'}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        <span>Seu concurso está em fase pré-edital. O painel do Dashboard exibirá <strong>Pré-Edital</strong> ao invés da contagem de dias.</span>
+      </div>
+
+      <!-- Date input group for Pos-Edital -->
+      <div class="form-group mb20" id="dashboard-exam-date-group" style="${selectedPhase === 'pos_edital' ? 'display:block;' : 'display:none;'}">
         <label class="form-label" style="font-weight:700;margin-bottom:8px;display:block;">Data da Prova</label>
         <input type="date" id="dashboard-exam-date-input" class="form-input" value="${currentDate}">
+        <div style="font-size:11.5px;color:var(--text-3);margin-top:6px;">
+          O sistema calculará automaticamente os dias restantes até a realização do exame.
+        </div>
       </div>
 
       <div class="modal-actions">
         <button class="btn" data-modal-close onclick="window.__closeModal()">Cancelar</button>
-        <button class="btn btn-primary" onclick="window.__saveDashboardExamDate()">Salvar Data</button>
+        <button class="btn btn-primary" id="dashboard-save-exam-btn" onclick="window.__saveDashboardExamDate()">
+          ${selectedPhase === 'pre_edital' ? 'Salvar Fase' : 'Salvar Data'}
+        </button>
       </div>
     `);
-  };
 
-  window.__saveDashboardExamDate = () => {
-    const input = document.getElementById("dashboard-exam-date-input");
-    if (!input || !input.value) {
-      toast("Selecione uma data válida");
-      return;
-    }
-    S.targetExamDate = input.value;
-    persist();
-    closeModal();
-    renderDashboard();
-    toast("Data da prova atualizada!");
+    window.__selectExamPhaseOption = (phase) => {
+      selectedPhase = phase;
+      const cards = document.querySelectorAll(".exam-phase-card");
+      cards.forEach((c) => {
+        if (c.dataset.phase === phase) {
+          c.classList.add("active");
+        } else {
+          c.classList.remove("active");
+        }
+      });
+
+      const dateGroup = document.getElementById("dashboard-exam-date-group");
+      const preInfo = document.getElementById("dashboard-exam-pre-info");
+      const saveBtn = document.getElementById("dashboard-save-exam-btn");
+
+      if (phase === "pre_edital") {
+        if (dateGroup) dateGroup.style.display = "none";
+        if (preInfo) preInfo.style.display = "flex";
+        if (saveBtn) saveBtn.textContent = "Salvar Fase";
+      } else {
+        if (dateGroup) dateGroup.style.display = "block";
+        if (preInfo) preInfo.style.display = "none";
+        if (saveBtn) saveBtn.textContent = "Salvar Data";
+      }
+    };
+
+    window.__saveDashboardExamDate = () => {
+      if (selectedPhase === "pre_edital") {
+        S.targetExamPhase = "pre_edital";
+        persist();
+        closeModal();
+        renderDashboard();
+        toast("Fase de Pré-Edital configurada com sucesso!");
+        return;
+      }
+
+      // Pós-Edital
+      const input = document.getElementById("dashboard-exam-date-input");
+      if (!input || !input.value) {
+        toast("Selecione a data da prova para a fase pós-edital");
+        return;
+      }
+      S.targetExamPhase = "pos_edital";
+      S.targetExamDate = input.value;
+      persist();
+      closeModal();
+      renderDashboard();
+      toast("Data da prova e fase pós-edital configuradas!");
+    };
   };
 
   window.__editDashboardFocusMessage = () => {

@@ -594,6 +594,7 @@ export async function syncStateToCloud(user, state) {
         dashboardMotivationalQuote: state.dashboardMotivationalQuote || null,
         dashboardHeatmapColor: state.dashboardHeatmapColor || "#f59e0b",
         targetExamDate: state.targetExamDate || null,
+        targetExamPhase: state.targetExamPhase || "pos_edital",
         customCycleDetails: {
           name: state.customCycle?.name || "Ciclo de Estudo Personalizado",
           disciplines: state.customCycle?.disciplines || [],
@@ -853,8 +854,11 @@ export function applyCloudDataToState(cloudData, state, options = {}) {
   } else if (cloudLayout?.motivationalQuote) {
     state.dashboardMotivationalQuote = cloudLayout.motivationalQuote;
   }
-  if (cloudRot?.targetExamDate) {
+  if (cloudRot?.targetExamDate !== undefined) {
     state.targetExamDate = cloudRot.targetExamDate;
+  }
+  if (cloudRot?.targetExamPhase) {
+    state.targetExamPhase = cloudRot.targetExamPhase;
   }
   if (cloudRot?.dashboardHeatmapColor) {
     state.dashboardHeatmapColor = cloudRot.dashboardHeatmapColor;

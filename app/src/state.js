@@ -220,6 +220,10 @@ function createDefaultState() {
     // ── Cor da Consistência de Estudo (Heatmap) ──
     dashboardHeatmapColor: "#f59e0b",
 
+    // ── Data e Fase da Prova (Dashboard) ──
+    targetExamDate: null,
+    targetExamPhase: "pos_edital", // "pre_edital" | "pos_edital"
+
     // Migration flag
     _migrated: false,
   };
@@ -668,6 +672,11 @@ export function normalizeState(state) {
   // Ensure dashboardHeatmapColor is valid
   if (!state.dashboardHeatmapColor || typeof state.dashboardHeatmapColor !== "string") {
     state.dashboardHeatmapColor = state.dashboardLayout?.heatmapColor || "#f59e0b";
+  }
+
+  // Ensure targetExamPhase is valid
+  if (!state.targetExamPhase || (state.targetExamPhase !== "pre_edital" && state.targetExamPhase !== "pos_edital")) {
+    state.targetExamPhase = state.targetExamDate ? "pos_edital" : "pos_edital";
   }
 
   // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags

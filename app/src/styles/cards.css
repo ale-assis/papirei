@@ -6027,11 +6027,11 @@ body.modal-open {
   background: #15151e;
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: var(--radius-xl);
-  padding: 10px 18px;
+  padding: 8px 16px;
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
+  min-height: 48px;
   box-sizing: border-box;
   transform: translateZ(0);
   transition:
@@ -6082,7 +6082,7 @@ body.modal-open {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2.5px;
+  gap: 2px;
 }
 
 .dashboard-pill-label {
@@ -6093,22 +6093,22 @@ body.modal-open {
 }
 
 .dashboard-pill-val {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--primary-text);
-  line-height: 1.3;
+  line-height: 1.25;
 }
 
 .dashboard-pill-countdown {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 7px;
   line-height: 1;
 }
 
 .dashboard-pill-countdown-num {
   font-family: var(--font-heading);
-  font-size: 17px;
+  font-size: 15.5px;
   font-weight: 700;
   color: var(--text);
   line-height: 1;
@@ -6932,6 +6932,109 @@ body.modal-open {
 }
 .dashboard-modal-char-counter.limit {
   color: #ef4444;
+}
+
+/* Modal de Fase do Concurso e Data da Prova */
+.exam-phase-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.exam-phase-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1.5px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  text-align: left;
+  transform: translateZ(0);
+  transition:
+    border-color 0.12s var(--ease-smooth),
+    background 0.12s var(--ease-smooth),
+    transform 0.12s var(--ease-smooth);
+}
+
+.exam-phase-card:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.18);
+  transform: translateY(-1px);
+}
+
+.exam-phase-card.active {
+  background: rgba(59, 130, 246, 0.09);
+  border-color: #3b82f6;
+  box-shadow: 0 0 14px rgba(59, 130, 246, 0.18);
+}
+
+.exam-phase-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.exam-phase-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.exam-phase-radio {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease;
+}
+
+.exam-phase-card.active .exam-phase-radio {
+  border-color: #3b82f6;
+}
+
+.exam-phase-radio-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3b82f6;
+  display: none;
+}
+
+.exam-phase-card.active .exam-phase-radio-dot {
+  display: block;
+}
+
+.exam-phase-desc {
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.35;
+}
+
+.exam-phase-info-box {
+  padding: 12px 14px;
+  background: rgba(59, 130, 246, 0.07);
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  border-radius: var(--radius-lg);
+  font-size: 12px;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  line-height: 1.4;
+}
+
+.exam-phase-info-box svg {
+  flex-shrink: 0;
+  color: #60a5fa;
 }
 
 /* Heatmap de Consistência */
