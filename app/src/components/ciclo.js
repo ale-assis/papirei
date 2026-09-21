@@ -310,8 +310,10 @@ export function getCustomCycleStats(cc = S.customCycle) {
   let totalCycleDays = 0;
   let totalLeiSecaDays = 0;
   let loggedLeiSecaCount = 0;
+  let loggedFreeStudyCount = 0;
   let effectiveDaysCompleted = 0;
   let studiedCycleDays = 0;
+  let totalStudiedDays = 0;
   let pct = 0;
   let currentDisc = null;
   let finished = false;
@@ -327,6 +329,11 @@ export function getCustomCycleStats(cc = S.customCycle) {
       (k) =>
         cc.log[k]?.disciplineId === LEI_SECA_DISC_ID ||
         cc.log[k]?.status === "studied_lei_seca",
+    ).length;
+    loggedFreeStudyCount = cycleLogKeys.filter(
+      (k) =>
+        cc.log[k]?.disciplineId === FREE_STUDY_DISC_ID ||
+        cc.log[k]?.status === "studied_free",
     ).length;
     const remainingLeiSecaDays = projection.filter((p) => p.leiSeca).length;
     totalLeiSecaDays = loggedLeiSecaCount + remainingLeiSecaDays;
@@ -347,6 +354,11 @@ export function getCustomCycleStats(cc = S.customCycle) {
       ? effectiveDaysCompleted + loggedLeiSecaCount
       : effectiveDaysCompleted;
 
+    totalStudiedDays =
+      effectiveDaysCompleted +
+      (cc.leiSeca || loggedLeiSecaCount > 0 ? loggedLeiSecaCount : 0) +
+      loggedFreeStudyCount;
+
     pct = totalCycleDays > 0 ? Math.min(100, Math.round((studiedCycleDays / totalCycleDays) * 100)) : 0;
   }
 
@@ -357,8 +369,10 @@ export function getCustomCycleStats(cc = S.customCycle) {
     totalCycleDays,
     totalLeiSecaDays,
     loggedLeiSecaCount,
+    loggedFreeStudyCount,
     effectiveDaysCompleted,
     studiedCycleDays,
+    totalStudiedDays,
     pct,
     finished,
     currentDisc,
@@ -421,6 +435,21 @@ export function renderCiclo() {
   }
 }
 
+// ── Helper to format breakdown of studied days by modality ──
+function formatStudiedBreakdown(
+  effectiveDaysCompleted,
+  loggedLeiSecaCount,
+  loggedFreeStudyCount,
+  isLeiSecaActive,
+) {
+  const parts = [`${effectiveDaysCompleted}d matérias`];
+  if (isLeiSecaActive || loggedLeiSecaCount > 0) {
+    parts.push(`${loggedLeiSecaCount}d Lei Seca`);
+  }
+  parts.push(`${loggedFreeStudyCount}d Estudo Livre`);
+  return parts.join(" + ");
+}
+
 // ═══ HUB VIEW (TELA INICIAL DE CICLOS) ═══
 function renderHub(container) {
   const cc = S.customCycle || {};
@@ -432,8 +461,10 @@ function renderHub(container) {
     totalCycleDays,
     totalLeiSecaDays,
     loggedLeiSecaCount,
+    loggedFreeStudyCount,
     effectiveDaysCompleted,
     studiedCycleDays,
+    totalStudiedDays,
     pct,
     finished,
     currentDisc,
@@ -589,11 +620,11 @@ function renderHub(container) {
             <div>
               <div style="font-size:11.5px;text-transform:uppercase;font-weight:700;letter-spacing:0.04em;color:var(--text-3);margin-bottom:6px;">Dias Estudados</div>
               <div style="font-size:19px;font-weight:700;color:#10B981;font-family:var(--font-heading);">
-                ${studiedCycleDays} <span style="font-size:13px;color:var(--text-2);font-weight:500;">dias</span>
+                ${totalStudiedDays} <span style="font-size:13px;color:var(--text-2);font-weight:500;">dia${totalStudiedDays !== 1 ? "s" : ""}</span>
               </div>
             </div>
-            <div style="font-size:13px;color:#ffffff;font-weight:700;margin-top:10px;line-height:1.35;">
-              ${cc.leiSeca ? `${effectiveDaysCompleted}d matérias + ${loggedLeiSecaCount}d Lei Seca` : "Cumpridos até hoje"}
+            <div style="font-size:13px;color:#ffffff;font-weight:700;margin-top:10px;line-height:1.35;" title="${formatStudiedBreakdown(effectiveDaysCompleted, loggedLeiSecaCount, loggedFreeStudyCount, cc.leiSeca)}">
+              ${formatStudiedBreakdown(effectiveDaysCompleted, loggedLeiSecaCount, loggedFreeStudyCount, cc.leiSeca)}
             </div>
           </div>
 
@@ -1892,6 +1923,11 @@ function renderActiveCycle(container) {
       cc.log[k].disciplineId === LEI_SECA_DISC_ID ||
       cc.log[k].status === "studied_lei_seca",
   ).length;
+  const loggedFreeStudyCount = cycleLogKeys.filter(
+    (k) =>
+      cc.log[k].disciplineId === FREE_STUDY_DISC_ID ||
+      cc.log[k].status === "studied_free",
+  ).length;
   const remainingTotalDays = projection.length;
   const remainingDiscDays = projection.filter((p) => !p.leiSeca).length;
   const remainingLeiSecaDays = projection.filter((p) => p.leiSeca).length;
@@ -1902,6 +1938,10 @@ function renderActiveCycle(container) {
   const studiedCycleDays = cc.leiSeca
     ? effectiveDaysCompleted + loggedLeiSecaCount
     : effectiveDaysCompleted;
+  const totalStudiedDays =
+    effectiveDaysCompleted +
+    (cc.leiSeca || loggedLeiSecaCount > 0 ? loggedLeiSecaCount : 0) +
+    loggedFreeStudyCount;
   const currentDiscDays = currentDisc
     ? currentDisc.skippedDebt
       ? 1
@@ -1976,10 +2016,10 @@ function renderActiveCycle(container) {
                 Quantidade de dias estudados
               </div>
               <div class="cycle-stat-val">
-                <span style="color:#10B981;font-weight:700;">${studiedCycleDays}</span> <span class="cycle-stat-unit">dia${studiedCycleDays !== 1 ? "s" : ""}</span>
+                <span style="color:#10B981;font-weight:700;">${totalStudiedDays}</span> <span class="cycle-stat-unit">dia${totalStudiedDays !== 1 ? "s" : ""}</span>
               </div>
-              <div class="cycle-stat-sub" title="${cc.leiSeca ? `${effectiveDaysCompleted}d matérias + ${loggedLeiSecaCount}d Lei Seca` : `${studiedCycleDays} dias estudados até hoje`}">
-                ${cc.leiSeca ? `${effectiveDaysCompleted}d matérias + ${loggedLeiSecaCount}d Lei Seca` : "Dias estudados até hoje"}
+              <div class="cycle-stat-sub" title="${formatStudiedBreakdown(effectiveDaysCompleted, loggedLeiSecaCount, loggedFreeStudyCount, cc.leiSeca)}">
+                ${formatStudiedBreakdown(effectiveDaysCompleted, loggedLeiSecaCount, loggedFreeStudyCount, cc.leiSeca)}
               </div>
             </div>
 
