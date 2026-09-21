@@ -1603,15 +1603,17 @@ export function getDisciplineCycleProgress(disciplineId) {
     return { inCycle: true, totalDays, completedDays: 0, isFinished: false, pct: 0, disc: cDisc };
   }
 
-  // Count effective studied days from log (excluding lei seca days)
+  // Count effective studied days from log (excluding lei seca and free study days)
   const LEI_SECA_DISC_ID = "__lei_seca__";
+  const FREE_STUDY_DISC_ID = "__estudo_livre__";
   const logEntries = Object.values(cc.log || {});
   let effectiveDaysCompleted = 0;
   logEntries.forEach((entry) => {
     if (
       entry &&
       entry.status === "studied" &&
-      entry.disciplineId !== LEI_SECA_DISC_ID
+      entry.disciplineId !== LEI_SECA_DISC_ID &&
+      entry.disciplineId !== FREE_STUDY_DISC_ID
     ) {
       effectiveDaysCompleted++;
     }

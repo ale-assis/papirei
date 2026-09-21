@@ -948,7 +948,7 @@ function calculateUserStreak() {
   }
   if (S.customCycle && S.customCycle.log) {
     Object.entries(S.customCycle.log).forEach(([d, item]) => {
-      if (item && item.status === "studied") datesSet.add(d);
+      if (item && typeof item.status === "string" && item.status.startsWith("studied")) datesSet.add(d);
     });
   }
 
@@ -1395,7 +1395,7 @@ function getHeatmapData(streakDays) {
   });
   if (S.customCycle && S.customCycle.log) {
     Object.entries(S.customCycle.log).forEach(([dStr, item]) => {
-      if (item && item.status === "studied") {
+      if (item && typeof item.status === "string" && item.status.startsWith("studied")) {
         studiedDayMap.set(dStr, Math.max(studiedDayMap.get(dStr) || 0, 3600));
       }
     });

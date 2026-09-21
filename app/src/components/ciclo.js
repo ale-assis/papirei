@@ -217,6 +217,8 @@ function addLeiSecaSegment(cc, startDate, startsWithStudy) {
 
 // Special discipline ID for lei seca log entries
 const LEI_SECA_DISC_ID = "__lei_seca__";
+// Special discipline ID for free study log entries (outside cycle curriculum)
+const FREE_STUDY_DISC_ID = "__estudo_livre__";
 
 // ── Short name helper (editable abbreviation for calendar) ──
 function getShortName(disc) {
@@ -243,13 +245,14 @@ export function computeCycleState(targetCC) {
   const today = toKey(new Date());
   const order = getRotatedOrder(cc);
 
-  // Count effective study days completed (studied only, excluding lei seca days)
+  // Count effective study days completed (studied only, excluding lei seca and free study days)
   const logDates = Object.keys(cc.log || {}).sort();
   let effectiveDaysCompleted = 0;
   logDates.forEach((dk) => {
     if (
       cc.log[dk]?.status === "studied" &&
-      cc.log[dk]?.disciplineId !== LEI_SECA_DISC_ID
+      cc.log[dk]?.disciplineId !== LEI_SECA_DISC_ID &&
+      cc.log[dk]?.disciplineId !== FREE_STUDY_DISC_ID
     )
       effectiveDaysCompleted++;
   });
@@ -1811,13 +1814,16 @@ function renderActiveCycle(container) {
               : `
             <div class="anki-bar" style="justify-content:center;gap:12px;flex-wrap:wrap">
               ${
-                cc.log[today]?.disciplineId === LEI_SECA_DISC_ID
-                  ? cc.log[today]?.status === "studied_lei_seca"
-                    ? '<span class="pill pill-lei-seca">📜 Lei Seca estudada hoje</span>'
-                    : '<span class="pill pill-red">✗ Dia de Lei Seca não estudado</span>'
-                  : cc.log[today]?.status === "studied"
-                    ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
-                    : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'
+                cc.log[today]?.disciplineId === FREE_STUDY_DISC_ID ||
+                cc.log[today]?.status === "studied_free"
+                  ? '<span class="pill pill-free-study">📖 Dia de Estudo Livre</span>'
+                  : cc.log[today]?.disciplineId === LEI_SECA_DISC_ID
+                    ? cc.log[today]?.status === "studied_lei_seca"
+                      ? '<span class="pill pill-lei-seca">📜 Lei Seca estudada hoje</span>'
+                      : '<span class="pill pill-red">✗ Dia de Lei Seca não estudado</span>'
+                    : cc.log[today]?.status === "studied"
+                      ? '<span class="pill pill-done">✓ Dia registrado como estudado</span>'
+                      : '<span class="pill pill-red">✗ Dia registrado como não estudado</span>'
               }
               <button class="btn btn-sm btn-ghost cycle-undo-btn" onclick="window.__cycleUndoLog()" title="Desfazer registro de hoje">
                 ↩ Desfazer
@@ -2031,6 +2037,13 @@ function renderActiveCycle(container) {
     if (cc.log[key]) return;
     const st = computeCycleState();
     if (!st) return;
+    if (status === "studied_free") {
+      cc.log[key] = { status: "studied_free", disciplineId: FREE_STUDY_DISC_ID };
+      notifyCycleChange();
+      renderCiclo();
+      toast("📖 Dia de Estudo Livre registrado ✓");
+      return;
+    }
     if (st.todayIsLeiSeca && status === "skipped") {
       window.__cycleLeiSecaAction(key);
       return;
@@ -2077,6 +2090,9 @@ function renderActiveCycle(container) {
         <button class="btn cycle-btn-skipped" id="btn-date-skipped" style="width:100%;text-align:center;flex:unset">
           <span style="font-size:18px">✗</span> Não estudei neste dia
         </button>
+        <button class="btn cycle-btn-free-study" id="btn-date-free" style="width:100%;text-align:center">
+          <span style="font-size:18px">📖</span> Dia de Estudo Livre
+        </button>
         ${
           existingLog
             ? `
@@ -2111,6 +2127,9 @@ function renderActiveCycle(container) {
           <button class="btn cycle-btn-studied" id="btn-choice-disc" style="width:100%;text-align:center;justify-content:center">
             <span style="font-size:18px">✓</span> Estudei ${discName}
           </button>
+          <button class="btn cycle-btn-free-study" id="btn-choice-free" style="width:100%;text-align:center;justify-content:center">
+            <span style="font-size:18px">📖</span> Dia de Estudo Livre
+          </button>
           <button class="btn btn-ghost" id="btn-choice-back" style="width:100%;text-align:center;margin-top:4px">
             ← Voltar
           </button>
@@ -2144,6 +2163,17 @@ function renderActiveCycle(container) {
         renderCiclo();
         toast(`Dia ${fDate} registrado como ${discName} estudada ✓`);
       };
+
+      document.getElementById("btn-choice-free").onclick = () => {
+        closeModal();
+        cc.log[dk] = {
+          status: "studied_free",
+          disciplineId: FREE_STUDY_DISC_ID,
+        };
+        notifyCycleChange();
+        renderCiclo();
+        toast(`📖 Dia ${fDate} registrado como Estudo Livre ✓`);
+      };
     }
 
     document.getElementById("btn-date-studied").onclick = () => {
@@ -2164,6 +2194,17 @@ function renderActiveCycle(container) {
       notifyCycleChange();
       renderCiclo();
       toast(`Dia ${formattedDate} registrado como não estudado ✗`);
+    };
+
+    document.getElementById("btn-date-free").onclick = () => {
+      closeModal();
+      cc.log[dateKey] = {
+        status: "studied_free",
+        disciplineId: FREE_STUDY_DISC_ID,
+      };
+      notifyCycleChange();
+      renderCiclo();
+      toast(`📖 Dia ${formattedDate} registrado como Estudo Livre ✓`);
     };
 
     if (existingLog) {
@@ -2310,6 +2351,9 @@ function renderActiveCycle(container) {
       <button class="btn cycle-btn-skipped" id="disc-act-skipped" style="width:100%;text-align:center;flex:unset">
         <span style="font-size:18px">✗</span> Não estudei hoje
       </button>
+      <button class="btn cycle-btn-free-study" id="disc-act-free" style="width:100%;text-align:center">
+        <span style="font-size:18px">📖</span> Dia de Estudo Livre
+      </button>
     `
       : "";
 
@@ -2370,6 +2414,9 @@ function renderActiveCycle(container) {
             <button class="btn cycle-btn-studied" id="btn-choice-disc" style="width:100%;text-align:center;justify-content:center">
               <span style="font-size:18px">✓</span> Estudei ${discName}
             </button>
+            <button class="btn cycle-btn-free-study" id="btn-choice-free" style="width:100%;text-align:center;justify-content:center">
+              <span style="font-size:18px">📖</span> Dia de Estudo Livre
+            </button>
             <button class="btn btn-ghost" id="btn-choice-back" style="width:100%;text-align:center;margin-top:4px">
               ← Voltar
             </button>
@@ -2403,6 +2450,17 @@ function renderActiveCycle(container) {
           renderCiclo();
           toast(`Dia registrado como ${discName} estudada ✓`);
         };
+
+        document.getElementById("btn-choice-free").onclick = () => {
+          closeModal();
+          cc.log[todayKey] = {
+            status: "studied_free",
+            disciplineId: FREE_STUDY_DISC_ID,
+          };
+          notifyCycleChange();
+          renderCiclo();
+          toast("📖 Dia de Estudo Livre registrado hoje ✓");
+        };
       }
 
       document.getElementById("disc-act-studied").onclick = () => {
@@ -2416,6 +2474,16 @@ function renderActiveCycle(container) {
       document.getElementById("disc-act-skipped").onclick = () => {
         closeModal();
         window.__cycleLogDay("skipped");
+      };
+      document.getElementById("disc-act-free").onclick = () => {
+        closeModal();
+        cc.log[todayKey] = {
+          status: "studied_free",
+          disciplineId: FREE_STUDY_DISC_ID,
+        };
+        notifyCycleChange();
+        renderCiclo();
+        toast("📖 Dia de Estudo Livre registrado hoje ✓");
       };
     }
 
@@ -3066,6 +3134,9 @@ function renderActiveCycle(container) {
           <button class="btn cycle-btn-skipped" id="btn-ls-day-skipped" style="width:100%;text-align:center;flex:unset">
             ✗ Não estudei Lei Seca neste dia
           </button>
+          <button class="btn cycle-btn-free-study" id="btn-ls-day-free" style="width:100%;text-align:center">
+            <span style="font-size:18px">📖</span> Dia de Estudo Livre
+          </button>
           <button class="btn" id="btn-ls-day-skip-ls" style="width:100%;text-align:center;background:rgba(139,92,246,0.1);border-color:rgba(139,92,246,0.3);color:#C4B5FD">
             ⏭ Converter apenas este dia em disciplina
           </button>
@@ -3089,6 +3160,17 @@ function renderActiveCycle(container) {
         persist();
         renderCiclo();
         toast(`📜 Lei Seca registrada em ${formattedDate} ✓`);
+      };
+
+      document.getElementById("btn-ls-day-free").onclick = () => {
+        closeModal();
+        cc.log[dateKey] = {
+          status: "studied_free",
+          disciplineId: FREE_STUDY_DISC_ID,
+        };
+        persist();
+        renderCiclo();
+        toast(`📖 Dia de Estudo Livre registrado em ${formattedDate} ✓`);
       };
 
       function showSkipLeiSecaOptions(dk, fDate) {
@@ -3207,6 +3289,39 @@ function renderActiveCycle(container) {
       };
     }
   };
+
+  // ── Free Study day action (click on a free study day in calendar) ──
+  window.__cycleFreeStudyAction = (dateKey) => {
+    const [y, m, d] = dateKey.split("-");
+    const formattedDate = `${d}/${m}/${y}`;
+
+    openModal(`
+      <div class="modal-title">📖 Estudo Livre — ${formattedDate}</div>
+      <div class="modal-sub" style="margin-bottom:20px">
+        <div class="cycle-lei-seca-today" style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);color:#38bdf8;text-align:left">
+          <strong>ℹ️ Estudo Livre registrado:</strong><br><br>
+          Você estudou conteúdo livre neste dia (fora da grade do ciclo). O andamento das disciplinas e da Lei Seca foi mantido intacto.
+        </div>
+      </div>
+      <div class="modal-actions" style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn btn-ghost" id="btn-free-day-undo" style="width:100%;text-align:center;color:var(--red-text)">
+          ↩ Desfazer registro deste dia
+        </button>
+        <button class="btn btn-ghost" id="btn-free-day-cancel" data-modal-close style="width:100%;text-align:center">
+          Fechar
+        </button>
+      </div>
+    `);
+
+    document.getElementById("btn-free-day-cancel").onclick = () => closeModal();
+    document.getElementById("btn-free-day-undo").onclick = () => {
+      closeModal();
+      delete cc.log[dateKey];
+      notifyCycleChange();
+      renderCiclo();
+      toast(`Registro de Estudo Livre de ${formattedDate} removido ↩`);
+    };
+  };
 }
 
 // ═══ CALENDAR BUILDER (Paginated — month view) ═══
@@ -3302,7 +3417,10 @@ function buildCalendar(cc, state) {
     if (logEntry) {
       const logDiscId = logEntry.disciplineId;
       const isLeiSecaLog = logDiscId === LEI_SECA_DISC_ID;
-      const logDiscIdx = isLeiSecaLog
+      const isFreeStudyLog =
+        logDiscId === FREE_STUDY_DISC_ID ||
+        logEntry.status === "studied_free";
+      const logDiscIdx = isLeiSecaLog || isFreeStudyLog
         ? -1
         : cc.disciplines.findIndex((dd) => dd.id === logDiscId);
       const logPalette =
@@ -3312,7 +3430,13 @@ function buildCalendar(cc, state) {
       const logShort =
         logDiscIdx >= 0 ? getShortName(cc.disciplines[logDiscIdx]) : "";
 
-      if (isLeiSecaLog) {
+      if (isFreeStudyLog) {
+        cellsHTML += `<div class="${cls} cycle-day-free-study cycle-day-clickable" title="Estudo Livre — ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} (clique para gerenciar)" onclick="window.__cycleFreeStudyAction('${key}')">
+          <span class="cycle-day-month">${monthLabel}</span>
+          <span class="cycle-day-num">${d.getDate()}</span>
+          <span class="cycle-day-disc">✓ Livre</span>
+        </div>`;
+      } else if (isLeiSecaLog) {
         // Lei Seca log entry — clickable
         if (logEntry.status === "studied_lei_seca") {
           cellsHTML += `<div class="${cls} cycle-day-lei-seca cycle-day-lei-seca-studied cycle-day-clickable" title="Lei Seca — estudada (clique para gerenciar)" onclick="window.__cycleLeiSecaAction('${key}')">
@@ -3477,9 +3601,12 @@ function projectCycleDays(cc) {
 
   // Normal projection (only if there are non-debt days to project)
   if (totalDays > 0) {
-    // Count effective studied days from log (excluding lei seca)
+    // Count effective studied days from log (excluding lei seca and free study)
     const studiedCount = Object.values(cc.log).filter(
-      (e) => e.status === "studied" && e.disciplineId !== LEI_SECA_DISC_ID,
+      (e) =>
+        e.status === "studied" &&
+        e.disciplineId !== LEI_SECA_DISC_ID &&
+        e.disciplineId !== FREE_STUDY_DISC_ID,
     ).length;
     if (studiedCount < totalDays || cc.autoRepeat) {
       let effectiveCompleted = cc.autoRepeat
