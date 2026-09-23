@@ -617,6 +617,9 @@ export async function syncStateToCloud(user, state) {
     if (cErr) console.warn('[CloudStorage] Aviso ao salvar ciclos_config:', cErr.message);
 
     // 5. User Settings
+    if (state.revisaoConfig) {
+      state.revisaoConfig.dayRolloverHour = state.dayRolloverHour ?? 4;
+    }
     const userSettingsPayload = {
       user_id: userId,
       cfg_teoria: state.cfgTeoria || 90,
@@ -835,6 +838,13 @@ export function applyCloudDataToState(cloudData, state, options = {}) {
     if (typeof us.cfg_questoes === 'number') state.cfgQuestoes = us.cfg_questoes;
     if (us.revisao_config) {
       state.revisaoConfig = replaceAll ? { ...us.revisao_config } : { ...(state.revisaoConfig || {}), ...us.revisao_config };
+      if (typeof us.revisao_config.dayRolloverHour === 'number') {
+        state.dayRolloverHour = us.revisao_config.dayRolloverHour;
+      }
+    }
+    if (typeof us.day_rollover_hour === 'number') {
+      state.dayRolloverHour = us.day_rollover_hour;
+      if (state.revisaoConfig) state.revisaoConfig.dayRolloverHour = us.day_rollover_hour;
     }
   }
 

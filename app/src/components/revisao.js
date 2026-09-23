@@ -43,6 +43,7 @@ import {
   getDisciplinesUsingTemplate,
   getTemplateForDiscipline,
   getTemplateForSubject,
+  getStudyDateISO,
 } from "../state.js";
 import { openModal, closeModal, toast, confirmDialog } from "./modal.js";
 import { renderSidebar } from "./sidebar.js";
@@ -322,7 +323,7 @@ export function renderRevisao() {
         `;
       }
     } else {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = getStudyDateISO();
       const allReviewedToday = getSubjectsReviewedToday(
         currentConcurso.id,
         todayStr,
@@ -337,13 +338,28 @@ export function renderRevisao() {
         todayStr,
       );
 
-      // Auto-reconhecimento e restauração se "11. Comutatividade dos Conectivos" (ou a recomendação diária principal) foi revisada hoje mas não persistida pelo bug anterior
+      // Auto-reconhecimento e restauração se a recomendação diária principal foi revisada hoje mas não constava no completedDailyReviews
       if (!completedDaily && reviewedTodayInQueue.length > 0) {
-        const targetSub = reviewedTodayInQueue.find(
-          (s) =>
-            s.subjectName &&
-            s.subjectName.toLowerCase().includes("comutatividade dos conectivos"),
-        );
+        const existingEntry =
+          S.revisaoConfig?.completedDailyReviews?.[currentConcurso.id]?.[
+            currentTab
+          ];
+        let targetSub = null;
+        if (
+          existingEntry &&
+          reviewedTodayInQueue.some((s) => s.subjectId === existingEntry.subjectId)
+        ) {
+          targetSub = reviewedTodayInQueue.find(
+            (s) => s.subjectId === existingEntry.subjectId,
+          );
+        } else if (existingEntry?.subjectName) {
+          targetSub = reviewedTodayInQueue.find(
+            (s) => s.subjectName === existingEntry.subjectName,
+          );
+        } else {
+          targetSub = reviewedTodayInQueue[0];
+        }
+
         if (targetSub) {
           const disc = (currentConcurso.disciplines || []).find(
             (d) => d.id === targetSub.disciplineId,
@@ -360,7 +376,7 @@ export function renderRevisao() {
               (sess) =>
                 sess.assuntoId === sub.id &&
                 sess.completedAt &&
-                sess.completedAt.slice(0, 10) === todayStr,
+                getStudyDateISO(new Date(sess.completedAt)) === todayStr,
             );
 
             let formattedTime = "Não cronometrado";
@@ -538,14 +554,42 @@ function buildConcursoSelector(concursos, selectedId) {
 function getCompletedDailyReview(
   concursoId,
   queueType,
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getStudyDateISO(),
 ) {
   const reviews = S.revisaoConfig?.completedDailyReviews;
   if (!reviews) return null;
   const entry = reviews[concursoId]?.[queueType];
-  if (entry && entry.date === todayStr) {
+  if (!entry) return null;
+
+  // 1. Correspondência direta com a data de estudo de hoje
+  if (entry.date === todayStr) {
     return entry;
   }
+
+  // 2. Validação por reviewedAt considerando a data de estudo efetiva (auto-cura de divergência de fuso UTC)
+  if (entry.reviewedAt) {
+    try {
+      const reviewedStudyDate = getStudyDateISO(new Date(entry.reviewedAt));
+      if (reviewedStudyDate === todayStr) {
+        entry.date = todayStr;
+        return entry;
+      }
+    } catch (e) {}
+  }
+
+  // 3. Validação via histórico de studySessions realizadas hoje para o mesmo assunto
+  if (entry.subjectId && Array.isArray(S.studySessions)) {
+    const sessionToday = S.studySessions.find((sess) => {
+      if (sess.assuntoId !== entry.subjectId) return false;
+      const sessDate = sess.completedAt || sess.created_at;
+      return sessDate && getStudyDateISO(new Date(sessDate)) === todayStr;
+    });
+    if (sessionToday) {
+      entry.date = todayStr;
+      return entry;
+    }
+  }
+
   return null;
 }
 
@@ -3790,7 +3834,7 @@ function registerGlobalHandlers() {
       subId,
       rating,
       questionStats,
-      new Date().toISOString().slice(0, 10),
+      getStudyDateISO(),
       totalTimeSeconds,
     );
 
@@ -3857,7 +3901,7 @@ function registerGlobalHandlers() {
         : null;
 
       setCompletedDailyReview(concId, currentTab, {
-        date: new Date().toISOString().slice(0, 10),
+        date: getStudyDateISO(),
         subjectId: subId,
         subjectName: subject?.name || "",
         disciplineId: discId,

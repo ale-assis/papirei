@@ -11,6 +11,8 @@ import {
   getAllDisciplines,
   getAllDisciplinesIncludingInactive,
   DEFAULT_DASHBOARD_LAYOUT,
+  getStudyDate,
+  getStudyDateISO,
 } from "../state.js";
 import { icon } from "../utils/icons.js";
 import { openModal, closeModal, toast } from "./modal.js";
@@ -873,8 +875,13 @@ function sessionMatchesDate(s, targetDateStr) {
   if (ts.slice(0, 10) === targetDateStr) return true;
   try {
     const d = new Date(ts);
-    if (!isNaN(d.getTime()) && getLocalDateISO(d) === targetDateStr) {
-      return true;
+    if (!isNaN(d.getTime())) {
+      if (
+        getLocalDateISO(d) === targetDateStr ||
+        getStudyDateISO(d) === targetDateStr
+      ) {
+        return true;
+      }
     }
   } catch (e) {}
   return false;
@@ -891,11 +898,11 @@ function formatDurationLabel(totalSec) {
 }
 
 function getTodayStudyStats() {
-  const today = new Date();
-  const todayStr = getLocalDateISO(today);
+  const today = getStudyDate();
+  const todayStr = getStudyDateISO(today);
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = getLocalDateISO(yesterday);
+  const yesterdayStr = getStudyDateISO(yesterday);
 
   const sessions = Array.isArray(S.studySessions) ? S.studySessions : [];
   
@@ -962,7 +969,7 @@ function calculateUserStreak() {
     return 17;
   }
 
-  const today = new Date();
+  const today = getStudyDate();
   let streak = 0;
   let curr = new Date(today);
 

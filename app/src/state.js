@@ -178,7 +178,11 @@ function createDefaultState() {
         warm: 0.1, // 🟡 Morna quase vetada
         cold: 1.0, // 🔵 Fria prioridade máxima
       },
+      dayRolloverHour: 4, // Horário de início do novo dia de estudo (padrão: 4h da manhã)
     },
+
+    // ── Início do Dia de Estudo (04:00 da manhã por padrão) ──
+    dayRolloverHour: 4,
 
     weekSessions: {},
     redacaoSessions: [],
@@ -248,6 +252,37 @@ export function isUUID(str) {
 
 export function genId() {
   return generateUUID();
+}
+
+// ── Study Date & Rollover Helpers ──
+let _currentRolloverHour = 4;
+
+/**
+ * Retorna a data de estudo efetiva considerando o horário de rollover configurado (padrão: 4h da manhã).
+ * Se a hora local for menor que rolloverHour, ela ainda pertence ao dia de estudo anterior.
+ */
+export function getStudyDate(d = new Date(), rolloverHour = null) {
+  const h =
+    rolloverHour !== null && rolloverHour !== undefined
+      ? Number(rolloverHour)
+      : _currentRolloverHour;
+  const dateObj = d instanceof Date ? new Date(d.getTime()) : new Date(d);
+  if (isNaN(dateObj.getTime())) return new Date();
+  if (dateObj.getHours() < h) {
+    dateObj.setDate(dateObj.getDate() - 1);
+  }
+  return dateObj;
+}
+
+/**
+ * Retorna a data de estudo efetiva no formato ISO 'YYYY-MM-DD' considerando o fuso local e o rollover.
+ */
+export function getStudyDateISO(d = new Date(), rolloverHour = null) {
+  const target = getStudyDate(d, rolloverHour);
+  const y = target.getFullYear();
+  const m = String(target.getMonth() + 1).padStart(2, "0");
+  const day = String(target.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 export function ensureValidUUIDs(state) {
@@ -454,6 +489,18 @@ export function normalizeState(state) {
       state.revisaoConfig,
     );
   }
+
+  // Ensure dayRolloverHour is initialized and synchronized
+  if (typeof state.dayRolloverHour !== "number") {
+    state.dayRolloverHour =
+      typeof state.revisaoConfig?.dayRolloverHour === "number"
+        ? state.revisaoConfig.dayRolloverHour
+        : 4;
+  }
+  if (typeof state.revisaoConfig.dayRolloverHour !== "number") {
+    state.revisaoConfig.dayRolloverHour = state.dayRolloverHour;
+  }
+  _currentRolloverHour = state.dayRolloverHour;
 
   // Ensure templates array exists and contains both default and test templates
   if (!Array.isArray(state.revisaoConfig.templates) || state.revisaoConfig.templates.length === 0) {
@@ -680,7 +727,7 @@ export function normalizeState(state) {
   }
 
   // Ensure all subjects have fsrs, metrics, and tags initialized, and all disciplines have tags
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getStudyDateISO();
   (state.concursos || []).forEach((conc) => {
     if (!conc.mode) conc.mode = "exam";
     if (conc.active === undefined) conc.active = conc.status ? conc.status === "active" : true;
@@ -873,7 +920,7 @@ export function reconcileHistoricalStudySessions(state) {
  */
 export function reconcileFSRSState(state) {
   if (!state || !Array.isArray(state.concursos)) return 0;
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getStudyDateISO();
   let reconciledCount = 0;
 
   state.concursos.forEach((conc) => {
@@ -1115,11 +1162,15 @@ export function resetState() {
 }
 
 // ── State singleton ──
-export let S = loadState();
+export let S = {};
+Object.assign(S, loadState());
 
 export function replaceState(newState) {
   Object.keys(S).forEach((k) => delete S[k]);
   Object.assign(S, newState);
+  if (typeof S.dayRolloverHour === "number") {
+    _currentRolloverHour = S.dayRolloverHour;
+  }
   if (!S._lastLocalModifiedAt) {
     S._lastLocalModifiedAt = new Date().toISOString();
   }
@@ -1127,6 +1178,9 @@ export function replaceState(newState) {
 }
 
 export function persist() {
+  if (typeof S.dayRolloverHour === "number") {
+    _currentRolloverHour = S.dayRolloverHour;
+  }
   S._lastLocalModifiedAt = new Date().toISOString();
   saveState(S);
   // Notify backup system of change (debounced)
@@ -2296,7 +2350,7 @@ export function computeConcursoTemperatures(concursoId = null) {
     (a, b) => (a.order ?? 0) - (b.order ?? 0),
   );
   const N = discs.length;
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getStudyDateISO();
   const reqRet = S.revisaoConfig?.requestRetention || 0.9;
 
   function enrichDisc(disc, label) {
@@ -2567,9 +2621,10 @@ export function computeConcursoTemperatures(concursoId = null) {
  */
 export function computePapireiScores(
   concursoId = null,
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getStudyDateISO(),
   queueType = "normal",
 ) {
+  if (!todayStr) todayStr = getStudyDateISO();
   let targetConc = null;
   if (concursoId) {
     targetConc = getConcursoById(concursoId);
@@ -2905,8 +2960,9 @@ export function computePapireiScores(
 export function getTodayRecommendations(
   concursoId = null,
   queueType = "normal",
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getStudyDateISO(),
 ) {
+  if (!todayStr) todayStr = getStudyDateISO();
   const all = computePapireiScores(concursoId, todayStr, queueType) || [];
   const todayCandidates = all.filter((c) => c && c.isDue);
   const futureCandidates = all.filter((c) => c && !c.isDue);
@@ -2933,8 +2989,9 @@ export function getTodayRecommendations(
  */
 export function getSubjectsReviewedToday(
   concursoId = null,
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getStudyDateISO(),
 ) {
+  if (!todayStr) todayStr = getStudyDateISO();
   let targetConc = null;
   if (concursoId) targetConc = getConcursoById(concursoId);
   if (!targetConc) {
@@ -3055,8 +3112,9 @@ export function batchSetSubjectsPriority(concursoId, prioritySubjectIdsSet) {
  * Checks if today is an active Lei Seca day in the current study cycle
  */
 export function isTodayLeiSeca(
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getStudyDateISO(),
 ) {
+  if (!todayStr) todayStr = getStudyDateISO();
   const cc = S.customCycle;
   if (!cc || !cc.active || !cc.leiSeca) return false;
   let segments = cc.leiSecaSegments;
@@ -3095,9 +3153,10 @@ export function recordSubjectReview(
   subjectId,
   rating,
   questionStats = null,
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getStudyDateISO(),
   timeSeconds = 0,
 ) {
+  if (!todayStr) todayStr = getStudyDateISO();
   const conc = getConcursoById(concursoId);
   if (!conc) return { success: false, message: "Concurso não encontrado" };
 
@@ -3308,9 +3367,10 @@ export function recordStrategicContact(
   concursoId,
   disciplineId,
   subjectId,
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getStudyDateISO(),
   durationMinutes = 0,
 ) {
+  if (!todayStr) todayStr = getStudyDateISO();
   const conc = getConcursoById(concursoId);
   if (!conc) return { success: false, message: "Concurso não encontrado" };
 

@@ -53,6 +53,7 @@ export function renderConfig() {
 
   const user = getCurrentUser();
   const displayName = getUserDisplayName(user);
+  const rolloverHour = typeof S.dayRolloverHour === "number" ? S.dayRolloverHour : 4;
 
   const modeMap = {
     "2por1": "2 disc./dia",
@@ -199,6 +200,32 @@ export function renderConfig() {
         </div>
       </div>
 
+      <!-- Início do Dia de Estudo (Rollover) -->
+      <div class="card">
+        <div class="card-header"><span>⏰</span> Início do Dia de Estudo (Virada de Data)</div>
+        <div class="card-body">
+          <div class="form-row mb12" style="align-items: center;">
+            <div class="form-group" style="margin-bottom:0; max-width: 340px; width:100%;">
+              <label class="form-label" for="cfg-day-rollover">Horário de virada do dia</label>
+              <select class="form-input" id="cfg-day-rollover" onchange="window.__setDayRolloverHour(parseInt(this.value, 10))" style="width:100%; font-weight:600; cursor:pointer;">
+                <option value="0" ${rolloverHour === 0 ? "selected" : ""}>00:00 — Meia-noite (Padrão civil)</option>
+                <option value="1" ${rolloverHour === 1 ? "selected" : ""}>01:00 da manhã</option>
+                <option value="2" ${rolloverHour === 2 ? "selected" : ""}>02:00 da manhã</option>
+                <option value="3" ${rolloverHour === 3 ? "selected" : ""}>03:00 da manhã</option>
+                <option value="4" ${rolloverHour === 4 ? "selected" : ""}>04:00 da manhã (Padrão recomendado Papirei)</option>
+                <option value="5" ${rolloverHour === 5 ? "selected" : ""}>05:00 da manhã</option>
+                <option value="6" ${rolloverHour === 6 ? "selected" : ""}>06:00 da manhã</option>
+                <option value="7" ${rolloverHour === 7 ? "selected" : ""}>07:00 da manhã</option>
+                <option value="8" ${rolloverHour === 8 ? "selected" : ""}>08:00 da manhã</option>
+              </select>
+            </div>
+          </div>
+          <p class="fs12 text-2">
+            Define a hora em que o Papirei considera que um novo dia de estudos começou. Com o padrão de <strong>04:00</strong>, qualquer estudo ou revisão realizado até as 03h59 da madrugada ainda contabiliza para o dia anterior, evitando que o Card Hero e as filas virem prematuramente no meio da noite.
+          </p>
+        </div>
+      </div>
+
       <!-- Dados -->
       <div class="card">
         <div class="card-header">Dados</div>
@@ -264,6 +291,23 @@ export function renderConfig() {
     S.cfgQuestoes =
       parseInt(document.getElementById("cfg-questoes")?.value) || 90;
     persist();
+  };
+
+  window.__setDayRolloverHour = (hour) => {
+    const h = isNaN(hour) ? 4 : Math.max(0, Math.min(23, hour));
+    S.dayRolloverHour = h;
+    if (!S.revisaoConfig) S.revisaoConfig = {};
+    S.revisaoConfig.dayRolloverHour = h;
+    persist();
+    renderConfig();
+    renderSidebar();
+    window.dispatchEvent(
+      new CustomEvent("papirei:rollover-changed", { detail: { hour: h } }),
+    );
+    toast(
+      `Início do dia de estudo definido para às ${String(h).padStart(2, "0")}:00! ✨`,
+      "success",
+    );
   };
 
   // ── Cloud Sync handler ──

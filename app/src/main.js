@@ -9,7 +9,7 @@ import './styles/forms.css';
 import './styles/responsive.css';
 import './styles/auth.css';
 
-import { S, setBackupNotifier, persist, saveState } from './state.js';
+import { S, setBackupNotifier, persist, saveState, getStudyDateISO } from './state.js';
 import { initBackup, notifyChange as backupNotify } from './backup.js';
 import { registerPage, navigate, goBack, getCurrentPage } from './router.js';
 import { renderSidebar, initMobileMenu } from './components/sidebar.js';
@@ -265,6 +265,31 @@ async function init() {
       console.log('[Papirei] Conexão restabelecida. Sincronizando com a nuvem...');
       syncStateToCloud(user, S);
     }
+  });
+
+  // Monitoramento de virada automática do dia de estudo (04:00 por padrão)
+  let lastObservedStudyDate = getStudyDateISO();
+  const checkDayRollover = () => {
+    const currentStudyDate = getStudyDateISO();
+    if (currentStudyDate !== lastObservedStudyDate) {
+      console.log(`[Papirei] Virada do dia de estudo detectada: ${lastObservedStudyDate} ➔ ${currentStudyDate}`);
+      lastObservedStudyDate = currentStudyDate;
+      renderSidebar();
+      const curr = getCurrentPage();
+      if (curr === 'revisao') renderRevisao();
+      else if (curr === 'dashboard') renderDashboard();
+      else if (curr === 'ciclo') renderCiclo();
+    }
+  };
+  setInterval(checkDayRollover, 30000); // Checa a cada 30 segundos
+  window.addEventListener('focus', checkDayRollover);
+  window.addEventListener('papirei:rollover-changed', () => {
+    lastObservedStudyDate = getStudyDateISO();
+    renderSidebar();
+    const curr = getCurrentPage();
+    if (curr === 'revisao') renderRevisao();
+    else if (curr === 'dashboard') renderDashboard();
+    else if (curr === 'ciclo') renderCiclo();
   });
 }
 

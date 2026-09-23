@@ -7,6 +7,7 @@ import {
   getDiscCompletedCount,
   getActiveConcursos,
   getBlockDisciplineCount,
+  getStudyDate,
 } from "../state.js";
 import { getCustomCycleStats } from "./ciclo.js";
 import { navigate } from "../router.js";
@@ -17,7 +18,7 @@ import { icon, getIcon } from "../utils/icons.js";
 export function renderSidebar() {
   const sidebar = document.getElementById("sidebar");
   if (!sidebar) return;
-  const now = new Date();
+  const now = getStudyDate();
   const dateStr = now.toLocaleDateString("pt-BR", {
     weekday: "long",
     day: "numeric",

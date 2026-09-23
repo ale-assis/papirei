@@ -11,6 +11,7 @@ import {
   updateStudySessionTime,
   updateStudySessionQuestions,
   toggleSubjectFinishedState,
+  getStudyDateISO,
 } from "../state.js";
 import {
   computeRetrievabilityToday,
@@ -1164,7 +1165,7 @@ function registerSubjectDetailHandlers() {
     const sub = (disc?.subjects || []).find((s) => s.id === currentContext.subId);
     if (!sub) return toast("Assunto não encontrado", "error");
 
-    const todayYMD = new Date().toISOString().slice(0, 10);
+    const todayYMD = getStudyDateISO();
 
     const modalHTML = `
       <div class="modal-header">
@@ -1236,7 +1237,7 @@ function registerSubjectDetailHandlers() {
   window.__submitManualSessionModal = () => {
     const duration = parseInt(document.getElementById("manual-sess-duration")?.value, 10) || 0;
     const type = document.getElementById("manual-sess-type")?.value || "review";
-    const date = document.getElementById("manual-sess-date")?.value || new Date().toISOString().slice(0, 10);
+    const date = document.getElementById("manual-sess-date")?.value || getStudyDateISO();
     const totalQ = parseInt(document.getElementById("manual-sess-total-q")?.value, 10) || 0;
     const correctQ = parseInt(document.getElementById("manual-sess-correct-q")?.value, 10) || 0;
     const ratingVal = document.getElementById("manual-sess-rating")?.value;
