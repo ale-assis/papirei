@@ -2186,6 +2186,12 @@ function renderActiveCycle(container) {
           status: "studied_lei_seca",
           disciplineId: LEI_SECA_DISC_ID,
         };
+        if (!cc.startDate || dk < cc.startDate) {
+          cc.startDate = dk;
+        }
+        if (!cc.leiSecaStartDate || dk < cc.leiSecaStartDate) {
+          cc.leiSecaStartDate = dk;
+        }
         addLeiSecaSegment(cc, dk, false);
         notifyCycleChange();
         renderCiclo();
@@ -2198,6 +2204,12 @@ function renderActiveCycle(container) {
           status: "studied",
           disciplineId: cycleState.currentDisc.id,
         };
+        if (!cc.startDate || dk < cc.startDate) {
+          cc.startDate = dk;
+        }
+        if (!cc.leiSecaStartDate || dk < cc.leiSecaStartDate) {
+          cc.leiSecaStartDate = dk;
+        }
         addLeiSecaSegment(cc, dk, true);
         notifyCycleChange();
         renderCiclo();
@@ -2210,6 +2222,9 @@ function renderActiveCycle(container) {
           status: "studied_free",
           disciplineId: FREE_STUDY_DISC_ID,
         };
+        if (!cc.startDate || dk < cc.startDate) {
+          cc.startDate = dk;
+        }
         notifyCycleChange();
         renderCiclo();
         toast(`📖 Dia ${fDate} registrado como Estudo Livre ✓`);
@@ -2223,6 +2238,9 @@ function renderActiveCycle(container) {
       }
       closeModal();
       cc.log[dateKey] = { status: "studied", disciplineId: st.currentDisc.id };
+      if (!cc.startDate || dateKey < cc.startDate) {
+        cc.startDate = dateKey;
+      }
       notifyCycleChange();
       renderCiclo();
       toast(`Dia ${formattedDate} registrado como estudado ✓`);
@@ -2231,6 +2249,9 @@ function renderActiveCycle(container) {
     document.getElementById("btn-date-skipped").onclick = () => {
       closeModal();
       cc.log[dateKey] = { status: "skipped", disciplineId: st.currentDisc.id };
+      if (!cc.startDate || dateKey < cc.startDate) {
+        cc.startDate = dateKey;
+      }
       notifyCycleChange();
       renderCiclo();
       toast(`Dia ${formattedDate} registrado como não estudado ✗`);
@@ -2242,6 +2263,9 @@ function renderActiveCycle(container) {
         status: "studied_free",
         disciplineId: FREE_STUDY_DISC_ID,
       };
+      if (!cc.startDate || dateKey < cc.startDate) {
+        cc.startDate = dateKey;
+      }
       notifyCycleChange();
       renderCiclo();
       toast(`📖 Dia ${formattedDate} registrado como Estudo Livre ✓`);
@@ -3368,7 +3392,19 @@ function renderActiveCycle(container) {
 function buildCalendar(cc, state) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const startDate = fromKey(cc.startDate);
+  const startDate = cc.startDate ? fromKey(cc.startDate) : null;
+  let earliestLogDate = null;
+  const logKeys = Object.keys(cc.log || {});
+  if (logKeys.length > 0) {
+    logKeys.sort();
+    earliestLogDate = fromKey(logKeys[0]);
+  }
+  const effectiveStartDate =
+    startDate && earliestLogDate
+      ? earliestLogDate < startDate
+        ? earliestLogDate
+        : startDate
+      : startDate || earliestLogDate;
 
   // Compute the viewed month based on calPageOffset (month offset from today's month)
   const viewDate = new Date(
@@ -3535,7 +3571,17 @@ function buildCalendar(cc, state) {
         <span class="cycle-day-num">${d.getDate()}</span>
         <span class="cycle-day-disc">Red.</span>
       </div>`;
-    } else if (d < startDate || !isInViewMonth) {
+    } else if (
+      (!isInViewMonth && d > today) ||
+      (effectiveStartDate &&
+        d < effectiveStartDate &&
+        viewDate <
+          new Date(
+            effectiveStartDate.getFullYear(),
+            effectiveStartDate.getMonth(),
+            1,
+          ))
+    ) {
       cls += " cycle-day-outside";
       cellsHTML += `<div class="${cls}">
         <span class="cycle-day-month">${monthLabel}</span>
@@ -3596,10 +3642,13 @@ window.__calPage = (action) => {
       break;
     case "start": {
       // Jump to the month the cycle started
-      const sd = fromKey(cc.startDate);
-      calPageOffset =
-        (sd.getFullYear() - today.getFullYear()) * 12 +
-        (sd.getMonth() - today.getMonth());
+      const startKey = cc.startDate || Object.keys(cc.log || {}).sort()[0];
+      if (startKey) {
+        const sd = fromKey(startKey);
+        calPageOffset =
+          (sd.getFullYear() - today.getFullYear()) * 12 +
+          (sd.getMonth() - today.getMonth());
+      }
       break;
     }
     case "end": {

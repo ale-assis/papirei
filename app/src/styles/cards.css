@@ -2857,7 +2857,7 @@ body.modal-open {
   font-weight: 500;
   color: var(--text-2);
   gap: 2px;
-  transition: all 0.15s var(--ease);
+  transition: background 0.12s var(--ease-smooth), border-color 0.12s var(--ease-smooth), color 0.12s var(--ease-smooth), transform 0.12s var(--ease-smooth), box-shadow 0.12s var(--ease-smooth), opacity 0.12s var(--ease-smooth), filter 0.12s var(--ease-smooth);
   cursor: default;
   position: relative;
   overflow: hidden;
@@ -3018,9 +3018,13 @@ body.modal-open {
   border-color: transparent;
 }
 
-/* Days from adjacent months that DO have study data — subtler fade */
+/* Days from adjacent months that DO have study data or are clickable — subtler fade */
 .cycle-day-other-month:not(.cycle-day-outside) {
   opacity: 0.55;
+}
+
+.cycle-day-other-month.cycle-day-clickable:hover {
+  opacity: 0.9;
 }
 
 /* Bottom navigation bar */
